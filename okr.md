@@ -1,6 +1,6 @@
 # OKR 台账：exoskeleton
 
-> 更新：2026-11-17｜房间：小周主会话｜状态：**已收工**（KR1~KR6 全部达标）
+> 更新：2026-11-17｜房间：小周主会话｜状态：**第二期 S1~S4 全部达标**（第一期 KR1~KR6 全部达标）
 
 ## O
 
@@ -65,3 +65,36 @@
 - 假设 2：Node 24 + pnpm（版本对齐本机实际）。
 - 假设 3：M0 用一个真实中文业务 spec，不用 petstore。
 - 假设 4：语音页只做 demo 级，Chrome 限定（Web Speech API）。
+
+---
+
+# 第二期：能力地图（OpenLayers 前端能力 → 自定义标准 → wiki → MCP → AI 调用）
+
+## O
+
+验证「无标准的前端能力，通过自定义描述标准 + wiki 操作地图 + MCP，能被小模型发现并真实调用」——把第一期的 REST 接口泛化到任意系统能力。
+
+## 第二期已定约束
+
+- 写在当前仓库 `D:\0-projects\exoskeleton` 的 `apps/` + `packages/`，**不新建仓库**。
+- **不碰已验收的 `packages/core`**（104 tests / 三轮复审）；能力 wiki 生成器新建 `packages/capability-core`（数据源不同，避免污染）。
+- 桥接方式：**WebSocket / postMessage 桥**（用户拍板）；页面启 WS 客户端连本地 server，MCP 经 WS 调页面函数。
+- 注册形态：**自定义 JSON 标准 + MCP**（用户拍板）；标准借鉴 WebMCP 字段（name/description/inputSchema/whenToUse），极简版不被草案绑定。
+- 模型：166 的 qwen3.5-4b；对话页复用 `apps/chat` + `apps/chat-server`（换配置）。
+- 地图能力 6~8 个典型操作；页面侧栏带操作日志（可视化验证 AI 的操作）。
+
+## 第二期 KR
+
+| KR | 基线 → 目标 | 期限 | owner | 进度 | 置信度 | 证据 | 状态 |
+|---|---|---|---|---|---|---|---|
+| S1 | 无标准 → 自定义 capabilities.json 标准（校验器）+ 6~8 个 OpenLayers 能力 + WS 桥页面（侧栏日志） | 11-18 | 老马 | 100% | 9/10 | `packages/capability-spec` + `apps/map`（8 能力 / 5 域；3+9 测试绿；真渲染 + WS 回执 1~2ms） | 已达标 |
+| S2 | 无生成器 → capability-core 把 capabilities.json 生成分层 wiki 操作地图（SKILL/index/域/能力页），复用分页/字节门 | 11-18 | 老马 | 100% | 9/10 | `packages/capability-core`（17 测试绿；实跑 8 能力 5 域 + `_capability-index.json`） | 已达标 |
+| S3 | 无桥接 → call_capability MCP：WS server + 名称白名单 + 缺参校验 + 回传页面执行结果 | 11-18 | 老马 | 100% | 8/10 | `packages/capability-mcp`（8 测试绿；真进程 + 模拟页面往返实测；仅加 `ws` 依赖） | 已达标 |
+| S4 | 无端到端 → 对话页问「放大地图/加个图层」，AI 读 wiki→调 MCP→WS→页面函数真执行，侧栏日志可见 | 11-19 | 老马（小牛实测） | 100% | 8/10 | `apps/map-chat` + `apps/map-chat-server`（`85a804b`） | 已达标 |
+
+## 第二期变更记录
+
+- 2026-11-17 立项第二期。调研发现 WebMCP（W3C 草案，Google+微软）正是"前端函数的 OpenAPI"，但仅 Chrome 预览 + 需 HTTPS，不采用；借鉴其字段自定义极简标准。
+- 2026-11-17 复用分析：生成器解析+渲染层硬绑 OpenAPI method/path，需改 3 文件；分页/字节/40条/400字门与数据结构无关可原样留；对话页基本通用；最大改造是执行后端（HTTP→WS→页面函数）。
+- 2026-11-17 用户拍板：写当前仓库 apps/、WS 桥、自定义标准+MCP、6~8 能力够用、侧栏日志可选（采用）。
+- 2026-11-17 复验修复：WS 页面抢占——原「第一个连接独占」导致旧标签页占着 8099 时，新页面调用被派发到旧页面（"调了没反应"）。改为**最后连接者接管**（`page = socket`），旧连接断开不影响当前目标，当前目标断开才清空，不回退到旧页面；补 1 条回归测试（8 测试绿）。
