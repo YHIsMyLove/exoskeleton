@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>语音转文字 Demo · exoskeleton</title>
+  </head>
+  <body>
+    <main class="app">
+      <header>
+        <h1>语音转文字</h1>
+        <p class="subtitle">
+          说一句话，转成文本，作为 wiki 检索的查询意图，或 <code>call_api</code> 的参数。
+        </p>
+      </header>
+
+      <button id="toggle" class="toggle" type="button">开始说话</button>
+      <p id="notice" class="notice" role="alert" hidden></p>
+
+      <section class="panel">
+        <p class="label">实时识别（灰色斜体为临时结果）</p>
+        <p id="transcript" class="transcript" aria-live="polite">
+          <span id="final"></span><span id="interim" class="interim"></span>
+        </p>
+      </section>
+
+      <section class="panel">
+        <label class="label" for="output">识别文本（可编辑）</label>
+        <textarea id="output" rows="3" placeholder="停止说话后，最终文本会填到这里，也可以手动修改"></textarea>
+        <button id="copy" class="ghost" type="button">复制</button>
+      </section>
+
+      <section class="panel">
+        <p class="label">这句话会被这样用（纯示意，不会真的发请求）</p>
+        <pre id="example"></pre>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
