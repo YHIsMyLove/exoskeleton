@@ -16,6 +16,8 @@ export interface ApiIndex {
   mode: string;
   count: number;
   byId: Map<string, ApiIndexEntry>;
+  /** 无 id 直调的白名单键：`METHOD path`，method 已大写。 */
+  callKeys: Set<string>;
 }
 
 const INDEX_FILE = "_api-index.json";
@@ -55,6 +57,7 @@ export function readApiIndex(dir: string | undefined): ApiIndex | undefined {
       mode: typeof raw.mode === "string" ? raw.mode : "unknown",
       count: apis.length,
       byId: new Map(apis.map((api) => [api.id, api])),
+      callKeys: new Set(apis.map((api) => `${api.method.toUpperCase()} ${api.path}`)),
     };
   } catch {
     return undefined;

@@ -91,6 +91,11 @@ function readMethod(value: unknown): Method {
   return upper as Method;
 }
 
+/** 无 id 直调的白名单键，与 api-index 加载时的格式一致；path 里的 query 不参与比对。 */
+function callKey(method: Method, path: string): string {
+  return `${method} ${path.split("?")[0]}`;
+}
+
 /** query / pathParams 共用：值只允许标量，统一转字符串。 */
 function readScalarRecord(value: unknown, label: string, example: string): Record<string, string> {
   if (value === undefined || value === null) return {};
@@ -217,6 +222,12 @@ export async function runCallApi(
   try {
     // 有 id 时 method/path 一律以索引为准，调用方传的忽略
     const method = readMethod(indexed?.method ?? args.method);
+    // 索引已加载却没给 id：只放行索引登记过的 {method, path}，挡住模型臆造的站内路径
+    if (id === undefined && apiIndex && !apiIndex.callKeys.has(callKey(method, template))) {
+      return errorResult(
+        `path 不在 api-index 白名单内：${method} ${template}。请先用 id 参数调用，或核对 api-index.md 中的 path。`,
+      );
+    }
     assertSafePath(path, config.baseUrl);
 
     const response = await executeHttpRequest(
