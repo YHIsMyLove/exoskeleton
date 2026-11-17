@@ -1,0 +1,27 @@
+# channel（25 个接口）
+> 什么时候进这里：获取所有渠道；添加渠道；更新渠道
+- [get__api_channel_] GET /api/channel/ — 获取所有渠道
+- [post__api_channel_] POST /api/channel/ — 添加渠道
+- [put__api_channel_] PUT /api/channel/ — 更新渠道
+- [get__api_channel_search] GET /api/channel/search — 搜索渠道
+- [get__api_channel_models] GET /api/channel/models — 获取渠道模型列表
+- [get__api_channel_models_enabled] GET /api/channel/models_enabled — 获取已启用模型列表
+- [get__api_channel__id_] GET /api/channel/{id} — 获取指定渠道
+- [delete__api_channel__id_] DELETE /api/channel/{id} — 删除渠道
+- [post__api_channel__id__key] POST /api/channel/{id}/key — 获取渠道密钥
+- [get__api_channel_test] GET /api/channel/test — 测试所有渠道
+- [get__api_channel_test__id_] GET /api/channel/test/{id} — 测试指定渠道
+- [get__api_channel_update_balance] GET /api/channel/update_balance — 更新所有渠道余额
+- [get__api_channel_update_balance__id_] GET /api/channel/update_balance/{id} — 更新指定渠道余额
+- [delete__api_channel_disabled] DELETE /api/channel/disabled — 删除已禁用渠道
+- [post__api_channel_batch] POST /api/channel/batch — 批量删除渠道
+- [post__api_channel_fix] POST /api/channel/fix — 修复渠道能力
+- [get__api_channel_fetch_models__id_] GET /api/channel/fetch_models/{id} — 获取上游模型列表
+- [post__api_channel_fetch_models] POST /api/channel/fetch_models — 获取模型列表
+- [post__api_channel_batch_tag] POST /api/channel/batch/tag — 批量设置渠道标签
+- [get__api_channel_tag_models] GET /api/channel/tag/models — 获取标签模型
+- [post__api_channel_tag_disabled] POST /api/channel/tag/disabled — 禁用标签渠道
+- [post__api_channel_tag_enabled] POST /api/channel/tag/enabled — 启用标签渠道
+- [put__api_channel_tag] PUT /api/channel/tag — 编辑标签渠道
+- [post__api_channel_copy__id_] POST /api/channel/copy/{id} — 复制渠道
+- [post__api_channel_multi_key_manage] POST /api/channel/multi_key/manage — 管理多密钥

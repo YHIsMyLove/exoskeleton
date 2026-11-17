@@ -1,0 +1,1392 @@
+{
+  "mode": "tree",
+  "spec": "newapi-api.json",
+  "generatedAt": "2026-11-17T09:29:11.303Z",
+  "count": 161,
+  "apis": [
+    {
+      "id": "get__api_channel_",
+      "method": "GET",
+      "path": "/api/channel/",
+      "pathParams": [],
+      "summary": "获取所有渠道",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_channel_",
+      "method": "POST",
+      "path": "/api/channel/",
+      "pathParams": [],
+      "summary": "添加渠道",
+      "requiredParams": []
+    },
+    {
+      "id": "put__api_channel_",
+      "method": "PUT",
+      "path": "/api/channel/",
+      "pathParams": [],
+      "summary": "更新渠道",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_channel_search",
+      "method": "GET",
+      "path": "/api/channel/search",
+      "pathParams": [],
+      "summary": "搜索渠道",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_channel_models",
+      "method": "GET",
+      "path": "/api/channel/models",
+      "pathParams": [],
+      "summary": "获取渠道模型列表",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_channel_models_enabled",
+      "method": "GET",
+      "path": "/api/channel/models_enabled",
+      "pathParams": [],
+      "summary": "获取已启用模型列表",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_channel__id_",
+      "method": "GET",
+      "path": "/api/channel/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "获取指定渠道",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "delete__api_channel__id_",
+      "method": "DELETE",
+      "path": "/api/channel/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "删除渠道",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "post__api_channel__id__key",
+      "method": "POST",
+      "path": "/api/channel/{id}/key",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "获取渠道密钥",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "get__api_channel_test",
+      "method": "GET",
+      "path": "/api/channel/test",
+      "pathParams": [],
+      "summary": "测试所有渠道",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_channel_test__id_",
+      "method": "GET",
+      "path": "/api/channel/test/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "测试指定渠道",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "get__api_channel_update_balance",
+      "method": "GET",
+      "path": "/api/channel/update_balance",
+      "pathParams": [],
+      "summary": "更新所有渠道余额",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_channel_update_balance__id_",
+      "method": "GET",
+      "path": "/api/channel/update_balance/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "更新指定渠道余额",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "delete__api_channel_disabled",
+      "method": "DELETE",
+      "path": "/api/channel/disabled",
+      "pathParams": [],
+      "summary": "删除已禁用渠道",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_channel_batch",
+      "method": "POST",
+      "path": "/api/channel/batch",
+      "pathParams": [],
+      "summary": "批量删除渠道",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_channel_fix",
+      "method": "POST",
+      "path": "/api/channel/fix",
+      "pathParams": [],
+      "summary": "修复渠道能力",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_channel_fetch_models__id_",
+      "method": "GET",
+      "path": "/api/channel/fetch_models/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "获取上游模型列表",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "post__api_channel_fetch_models",
+      "method": "POST",
+      "path": "/api/channel/fetch_models",
+      "pathParams": [],
+      "summary": "获取模型列表",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_channel_batch_tag",
+      "method": "POST",
+      "path": "/api/channel/batch/tag",
+      "pathParams": [],
+      "summary": "批量设置渠道标签",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_channel_tag_models",
+      "method": "GET",
+      "path": "/api/channel/tag/models",
+      "pathParams": [],
+      "summary": "获取标签模型",
+      "requiredParams": [
+        "tag"
+      ]
+    },
+    {
+      "id": "post__api_channel_tag_disabled",
+      "method": "POST",
+      "path": "/api/channel/tag/disabled",
+      "pathParams": [],
+      "summary": "禁用标签渠道",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_channel_tag_enabled",
+      "method": "POST",
+      "path": "/api/channel/tag/enabled",
+      "pathParams": [],
+      "summary": "启用标签渠道",
+      "requiredParams": []
+    },
+    {
+      "id": "put__api_channel_tag",
+      "method": "PUT",
+      "path": "/api/channel/tag",
+      "pathParams": [],
+      "summary": "编辑标签渠道",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_channel_copy__id_",
+      "method": "POST",
+      "path": "/api/channel/copy/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "复制渠道",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "post__api_channel_multi_key_manage",
+      "method": "POST",
+      "path": "/api/channel/multi_key/manage",
+      "pathParams": [],
+      "summary": "管理多密钥",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_data_",
+      "method": "GET",
+      "path": "/api/data/",
+      "pathParams": [],
+      "summary": "获取所有额度数据",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_data_self",
+      "method": "GET",
+      "path": "/api/data/self",
+      "pathParams": [],
+      "summary": "获取个人额度数据",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_log_",
+      "method": "GET",
+      "path": "/api/log/",
+      "pathParams": [],
+      "summary": "获取所有日志",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_log_stat",
+      "method": "GET",
+      "path": "/api/log/stat",
+      "pathParams": [],
+      "summary": "获取日志统计",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_log_self_stat",
+      "method": "GET",
+      "path": "/api/log/self/stat",
+      "pathParams": [],
+      "summary": "获取个人日志统计",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_log_search",
+      "method": "GET",
+      "path": "/api/log/search",
+      "pathParams": [],
+      "summary": "搜索日志",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_log_self",
+      "method": "GET",
+      "path": "/api/log/self",
+      "pathParams": [],
+      "summary": "获取个人日志",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_log_self_search",
+      "method": "GET",
+      "path": "/api/log/self/search",
+      "pathParams": [],
+      "summary": "搜索个人日志",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_log_token",
+      "method": "GET",
+      "path": "/api/log/token",
+      "pathParams": [],
+      "summary": "通过令牌获取日志",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_uptime_status",
+      "method": "GET",
+      "path": "/api/uptime/status",
+      "pathParams": [],
+      "summary": "获取Uptime Kuma状态",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_notice",
+      "method": "GET",
+      "path": "/api/notice",
+      "pathParams": [],
+      "summary": "获取公告",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_agreement",
+      "method": "GET",
+      "path": "/api/user-agreement",
+      "pathParams": [],
+      "summary": "获取用户协议",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_privacy_policy",
+      "method": "GET",
+      "path": "/api/privacy-policy",
+      "pathParams": [],
+      "summary": "获取隐私政策",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_about",
+      "method": "GET",
+      "path": "/api/about",
+      "pathParams": [],
+      "summary": "获取关于信息",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_home_page_content",
+      "method": "GET",
+      "path": "/api/home_page_content",
+      "pathParams": [],
+      "summary": "获取首页内容",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_pricing",
+      "method": "GET",
+      "path": "/api/pricing",
+      "pathParams": [],
+      "summary": "获取定价信息",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_ratio_config",
+      "method": "GET",
+      "path": "/api/ratio_config",
+      "pathParams": [],
+      "summary": "获取倍率配置",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_verification",
+      "method": "GET",
+      "path": "/api/verification",
+      "pathParams": [],
+      "summary": "发送邮箱验证码",
+      "requiredParams": [
+        "email"
+      ]
+    },
+    {
+      "id": "get__api_reset_password",
+      "method": "GET",
+      "path": "/api/reset_password",
+      "pathParams": [],
+      "summary": "发送密码重置邮件",
+      "requiredParams": [
+        "email"
+      ]
+    },
+    {
+      "id": "post__api_stripe_webhook",
+      "method": "POST",
+      "path": "/api/stripe/webhook",
+      "pathParams": [],
+      "summary": "Stripe Webhook",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_creem_webhook",
+      "method": "POST",
+      "path": "/api/creem/webhook",
+      "pathParams": [],
+      "summary": "Creem Webhook",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_usage_token_",
+      "method": "GET",
+      "path": "/api/usage/token/",
+      "pathParams": [],
+      "summary": "获取令牌使用情况",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_system_task_log_cleanup",
+      "method": "POST",
+      "path": "/api/system-task/log-cleanup",
+      "pathParams": [],
+      "summary": "创建日志清理任务",
+      "requiredParams": [
+        "target_timestamp"
+      ]
+    },
+    {
+      "id": "get__api_group_",
+      "method": "GET",
+      "path": "/api/group/",
+      "pathParams": [],
+      "summary": "获取所有分组",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_mj_",
+      "method": "GET",
+      "path": "/api/mj/",
+      "pathParams": [],
+      "summary": "获取所有Midjourney任务",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_mj_self",
+      "method": "GET",
+      "path": "/api/mj/self",
+      "pathParams": [],
+      "summary": "获取个人Midjourney任务",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_models",
+      "method": "GET",
+      "path": "/api/models",
+      "pathParams": [],
+      "summary": "获取模型列表",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_models_",
+      "method": "GET",
+      "path": "/api/models/",
+      "pathParams": [],
+      "summary": "获取所有模型元数据",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_models_",
+      "method": "POST",
+      "path": "/api/models/",
+      "pathParams": [],
+      "summary": "创建模型元数据",
+      "requiredParams": []
+    },
+    {
+      "id": "put__api_models_",
+      "method": "PUT",
+      "path": "/api/models/",
+      "pathParams": [],
+      "summary": "更新模型元数据",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_models_search",
+      "method": "GET",
+      "path": "/api/models/search",
+      "pathParams": [],
+      "summary": "搜索模型",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_models__id_",
+      "method": "GET",
+      "path": "/api/models/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "获取指定模型",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "delete__api_models__id_",
+      "method": "DELETE",
+      "path": "/api/models/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "删除模型",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "get__api_models_sync_upstream_preview",
+      "method": "GET",
+      "path": "/api/models/sync_upstream/preview",
+      "pathParams": [],
+      "summary": "预览上游模型同步",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_models_sync_upstream",
+      "method": "POST",
+      "path": "/api/models/sync_upstream",
+      "pathParams": [],
+      "summary": "同步上游模型",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_models_missing",
+      "method": "GET",
+      "path": "/api/models/missing",
+      "pathParams": [],
+      "summary": "获取缺失模型",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_oauth_github",
+      "method": "GET",
+      "path": "/api/oauth/github",
+      "pathParams": [],
+      "summary": "GitHub OAuth登录",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_oauth_discord",
+      "method": "GET",
+      "path": "/api/oauth/discord",
+      "pathParams": [],
+      "summary": "Discord OAuth登录",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_oauth_oidc",
+      "method": "GET",
+      "path": "/api/oauth/oidc",
+      "pathParams": [],
+      "summary": "OIDC登录",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_oauth_linuxdo",
+      "method": "GET",
+      "path": "/api/oauth/linuxdo",
+      "pathParams": [],
+      "summary": "LinuxDO OAuth登录",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_oauth_state",
+      "method": "POST",
+      "path": "/api/oauth/state",
+      "pathParams": [],
+      "summary": "生成OAuth State",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_oauth_wechat",
+      "method": "GET",
+      "path": "/api/oauth/wechat",
+      "pathParams": [],
+      "summary": "微信OAuth登录",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_oauth_wechat_bind",
+      "method": "POST",
+      "path": "/api/oauth/wechat/bind",
+      "pathParams": [],
+      "summary": "绑定微信",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_oauth_email_bind",
+      "method": "POST",
+      "path": "/api/oauth/email/bind",
+      "pathParams": [],
+      "summary": "绑定邮箱",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_oauth_telegram_login",
+      "method": "GET",
+      "path": "/api/oauth/telegram/login",
+      "pathParams": [],
+      "summary": "Telegram登录",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_oauth_telegram_bind_start",
+      "method": "POST",
+      "path": "/api/oauth/telegram/bind/start",
+      "pathParams": [],
+      "summary": "创建 Telegram 绑定流程",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_oauth_telegram_bind__flow_token_",
+      "method": "GET",
+      "path": "/api/oauth/telegram/bind/{flow_token}",
+      "pathParams": [
+        "flow_token"
+      ],
+      "summary": "完成 Telegram 绑定",
+      "requiredParams": [
+        "flow_token"
+      ]
+    },
+    {
+      "id": "get__api_option_",
+      "method": "GET",
+      "path": "/api/option/",
+      "pathParams": [],
+      "summary": "获取系统选项",
+      "requiredParams": []
+    },
+    {
+      "id": "put__api_option_",
+      "method": "PUT",
+      "path": "/api/option/",
+      "pathParams": [],
+      "summary": "更新系统选项",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_option_rest_model_ratio",
+      "method": "POST",
+      "path": "/api/option/rest_model_ratio",
+      "pathParams": [],
+      "summary": "重置模型倍率",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_prefill_group_",
+      "method": "GET",
+      "path": "/api/prefill_group/",
+      "pathParams": [],
+      "summary": "获取预填分组",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_prefill_group_",
+      "method": "POST",
+      "path": "/api/prefill_group/",
+      "pathParams": [],
+      "summary": "创建预填分组",
+      "requiredParams": []
+    },
+    {
+      "id": "put__api_prefill_group_",
+      "method": "PUT",
+      "path": "/api/prefill_group/",
+      "pathParams": [],
+      "summary": "更新预填分组",
+      "requiredParams": []
+    },
+    {
+      "id": "delete__api_prefill_group__id_",
+      "method": "DELETE",
+      "path": "/api/prefill_group/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "删除预填分组",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "get__api_ratio_sync_channels",
+      "method": "GET",
+      "path": "/api/ratio_sync/channels",
+      "pathParams": [],
+      "summary": "获取可同步渠道",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_ratio_sync_fetch",
+      "method": "POST",
+      "path": "/api/ratio_sync/fetch",
+      "pathParams": [],
+      "summary": "获取上游倍率",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_redemption_",
+      "method": "GET",
+      "path": "/api/redemption/",
+      "pathParams": [],
+      "summary": "获取所有兑换码",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_redemption_",
+      "method": "POST",
+      "path": "/api/redemption/",
+      "pathParams": [],
+      "summary": "创建兑换码",
+      "requiredParams": []
+    },
+    {
+      "id": "put__api_redemption_",
+      "method": "PUT",
+      "path": "/api/redemption/",
+      "pathParams": [],
+      "summary": "更新兑换码",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_redemption_search",
+      "method": "GET",
+      "path": "/api/redemption/search",
+      "pathParams": [],
+      "summary": "搜索兑换码",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_redemption__id_",
+      "method": "GET",
+      "path": "/api/redemption/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "获取指定兑换码",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "delete__api_redemption__id_",
+      "method": "DELETE",
+      "path": "/api/redemption/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "删除兑换码",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "delete__api_redemption_invalid",
+      "method": "DELETE",
+      "path": "/api/redemption/invalid",
+      "pathParams": [],
+      "summary": "删除无效兑换码",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_setup",
+      "method": "GET",
+      "path": "/api/setup",
+      "pathParams": [],
+      "summary": "获取初始化状态",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_setup",
+      "method": "POST",
+      "path": "/api/setup",
+      "pathParams": [],
+      "summary": "初始化系统",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_status",
+      "method": "GET",
+      "path": "/api/status",
+      "pathParams": [],
+      "summary": "获取系统状态",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_status_test",
+      "method": "GET",
+      "path": "/api/status/test",
+      "pathParams": [],
+      "summary": "测试系统状态",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_task_",
+      "method": "GET",
+      "path": "/api/task/",
+      "pathParams": [],
+      "summary": "获取所有任务",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_task_self",
+      "method": "GET",
+      "path": "/api/task/self",
+      "pathParams": [],
+      "summary": "获取个人任务",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_token_",
+      "method": "GET",
+      "path": "/api/token/",
+      "pathParams": [],
+      "summary": "获取所有令牌",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_token_",
+      "method": "POST",
+      "path": "/api/token/",
+      "pathParams": [],
+      "summary": "创建令牌",
+      "requiredParams": []
+    },
+    {
+      "id": "put__api_token_",
+      "method": "PUT",
+      "path": "/api/token/",
+      "pathParams": [],
+      "summary": "更新令牌",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_token_search",
+      "method": "GET",
+      "path": "/api/token/search",
+      "pathParams": [],
+      "summary": "搜索令牌",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_token__id_",
+      "method": "GET",
+      "path": "/api/token/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "获取指定令牌",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "delete__api_token__id_",
+      "method": "DELETE",
+      "path": "/api/token/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "删除令牌",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "post__api_token_batch",
+      "method": "POST",
+      "path": "/api/token/batch",
+      "pathParams": [],
+      "summary": "批量删除令牌",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_2fa_status",
+      "method": "GET",
+      "path": "/api/user/2fa/status",
+      "pathParams": [],
+      "summary": "获取2FA状态",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_2fa_setup",
+      "method": "POST",
+      "path": "/api/user/2fa/setup",
+      "pathParams": [],
+      "summary": "设置2FA",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_2fa_enable",
+      "method": "POST",
+      "path": "/api/user/2fa/enable",
+      "pathParams": [],
+      "summary": "启用2FA",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_2fa_disable",
+      "method": "POST",
+      "path": "/api/user/2fa/disable",
+      "pathParams": [],
+      "summary": "禁用2FA",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_2fa_backup_codes",
+      "method": "POST",
+      "path": "/api/user/2fa/backup_codes",
+      "pathParams": [],
+      "summary": "重新生成备用码",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_2fa_stats",
+      "method": "GET",
+      "path": "/api/user/2fa/stats",
+      "pathParams": [],
+      "summary": "获取2FA统计",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_auth_refresh",
+      "method": "POST",
+      "path": "/api/user/auth/refresh",
+      "pathParams": [],
+      "summary": "刷新面板登录",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_auth_logout",
+      "method": "POST",
+      "path": "/api/user/auth/logout",
+      "pathParams": [],
+      "summary": "撤销当前登录会话",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user__id_",
+      "method": "GET",
+      "path": "/api/user/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "获取指定用户",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "delete__api_user__id_",
+      "method": "DELETE",
+      "path": "/api/user/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "删除用户",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "delete__api_user__id__reset_passkey",
+      "method": "DELETE",
+      "path": "/api/user/{id}/reset_passkey",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "管理员重置用户Passkey",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "delete__api_user__id__2fa",
+      "method": "DELETE",
+      "path": "/api/user/{id}/2fa",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "管理员禁用用户2FA",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "post__api_user_login",
+      "method": "POST",
+      "path": "/api/user/login",
+      "pathParams": [],
+      "summary": "用户登录",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_login_2fa",
+      "method": "POST",
+      "path": "/api/user/login/2fa",
+      "pathParams": [],
+      "summary": "两步验证登录",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_",
+      "method": "GET",
+      "path": "/api/user/",
+      "pathParams": [],
+      "summary": "获取所有用户",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_",
+      "method": "POST",
+      "path": "/api/user/",
+      "pathParams": [],
+      "summary": "创建用户",
+      "requiredParams": []
+    },
+    {
+      "id": "put__api_user_",
+      "method": "PUT",
+      "path": "/api/user/",
+      "pathParams": [],
+      "summary": "更新用户",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_reset",
+      "method": "POST",
+      "path": "/api/user/reset",
+      "pathParams": [],
+      "summary": "重置密码",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_register",
+      "method": "POST",
+      "path": "/api/user/register",
+      "pathParams": [],
+      "summary": "用户注册",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_groups",
+      "method": "GET",
+      "path": "/api/user/groups",
+      "pathParams": [],
+      "summary": "获取用户分组列表",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_models",
+      "method": "GET",
+      "path": "/api/user/models",
+      "pathParams": [],
+      "summary": "获取用户可用模型",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_token",
+      "method": "GET",
+      "path": "/api/user/token",
+      "pathParams": [],
+      "summary": "生成访问令牌",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_aff",
+      "method": "GET",
+      "path": "/api/user/aff",
+      "pathParams": [],
+      "summary": "获取邀请码",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_aff_transfer",
+      "method": "POST",
+      "path": "/api/user/aff_transfer",
+      "pathParams": [],
+      "summary": "转换邀请额度",
+      "requiredParams": []
+    },
+    {
+      "id": "put__api_user_setting",
+      "method": "PUT",
+      "path": "/api/user/setting",
+      "pathParams": [],
+      "summary": "更新用户设置",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_search",
+      "method": "GET",
+      "path": "/api/user/search",
+      "pathParams": [],
+      "summary": "搜索用户",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_manage",
+      "method": "POST",
+      "path": "/api/user/manage",
+      "pathParams": [],
+      "summary": "管理用户状态",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_pay",
+      "method": "POST",
+      "path": "/api/user/pay",
+      "pathParams": [],
+      "summary": "发起易支付",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_amount",
+      "method": "POST",
+      "path": "/api/user/amount",
+      "pathParams": [],
+      "summary": "获取支付金额",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_creem_pay",
+      "method": "POST",
+      "path": "/api/user/creem/pay",
+      "pathParams": [],
+      "summary": "发起Creem支付",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_epay_notify",
+      "method": "GET",
+      "path": "/api/user/epay/notify",
+      "pathParams": [],
+      "summary": "易支付回调",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_passkey_login_begin",
+      "method": "POST",
+      "path": "/api/user/passkey/login/begin",
+      "pathParams": [],
+      "summary": "开始Passkey登录",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_passkey_login_finish",
+      "method": "POST",
+      "path": "/api/user/passkey/login/finish",
+      "pathParams": [],
+      "summary": "完成Passkey登录",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_passkey",
+      "method": "GET",
+      "path": "/api/user/passkey",
+      "pathParams": [],
+      "summary": "获取Passkey状态",
+      "requiredParams": []
+    },
+    {
+      "id": "delete__api_user_passkey",
+      "method": "DELETE",
+      "path": "/api/user/passkey",
+      "pathParams": [],
+      "summary": "删除Passkey",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_passkey_register_begin",
+      "method": "POST",
+      "path": "/api/user/passkey/register/begin",
+      "pathParams": [],
+      "summary": "开始注册Passkey",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_passkey_register_finish",
+      "method": "POST",
+      "path": "/api/user/passkey/register/finish",
+      "pathParams": [],
+      "summary": "完成注册Passkey",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_passkey_verify_begin",
+      "method": "POST",
+      "path": "/api/user/passkey/verify/begin",
+      "pathParams": [],
+      "summary": "开始验证Passkey",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_passkey_verify_finish",
+      "method": "POST",
+      "path": "/api/user/passkey/verify/finish",
+      "pathParams": [],
+      "summary": "完成验证Passkey",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_self_groups",
+      "method": "GET",
+      "path": "/api/user/self/groups",
+      "pathParams": [],
+      "summary": "获取当前用户分组",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_self",
+      "method": "GET",
+      "path": "/api/user/self",
+      "pathParams": [],
+      "summary": "获取当前用户信息",
+      "requiredParams": []
+    },
+    {
+      "id": "put__api_user_self",
+      "method": "PUT",
+      "path": "/api/user/self",
+      "pathParams": [],
+      "summary": "更新当前用户信息",
+      "requiredParams": []
+    },
+    {
+      "id": "delete__api_user_self",
+      "method": "DELETE",
+      "path": "/api/user/self",
+      "pathParams": [],
+      "summary": "注销当前用户",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_sessions",
+      "method": "GET",
+      "path": "/api/user/sessions",
+      "pathParams": [],
+      "summary": "查看登录会话",
+      "requiredParams": []
+    },
+    {
+      "id": "delete__api_user_sessions__sid_",
+      "method": "DELETE",
+      "path": "/api/user/sessions/{sid}",
+      "pathParams": [
+        "sid"
+      ],
+      "summary": "撤销指定登录会话",
+      "requiredParams": [
+        "sid"
+      ]
+    },
+    {
+      "id": "post__api_user_sessions_revoke_others",
+      "method": "POST",
+      "path": "/api/user/sessions/revoke-others",
+      "pathParams": [],
+      "summary": "撤销其他登录会话",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_stripe_pay",
+      "method": "POST",
+      "path": "/api/user/stripe/pay",
+      "pathParams": [],
+      "summary": "发起Stripe支付",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_stripe_amount",
+      "method": "POST",
+      "path": "/api/user/stripe/amount",
+      "pathParams": [],
+      "summary": "获取Stripe支付金额",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_topup",
+      "method": "GET",
+      "path": "/api/user/topup",
+      "pathParams": [],
+      "summary": "获取所有充值记录",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_user_topup_complete",
+      "method": "POST",
+      "path": "/api/user/topup/complete",
+      "pathParams": [],
+      "summary": "管理员完成充值",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_topup_info",
+      "method": "GET",
+      "path": "/api/user/topup/info",
+      "pathParams": [],
+      "summary": "获取充值信息",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_user_topup_self",
+      "method": "GET",
+      "path": "/api/user/topup/self",
+      "pathParams": [],
+      "summary": "获取用户充值记录",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_vendors_",
+      "method": "GET",
+      "path": "/api/vendors/",
+      "pathParams": [],
+      "summary": "获取所有供应商",
+      "requiredParams": []
+    },
+    {
+      "id": "post__api_vendors_",
+      "method": "POST",
+      "path": "/api/vendors/",
+      "pathParams": [],
+      "summary": "创建供应商",
+      "requiredParams": []
+    },
+    {
+      "id": "put__api_vendors_",
+      "method": "PUT",
+      "path": "/api/vendors/",
+      "pathParams": [],
+      "summary": "更新供应商",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_vendors_search",
+      "method": "GET",
+      "path": "/api/vendors/search",
+      "pathParams": [],
+      "summary": "搜索供应商",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_vendors__id_",
+      "method": "GET",
+      "path": "/api/vendors/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "获取指定供应商",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "delete__api_vendors__id_",
+      "method": "DELETE",
+      "path": "/api/vendors/{id}",
+      "pathParams": [
+        "id"
+      ],
+      "summary": "删除供应商",
+      "requiredParams": [
+        "id"
+      ]
+    },
+    {
+      "id": "post__api_verify",
+      "method": "POST",
+      "path": "/api/verify",
+      "pathParams": [],
+      "summary": "通用安全验证",
+      "requiredParams": []
+    },
+    {
+      "id": "get__api_verify_status",
+      "method": "GET",
+      "path": "/api/verify/status",
+      "pathParams": [],
+      "summary": "获取验证状态",
+      "requiredParams": []
+    }
+  ]
+}
