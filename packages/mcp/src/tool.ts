@@ -30,7 +30,8 @@ const TOKEN_ENV = "EXO_AUTH_TOKEN";
 export const CALL_API_TOOL: Tool = {
   name: "call_api",
   description:
-    "调用后端 REST 接口。优先传 api-index 里的 id；没有 id 时用 path + method 直接调（path 以 / 开头，来自导航文档）。query 是查询参数；body 是 JSON 对象或 JSON 字符串。",
+    "调用后端 REST 接口。优先传 api-index 里的 id；没有 id 时用 path + method 直接调（path 以 / 开头，来自导航文档）。path 里的 {xxx} 用 pathParams 填；query 是查询参数；body 是 JSON 文本。",
+  // llama.cpp 的 schema→grammar 编译器只认保守子集：不要 anyOf、不要 type 数组、不要 required: []
   inputSchema: {
     type: "object",
     properties: {
@@ -48,24 +49,24 @@ export const CALL_API_TOOL: Tool = {
         type: "string",
         description: "接口相对路径，以 / 开头，例如 /api/user/list；未提供 id 时必填",
       },
+      pathParams: {
+        type: "object",
+        description: '路径参数，可选；键名与 path 里的 {xxx} 同名，例如 {"task_id": "abc123"}',
+      },
       query: {
         type: "object",
         description: "查询参数，可选；值只能是字符串 / 数字 / 布尔",
-        additionalProperties: { type: ["string", "number", "boolean"] },
       },
       body: {
-        description: "请求体，可选；JSON 对象，或已序列化好的 JSON 字符串",
-        anyOf: [{ type: "object" }, { type: "string" }],
+        type: "string",
+        description: '请求体，可选；JSON 文本，例如 {"name": "张三"}',
       },
       headers: {
         type: "object",
         description: "额外请求头，可选",
-        additionalProperties: { type: "string" },
       },
     },
-    // 两条合法路径：只要 id，或者 method + path
-    required: [],
-    anyOf: [{ required: ["id"] }, { required: ["method", "path"] }],
+    required: ["method", "path"],
   },
 };
 
@@ -90,20 +91,39 @@ function readMethod(value: unknown): Method {
   return upper as Method;
 }
 
-function readQuery(value: unknown): Record<string, string> | undefined {
-  if (value === undefined || value === null) return undefined;
+/** query / pathParams 共用：值只允许标量，统一转字符串。 */
+function readScalarRecord(value: unknown, label: string, example: string): Record<string, string> {
+  if (value === undefined || value === null) return {};
   if (typeof value !== "object" || Array.isArray(value)) {
-    throw new Error('query 必须是对象，例如 {"page": 1}');
+    throw new Error(`${label} 必须是对象，例如 ${example}`);
   }
 
-  const query: Record<string, string> = {};
+  const record: Record<string, string> = {};
   for (const [key, item] of Object.entries(value)) {
     if (typeof item !== "string" && typeof item !== "number" && typeof item !== "boolean") {
-      throw new Error(`query.${key} 只能是字符串 / 数字 / 布尔`);
+      throw new Error(`${label}.${key} 只能是字符串 / 数字 / 布尔`);
     }
-    query[key] = String(item);
+    record[key] = String(item);
   }
-  return query;
+  return record;
+}
+
+function readQuery(value: unknown): Record<string, string> | undefined {
+  if (value === undefined || value === null) return undefined;
+  return readScalarRecord(value, "query", '{"page": 1}');
+}
+
+const PATH_PARAM = /\{(\w+)\}/g;
+
+/** 用 pathParams 填 path 里的 {xxx}：缺键或空值直接报错，绝不把带花括号的 path 发出去。 */
+function fillPathParams(path: string, pathParams: Record<string, string>): string {
+  const missing = [...new Set([...path.matchAll(PATH_PARAM)].map((match) => match[1]))].filter(
+    (key) => pathParams[key] === undefined || pathParams[key] === "",
+  );
+  if (missing.length > 0) {
+    throw new Error(`缺少路径参数：${missing.join("、")}。请在 pathParams 中提供。`);
+  }
+  return path.replace(PATH_PARAM, (_match, key: string) => encodeURIComponent(pathParams[key]));
 }
 
 function readHeaders(value: unknown): Record<string, string> {
@@ -178,13 +198,25 @@ export async function runCallApi(
     );
   }
 
+  // 路径模板先填参数：参数错误直接回给模型，不套「call_api 失败」前缀，便于它照着提示补 pathParams
+  const template = indexed?.path ?? args.path;
+  if (typeof template !== "string" || template === "") {
+    return errorResult("path 必填，且必须是非空字符串；也可以改用 api-index 里的 id");
+  }
+
+  let path: string;
+  try {
+    path = fillPathParams(
+      template,
+      readScalarRecord(args.pathParams, "pathParams", '{"task_id": "abc123"}'),
+    );
+  } catch (error: unknown) {
+    return errorResult(error instanceof Error ? error.message : String(error));
+  }
+
   try {
     // 有 id 时 method/path 一律以索引为准，调用方传的忽略
     const method = readMethod(indexed?.method ?? args.method);
-    const path = indexed?.path ?? args.path;
-    if (typeof path !== "string" || path === "") {
-      throw new Error("path 必填，且必须是非空字符串；也可以改用 api-index 里的 id");
-    }
     assertSafePath(path, config.baseUrl);
 
     const response = await executeHttpRequest(

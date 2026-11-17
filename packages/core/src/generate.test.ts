@@ -93,7 +93,13 @@ function synthSpec(count: number): string {
 interface IndexJson {
   mode: string;
   count: number;
-  apis: Array<{ id: string; method: string; path: string; requiredParams: string[] }>;
+  apis: Array<{
+    id: string;
+    method: string;
+    path: string;
+    pathParams: string[];
+    requiredParams: string[];
+  }>;
 }
 
 async function writeSynthSpec(dir: string, count: number): Promise<string> {
@@ -262,6 +268,10 @@ describe("flat / tree 双模式", () => {
     expect(index.count).toBe(30);
     expect(index.apis).toHaveLength(30);
     expect(index.apis[0]?.requiredParams).toEqual(["q"]);
+    // 合成 spec 的 path 没有占位符，pathParams 必须是空数组而不是缺字段
+    expect(
+      index.apis.every((api) => Array.isArray(api.pathParams) && api.pathParams.length === 0),
+    ).toBe(true);
 
     const mdLines = lines(await readFile(join(out, "api-index.md"), "utf8"));
     expect(mdLines).toHaveLength(30);

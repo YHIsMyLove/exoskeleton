@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { NavDomain, NavEntry } from "./nav-tree.js";
-import { groupByDomain, renderApi, renderDomain, renderIndex, renderSkill } from "./nav-tree.js";
+import {
+  buildApiIndex,
+  groupByDomain,
+  renderApi,
+  renderDomain,
+  renderIndex,
+  renderSkill,
+} from "./nav-tree.js";
 import type { OpenApiOperation } from "./openapi-parser.js";
 
 function op(method: string, path: string, extra: Partial<OpenApiOperation> = {}): OpenApiOperation {
@@ -281,7 +288,8 @@ describe("renderIndex / renderSkill", () => {
     const skill = renderSkill("测试系统");
     expect(Buffer.byteLength(skill, "utf8")).toBeLessThanOrEqual(2048);
     expect(skill).toContain("# 测试系统 接口导航");
-    expect(skill).toContain("4. 调用 call_api(method, path, query, body, headers)");
+    expect(skill).toContain("4. 调用 call_api(method, path, pathParams, query, body, headers)");
+    expect(skill).toContain("path 里的 {xxx} 用 pathParams 填");
     expect(skill).toContain("NO_MATCH");
   });
 });
@@ -330,5 +338,20 @@ describe("renderApi", () => {
       }),
     ]);
     expect(renderApi(mustEntry(mustDomain(domains))).length).toBeLessThanOrEqual(400);
+  });
+});
+
+describe("buildApiIndex", () => {
+  it("pathParams 提取 path 里全部 {xxx} 占位符，无占位符为空数组", () => {
+    const domains = groupByDomain([
+      op("GET", "/pets/{petId}/owners/{ownerId}"),
+      op("GET", "/pets"),
+    ]);
+
+    const index = buildApiIndex("flat", "spec.json", domains);
+    const byPath = new Map(index.apis.map((api) => [api.path, api.pathParams]));
+
+    expect(byPath.get("/pets/{petId}/owners/{ownerId}")).toEqual(["petId", "ownerId"]);
+    expect(byPath.get("/pets")).toEqual([]);
   });
 });
