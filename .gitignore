@@ -1,5 +1,11 @@
 node_modules/
 dist/
 *.tsbuildinfo
+
+# bench 运行产物（实验结果，不入库；手写脚本在 apps/bench/src 要入库）
+apps/bench/results/
+integration/smoke/artifacts/
+integration/smoke/logs/
+integration/smoke/proxy/*.log
 .env*
 .DS_Store
