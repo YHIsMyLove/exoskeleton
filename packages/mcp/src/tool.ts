@@ -31,7 +31,8 @@ export const CALL_API_TOOL: Tool = {
   name: "call_api",
   description:
     "调用后端 REST 接口。优先传 api-index 里的 id；没有 id 时用 path + method 直接调（path 以 / 开头，来自导航文档）。path 里的 {xxx} 用 pathParams 填；query 是查询参数；body 是 JSON 文本。",
-  // llama.cpp 的 schema→grammar 编译器只认保守子集：不要 anyOf、不要 type 数组、不要 required: []
+  // llama.cpp 的 schema→grammar 编译器只认保守子集：不要 anyOf、不要 type 数组、required 整字段不写
+  // （required: [] 会让模型只产出 {}；全可选时的缺参由 runCallApi 运行时兜底）
   inputSchema: {
     type: "object",
     properties: {
@@ -66,7 +67,6 @@ export const CALL_API_TOOL: Tool = {
         description: "额外请求头，可选",
       },
     },
-    required: ["method", "path"],
   },
 };
 
@@ -94,6 +94,16 @@ function readMethod(value: unknown): Method {
 /** 无 id 直调的白名单键，与 api-index 加载时的格式一致；path 里的 query 不参与比对。 */
 function callKey(method: Method, path: string): string {
   return `${method} ${path.split("?")[0]}`;
+}
+
+/** 拦截文案里的候选 id：关键词按小写子串匹配，最多 3 个；命中不足用索引前几个补足。 */
+function suggestIds(apiIndex: ApiIndex, keywords: string[]): string[] {
+  const words = keywords
+    .flatMap((word) => word.toLowerCase().split(/[^a-z0-9]+/))
+    .filter((word) => word.length > 1);
+  const keys = [...apiIndex.byId.keys()];
+  const hits = keys.filter((key) => words.some((word) => key.toLowerCase().includes(word)));
+  return [...new Set([...hits, ...keys])].slice(0, 3);
 }
 
 /** query / pathParams 共用：值只允许标量，统一转字符串。 */
@@ -194,19 +204,25 @@ export async function runCallApi(
   const indexed = id === undefined ? undefined : apiIndex?.byId.get(id);
   if (id !== undefined && !indexed && apiIndex) {
     // 大小写写错是最常见的一种「假不存在」，顺手给出最多 3 个候选
-    const candidates = [...apiIndex.byId.keys()]
-      .filter((key) => key.toLowerCase() === id.toLowerCase())
-      .slice(0, 3);
-    const hint = candidates.length > 0 ? `大小写相近的 id：${candidates.join("、")}。` : "";
     return errorResult(
-      `id 不存在：${id}。只能使用 api-index 中列出的 id（注意大小写，冲突时后者带 -2 后缀）。如果没有合适的，输出 NO_MATCH。${hint}`,
+      `id 不存在：${id}。只能使用 api-index 中列出的 id（注意大小写，冲突时后者带 -2 后缀）。如果没有合适的，输出 NO_MATCH。候选 id：${suggestIds(apiIndex, [id]).join("、")}。`,
     );
   }
 
   // 路径模板先填参数：参数错误直接回给模型，不套「call_api 失败」前缀，便于它照着提示补 pathParams
   const template = indexed?.path ?? args.path;
   if (typeof template !== "string" || template === "") {
-    return errorResult("path 必填，且必须是非空字符串；也可以改用 api-index 里的 id");
+    return errorResult(
+      apiIndex
+        ? "缺少调用目标：请提供 id，或 method + path（path 以 / 开头，来自导航文档）"
+        : "缺少 method 和 path：未配置 EXO_WIKI_DIR 时无法按 id 调用，必须直接提供 method + path（path 以 / 开头）",
+    );
+  }
+  if (
+    indexed === undefined &&
+    (args.method === undefined || args.method === null || args.method === "")
+  ) {
+    return errorResult("缺少 method：未提供 id 时必须同时提供 method 和 path");
   }
 
   let path: string;
@@ -224,8 +240,10 @@ export async function runCallApi(
     const method = readMethod(indexed?.method ?? args.method);
     // 索引已加载却没给 id：只放行索引登记过的 {method, path}，挡住模型臆造的站内路径
     if (id === undefined && apiIndex && !apiIndex.callKeys.has(callKey(method, template))) {
+      // path 末两段是最具体的线索，用它挑候选，模型一次就能改对
+      const keywords = template.split("/").filter(Boolean).slice(-2);
       return errorResult(
-        `path 不在 api-index 白名单内：${method} ${template}。请先用 id 参数调用，或核对 api-index.md 中的 path。`,
+        `path 不在 api-index 白名单内：${method} ${template}。请改用 id 参数调用。候选 id：${suggestIds(apiIndex, keywords).join("、")}。`,
       );
     }
     assertSafePath(path, config.baseUrl);
