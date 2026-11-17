@@ -4,8 +4,13 @@ import type { OpenApiOperation } from "./openapi-parser.js";
 export const PAGE_SIZE = 40;
 /** 一个二级子域最多几页；再多说明这一档分得还不够细。 */
 const MAX_PAGES_PER_DOMAIN = 2;
-/** index.md 一页最多列出的域数；超过就分页（与分域的组数上限同一个数）。 */
-const MAX_GROUPS = 45;
+/** 单层文件的字节预算（okr.md：单层 ≤2KB）。 */
+const INDEX_MAX_BYTES = 2048;
+/** index 页头两行固定占用的字节数。 */
+const INDEX_HEADER_LINES = ["| 域 | 接口数 | 什么时候进这里 |", "| --- | --- | --- |"];
+const INDEX_HEADER_BYTES = Buffer.byteLength(`${INDEX_HEADER_LINES.join("\n")}\n`, "utf8");
+/** 页尾（页码 + 分组方式 + 下一页指针）预留的字节，宁多勿少。 */
+const INDEX_FOOTER_BYTES = 128;
 /** 单个接口文档的字符上限（4B 模型一屏的预算）。 */
 export const API_MAX_CHARS = 400;
 
@@ -135,12 +140,7 @@ export function groupByDomain(
   }));
   const total = entries.length;
 
-  const topLevel = bucketBy(entries, (entry) => segmentAt(entry.op.path, 0));
-  for (const [name, list] of [...topLevel]) {
-    if (name === "misc" || list.length > 1) continue;
-    topLevel.set("misc", [...(topLevel.get("misc") ?? []), ...list]);
-    topLevel.delete(name);
-  }
+  const topLevel = mergeSingletons(bucketBy(entries, (entry) => segmentAt(entry.op.path, 0)));
 
   const groups = [...topLevel].flatMap(([name, list]) =>
     name === "misc"
@@ -207,9 +207,8 @@ function splitOversized(name: string, entries: NavEntry[], total: number): RawGr
 
   const bySeg2 = mergeSingletons(bucketBy(entries, (entry) => segmentAt(entry.op.path, 1)));
   const largestSeg2 = Math.max(...[...bySeg2.values()].map((list) => list.length));
-  // 第二段要真能聚成"几个域"：组数不超 index 一页，最大组不超 MAX_PAGES_PER_DOMAIN 页，且不占绝对多数
+  // 组数不再设上限（多就让 index 分页承接）；只要求最大组不超 MAX_PAGES_PER_DOMAIN 页、不占绝对多数
   if (
-    bySeg2.size <= MAX_GROUPS &&
     largestSeg2 <= MAX_PAGES_PER_DOMAIN * PAGE_SIZE &&
     !stillDominant(largestSeg2, entries.length)
   ) {
@@ -248,21 +247,53 @@ export function renderSkill(title: string): string {
   ].join("\n");
 }
 
-/** 每页最多 MAX_GROUPS 个域，页尾指向下一页。返回的数组下标 +1 就是页号。 */
+/** 单行超预算时截断 hint：这种行只能独占一页，截断后仍在预算内，不会死循环。 */
+function clampRow(row: string, maxBytes: number): string {
+  if (Buffer.byteLength(row, "utf8") <= maxBytes) return row;
+  let text = row;
+  while (text.length > 0 && Buffer.byteLength(`${text}…`, "utf8") > maxBytes) {
+    text = text.slice(0, -1);
+  }
+  return `${text}…`;
+}
+
+/** 按累计字节切页：先按行预算贪心装，单行超预算也至少独占一页。 */
+function paginateByBytes(rows: string[], rowBudget: number): string[][] {
+  const pages: string[][] = [];
+  let current: string[] = [];
+  let used = 0;
+
+  for (const row of rows) {
+    const bytes = Buffer.byteLength(`${row}\n`, "utf8");
+    if (current.length > 0 && used + bytes > rowBudget) {
+      pages.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(row);
+    used += bytes;
+  }
+  pages.push(current);
+  return pages;
+}
+
+/** 按字节预算分页（≤2KB/页），页尾指向下一页。返回的数组下标 +1 就是页号。 */
 export function renderIndex(domains: NavDomain[]): string[] {
   const tiers = (["path-seg1", "path-seg2", "tag"] as GroupTier[]).filter((tier) =>
     domains.some((domain) => domain.tier === tier),
   );
-  const pageCount = Math.max(1, Math.ceil(domains.length / MAX_GROUPS));
+  // 行预算先扣掉页头和页尾预留，避免加了"下一页"指针后整页超限
+  const rowBudget = INDEX_MAX_BYTES - INDEX_HEADER_BYTES - INDEX_FOOTER_BYTES;
+  const rows = domains.map((domain) =>
+    clampRow(`| ${domain.slug} | ${domain.entries.length} | ${domain.hint} |`, rowBudget),
+  );
+  const pages = paginateByBytes(rows, rowBudget);
 
-  return Array.from({ length: pageCount }, (_, page) => {
-    const rows = domains
-      .slice(page * MAX_GROUPS, (page + 1) * MAX_GROUPS)
-      .map((domain) => `| ${domain.slug} | ${domain.entries.length} | ${domain.hint} |`);
-    const lines = ["| 域 | 接口数 | 什么时候进这里 |", "| --- | --- | --- |", ...rows, ""];
-    if (pageCount > 1) lines.push(`> 第 ${page + 1}/${pageCount} 页`);
+  return pages.map((pageRows, page) => {
+    const lines = [...INDEX_HEADER_LINES, ...pageRows, ""];
+    if (pages.length > 1) lines.push(`> 第 ${page + 1}/${pages.length} 页`);
     lines.push(`分组方式：${tiers.join("+") || "path-seg1"}`);
-    if (page < pageCount - 1) lines.push("", `下一页：index-${page + 2}.md`);
+    if (page < pages.length - 1) lines.push("", `下一页：index-${page + 2}.md`);
     return `${lines.join("\n")}\n`;
   });
 }

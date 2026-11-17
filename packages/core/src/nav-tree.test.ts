@@ -160,29 +160,28 @@ describe("三档分域", () => {
     expect(renderIndex(domains).join("\n")).toContain("分组方式：path-seg2");
   });
 
-  it("第二段 41 组也不再退回单域（去掉 40/41 断崖）", () => {
-    const many = Array.from({ length: 41 }, (_, i) => [
+  it("第二段 46 组也保留分组，不退回单域（无组数断崖）", () => {
+    const many = Array.from({ length: 46 }, (_, i) => [
       op("GET", `/big/g${i}/a`),
       op("GET", `/big/g${i}/b`),
     ]).flat();
 
     const domains = groupByDomain(many);
-    expect(domains).toHaveLength(41);
+    expect(domains.length).toBeGreaterThan(1);
+    expect(domains).toHaveLength(46);
     expect(domains.every((d) => d.tier === "path-seg2")).toBe(true);
   });
 
-  it("第二档把单条子域并进 misc，不再一个接口一个域", () => {
+  it("20 个单条子域全部并入 misc，不再一个接口一个域", () => {
     const ops = [
-      ...Array.from({ length: 5 }, (_, i) => op("GET", `/big/main/${i}`)),
-      ...Array.from({ length: 5 }, (_, i) => op("GET", `/big/second/${i}`)),
-      op("GET", "/big/solo1/x"),
-      op("GET", "/big/solo2/y"),
-      op("GET", "/big/solo3/z"),
+      ...Array.from({ length: 20 }, (_, i) => op("GET", `/big/main/${i}`)),
+      ...Array.from({ length: 20 }, (_, i) => op("GET", `/big/other/${i}`)),
+      ...Array.from({ length: 20 }, (_, i) => op("GET", `/big/solo${i}/x`)),
     ];
 
     const domains = groupByDomain(ops);
     expect(domains).toHaveLength(3);
-    expect(domains.find((d) => d.name === "big/misc")?.entries).toHaveLength(3);
+    expect(domains.find((d) => d.name === "big/misc")?.entries).toHaveLength(20);
   });
 
   it("第三档：第二段也无区分度时退到 tag", () => {
@@ -233,20 +232,49 @@ describe("renderIndex / renderSkill", () => {
     expect(lines[2]).toBe("| pets | 2 | 包含 2 个接口 |");
   });
 
-  it("域超过 45 个时 index 分页，页尾指向下一页", () => {
-    const domains = groupByDomain(
-      Array.from({ length: 60 }, (_, i) => [op("GET", `/d${i}/a`), op("GET", `/d${i}/b`)]).flat(),
-    );
-    expect(domains).toHaveLength(60);
+  it("45 个域 × 60 字中文 hint 时按字节分页，每页 ≤2048 字节", () => {
+    const hint = "域说明".repeat(20); // 60 个中文字符，正好是 clamp 上限
+    const ops = Array.from({ length: 45 }, (_, i) => [
+      op("GET", `/d${i}/a`, { summary: hint }),
+      op("GET", `/d${i}/b`, { summary: hint }),
+    ]).flat();
+
+    const domains = groupByDomain(ops);
+    expect(domains).toHaveLength(45);
+    expect(domains[0]?.hint).toHaveLength(60);
 
     const pages = renderIndex(domains);
-    expect(pages).toHaveLength(2);
-    expect(pages[0]).toContain("| d0 | 2 |");
-    expect(pages[0]?.trimEnd()).toMatch(/下一页：index-2\.md$/);
-    expect(pages[1]).toContain("| d59 | 2 |");
+    expect(pages.length).toBeGreaterThan(1);
+    for (const page of pages) {
+      expect(Buffer.byteLength(page, "utf8"), "单页超过 2048 字节").toBeLessThanOrEqual(2048);
+    }
+
+    const listed = pages.flatMap((page) =>
+      page
+        .split("\n")
+        .filter(
+          (line) => line.startsWith("| ") && !line.startsWith("| 域") && !line.startsWith("| ---"),
+        ),
+    );
+    expect(listed).toHaveLength(45);
+    expect(pages.at(-1)?.trimEnd()).not.toContain("下一页");
+  });
+
+  it("单个域 hint 超长时截断且不死循环，整页仍 ≤2048 字节", () => {
+    const giant = {
+      ...mustDomain(groupByDomain([op("GET", "/giant/a"), op("GET", "/giant/b")])),
+      hint: "长".repeat(2000),
+    };
+    const rest = groupByDomain([op("GET", "/small/a"), op("GET", "/small/b")]);
+
+    const pages = renderIndex([giant, ...rest]);
+
+    expect(pages.length).toBe(2);
     for (const page of pages) {
       expect(Buffer.byteLength(page, "utf8")).toBeLessThanOrEqual(2048);
     }
+    expect(pages[0]).toContain("…");
+    expect(pages[1]).toContain("| small | 2 |");
   });
 
   it("SKILL.md 不超过 2KB 且含四步导航", () => {
