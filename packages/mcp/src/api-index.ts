@@ -17,8 +17,26 @@ export interface ApiIndex {
 }
 
 const INDEX_FILE = "_api-index.json";
+const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
-/** 读生成物目录里的 _api-index.json；未配置目录或读不到时返回 undefined（id 参数随之不可用）。 */
+/** 畸形条目不进索引：id/method/path 任一不对，就宁可判「id 不存在」也不拿错路径发请求。 */
+function isUsableEntry(value: unknown): value is ApiIndexEntry {
+  if (typeof value !== "object" || value === null) return false;
+  const { id, method, path } = value as Record<string, unknown>;
+  return (
+    typeof id === "string" &&
+    id !== "" &&
+    typeof method === "string" &&
+    METHODS.has(method.toUpperCase()) &&
+    typeof path === "string" &&
+    path !== ""
+  );
+}
+
+/**
+ * 读生成物目录里的 _api-index.json。
+ * 未配置目录、读不到、或过滤后一条合法条目都不剩时返回 undefined（fail-closed，id 参数随之不可用）。
+ */
 export function readApiIndex(dir: string | undefined): ApiIndex | undefined {
   if (!dir) return undefined;
   try {
@@ -26,7 +44,11 @@ export function readApiIndex(dir: string | undefined): ApiIndex | undefined {
       mode?: unknown;
       apis?: unknown;
     };
-    const apis = Array.isArray(raw.apis) ? (raw.apis as ApiIndexEntry[]) : [];
+    const rawApis = Array.isArray(raw.apis) ? raw.apis : [];
+    const apis = rawApis.filter(isUsableEntry);
+    const skipped = rawApis.length - apis.length;
+    if (skipped > 0) process.stderr.write(`[exo] 跳过 ${skipped} 条非法索引条目\n`);
+    if (apis.length === 0) return undefined;
     return {
       mode: typeof raw.mode === "string" ? raw.mode : "unknown",
       count: apis.length,

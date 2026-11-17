@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -312,5 +312,39 @@ describe("flat / tree 双模式", () => {
     console.log(
       `300 接口 flat：api-index.md ${Buffer.byteLength(md)} 字节，三个产物合计 ${result.sizeBytes} 字节`,
     );
+  }, 60_000);
+});
+
+describe("输出目录清理与模式互切", () => {
+  it("不存在 / 空 / 有产物标记可复用；非空且无标记则报错且不动用户文件", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "exoskeleton-clean-"));
+    const spec = await writeSynthSpec(dir, 6);
+
+    // 1) 不存在：连父目录一起建
+    const fresh = join(dir, "a", "b");
+    expect((await generate(spec, fresh)).mode).toBe("flat");
+    expect((await readdir(fresh)).length).toBe(3);
+
+    // 2) 存在且为空：直接写
+    const empty = join(dir, "empty");
+    await mkdir(empty);
+    await generate(spec, empty);
+    expect((await readdir(empty)).length).toBe(3);
+
+    // 3) 有产物标记：tree → flat 互切后只剩 flat 的 3 个文件
+    const reused = join(dir, "reused");
+    await generate(spec, reused, { mode: "tree" });
+    expect(await readdir(reused)).toContain("index.md");
+    await generate(spec, reused, { mode: "flat" });
+    expect((await readdir(reused)).sort()).toEqual(
+      ["SKILL.md", "_api-index.json", "api-index.md"].sort(),
+    );
+
+    // 4) 非空且无标记：报错退出，用户文件原样保留
+    const foreign = join(dir, "foreign");
+    await mkdir(foreign);
+    await writeFile(join(foreign, "notes.txt"), "用户自己的东西", "utf8");
+    await expect(generate(spec, foreign)).rejects.toThrow(/输出目录非空且不是本工具生成/);
+    expect(await readdir(foreign)).toEqual(["notes.txt"]);
   }, 60_000);
 });

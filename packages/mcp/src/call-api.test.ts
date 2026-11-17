@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ApiIndex, readApiIndex } from "./api-index.js";
 import { loadConfig } from "./config.js";
 import { createServer } from "./server.js";
@@ -202,8 +202,26 @@ describe("call_api 按 id 调用", () => {
 
     expect(result.isError).toBe(true);
     expect(textOf(result)).toBe(
-      "id 不存在：deleteEverything。只能使用 api-index 中列出的 id；如果没有合适的，输出 NO_MATCH。",
+      "id 不存在：deleteEverything。只能使用 api-index 中列出的 id（注意大小写，冲突时后者带 -2 后缀）。如果没有合适的，输出 NO_MATCH。",
     );
+    expect(captured).toBeUndefined();
+  });
+
+  it("大小写写错时附上同名候选，避免把存在的接口判成无接口", async () => {
+    await client.close();
+    client = await connectClient(
+      await indexWith([
+        { id: "getUser", method: "GET", path: "/api/user" },
+        { id: "getUser-2", method: "GET", path: "/api/user/v2" },
+      ]),
+    );
+
+    const result = await callApi({ id: "GetUser" });
+
+    expect(result.isError).toBe(true);
+    const text = textOf(result);
+    expect(text).toContain("注意大小写");
+    expect(text).toContain("大小写相近的 id：getUser。");
     expect(captured).toBeUndefined();
   });
 
@@ -219,5 +237,33 @@ describe("call_api 按 id 调用", () => {
     const dir = await mkdtemp(join(tmpdir(), "exo-index-empty-"));
     expect(readApiIndex(dir)).toBeUndefined();
     expect(readApiIndex(undefined)).toBeUndefined();
+  });
+
+  it("畸形条目被过滤并计数，过滤后为空则索引视为损坏", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "exo-index-bad-"));
+    const file = join(dir, "_api-index.json");
+    await writeFile(
+      file,
+      JSON.stringify({
+        mode: "flat",
+        apis: [
+          { id: "ok", method: "get", path: "/api/ok" },
+          { id: "", method: "GET", path: "/api/a" },
+          { id: "badMethod", method: "FOO", path: "/api/b" },
+          { id: "noPath", method: "GET" },
+        ],
+      }),
+      "utf8",
+    );
+
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const index = readApiIndex(dir);
+    expect(index?.count).toBe(1);
+    expect([...(index?.byId.keys() ?? [])]).toEqual(["ok"]);
+    expect(write).toHaveBeenCalledWith("[exo] 跳过 3 条非法索引条目\n");
+
+    await writeFile(file, JSON.stringify({ apis: [{ id: "only-id" }] }), "utf8");
+    expect(readApiIndex(dir)).toBeUndefined();
+    write.mockRestore();
   });
 });
