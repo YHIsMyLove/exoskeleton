@@ -3,6 +3,7 @@
   "references": [
     { "path": "packages/core" },
     { "path": "packages/mcp" },
-    { "path": "apps/bench" }
+    { "path": "apps/bench" },
+    { "path": "apps/chat-server" }
   ]
 }

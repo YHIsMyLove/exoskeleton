@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>对话操作 newapi · exoskeleton</title>
+  </head>
+  <body>
+    <main class="app">
+      <header class="top">
+        <div>
+          <h1>对话操作 newapi</h1>
+          <p class="subtitle">
+            中文提问 → Qwen3.5-4B 读 wiki → 调 <code>call_api</code> → 读 133 的真实数据。
+          </p>
+        </div>
+        <div class="token-box">
+          <label class="label" for="token">token（可选）</label>
+          <input id="token" type="password" placeholder="只读演示无需填写" autocomplete="off" />
+          <p class="hint">只读演示无需 token；写操作未启用。定价等少数接口本身要求鉴权，会返回 401。</p>
+        </div>
+      </header>
+
+      <div class="layout">
+        <section class="panel chat" aria-label="对话">
+          <p id="notice" class="notice" role="alert" hidden></p>
+          <ul id="messages" class="messages" aria-live="polite"></ul>
+          <form id="form" class="composer">
+            <textarea id="input" rows="2" placeholder="例如：查看系统状态"></textarea>
+            <button id="send" type="submit">发送</button>
+          </form>
+        </section>
+
+        <aside class="panel trace" aria-label="工具调用轨迹">
+          <p class="label">工具调用轨迹</p>
+          <p id="trace-empty" class="hint">模型调用 <code>call_api</code> 时会在这里出现卡片。</p>
+          <div id="cards"></div>
+        </aside>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
