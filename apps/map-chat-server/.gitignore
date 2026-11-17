@@ -1,0 +1,4 @@
+# opencode 隔离配置目录与 S2 wiki 产物（运行时生成）
+.xdg/
+.cap-wiki/
+*.log

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>对话操作地图 · exoskeleton</title>
+  </head>
+  <body>
+    <main class="app">
+      <header class="top">
+        <div>
+          <h1>对话操作地图</h1>
+          <p class="subtitle">
+            中文提问 → Qwen3.5-4B 读能力 wiki → 调 <code>call_capability</code> → WS → 地图页面真执行。
+          </p>
+        </div>
+        <p class="hint">
+          地图页需另开 <code>http://localhost:5175</code> 且侧栏显示「已连接」，否则页面未连 WS，能力调用会失败。
+        </p>
+      </header>
+
+      <div class="layout">
+        <section class="panel chat" aria-label="对话">
+          <p id="notice" class="notice" role="alert" hidden></p>
+          <ul id="messages" class="messages" aria-live="polite"></ul>
+          <form id="form" class="composer">
+            <textarea id="input" rows="2" placeholder="例如：放大地图"></textarea>
+            <button id="send" type="submit">发送</button>
+          </form>
+        </section>
+
+        <aside class="panel trace" aria-label="工具调用轨迹">
+          <p class="label">工具调用轨迹</p>
+          <p id="trace-empty" class="hint">模型读 wiki 与调用 <code>call_capability</code> 时会在这里出现卡片。</p>
+          <div id="cards"></div>
+        </aside>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

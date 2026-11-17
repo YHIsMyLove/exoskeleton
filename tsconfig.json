@@ -2,8 +2,12 @@
   "files": [],
   "references": [
     { "path": "packages/core" },
+    { "path": "packages/capability-spec" },
+    { "path": "packages/capability-core" },
+    { "path": "packages/capability-mcp" },
     { "path": "packages/mcp" },
     { "path": "apps/bench" },
-    { "path": "apps/chat-server" }
+    { "path": "apps/chat-server" },
+    { "path": "apps/map-chat-server" }
   ]
 }
