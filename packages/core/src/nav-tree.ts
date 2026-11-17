@@ -2,6 +2,10 @@ import type { OpenApiOperation } from "./openapi-parser.js";
 
 /** 每个域文档最多列出的接口条数。 */
 export const PAGE_SIZE = 40;
+/** 一个二级子域最多几页；再多说明这一档分得还不够细。 */
+const MAX_PAGES_PER_DOMAIN = 2;
+/** index.md 一页最多列出的域数；超过就分页（与分域的组数上限同一个数）。 */
+const MAX_GROUPS = 45;
 /** 单个接口文档的字符上限（4B 模型一屏的预算）。 */
 export const API_MAX_CHARS = 400;
 
@@ -80,8 +84,9 @@ function assignIds(operations: OpenApiOperation[]): string[] {
   return operations.map((op) => {
     const base = (op.operationId || `${op.method}_${op.path}`).replace(UNSAFE_CHARS, "_");
     let id = base;
-    for (let n = 2; used.has(id); n += 1) id = `${base}-${n}`;
-    used.add(id);
+    // win32 文件名不区分大小写：去重键统一小写，否则 getUser/GetUser 互相覆盖
+    for (let n = 2; used.has(id.toLowerCase()); n += 1) id = `${base}-${n}`;
+    used.add(id.toLowerCase());
     return id;
   });
 }
@@ -183,14 +188,31 @@ function bucketBy(
   return buckets;
 }
 
+/** 单条子域并进 misc：碎域会把 index 撑成一行一个接口，反而更难导航。 */
+function mergeSingletons(groups: Map<string, NavEntry[]>): Map<string, NavEntry[]> {
+  const merged = new Map<string, NavEntry[]>();
+  const misc = [...(groups.get("misc") ?? [])];
+  for (const [key, list] of groups) {
+    if (key === "misc") continue;
+    if (list.length > 1) merged.set(key, list);
+    else misc.push(...list);
+  }
+  if (misc.length > 0) merged.set("misc", misc);
+  return merged;
+}
+
 /** 过大域逐档降级；三档都无区分度时保持不拆（宁可一页多条，也不伪造分组）。 */
 function splitOversized(name: string, entries: NavEntry[], total: number): RawGroup[] {
   if (!tooBig(entries.length, total)) return [{ tier: "path-seg1", name, entries }];
 
-  const bySeg2 = bucketBy(entries, (entry) => segmentAt(entry.op.path, 1));
+  const bySeg2 = mergeSingletons(bucketBy(entries, (entry) => segmentAt(entry.op.path, 1)));
   const largestSeg2 = Math.max(...[...bySeg2.values()].map((list) => list.length));
-  // 第二段要真能聚成"几个域"：分出的组数不超过一页，且最大组不占绝对多数
-  if (bySeg2.size <= PAGE_SIZE && !stillDominant(largestSeg2, entries.length)) {
+  // 第二段要真能聚成"几个域"：组数不超 index 一页，最大组不超 MAX_PAGES_PER_DOMAIN 页，且不占绝对多数
+  if (
+    bySeg2.size <= MAX_GROUPS &&
+    largestSeg2 <= MAX_PAGES_PER_DOMAIN * PAGE_SIZE &&
+    !stillDominant(largestSeg2, entries.length)
+  ) {
     return [...bySeg2].map(([seg2, list]) => ({
       tier: "path-seg2",
       name: `${name}/${seg2}`,
@@ -216,6 +238,7 @@ export function renderSkill(title: string): string {
     "读接口前必须按顺序读，禁止跳步、禁止凭记忆猜 path。",
     "",
     "1. 读 index.md 找域",
+    "   域很多时 index 会分页，按页尾的「下一页」继续读",
     "2. 读 domains/<domain>.md 找接口编号",
     "3. 读 apis/<id>.md 拿参数",
     "4. 调用 call_api(method, path, query, body, headers)",
@@ -225,18 +248,23 @@ export function renderSkill(title: string): string {
   ].join("\n");
 }
 
-export function renderIndex(domains: NavDomain[]): string {
+/** 每页最多 MAX_GROUPS 个域，页尾指向下一页。返回的数组下标 +1 就是页号。 */
+export function renderIndex(domains: NavDomain[]): string[] {
   const tiers = (["path-seg1", "path-seg2", "tag"] as GroupTier[]).filter((tier) =>
     domains.some((domain) => domain.tier === tier),
   );
-  return [
-    "| 域 | 接口数 | 什么时候进这里 |",
-    "| --- | --- | --- |",
-    ...domains.map((domain) => `| ${domain.slug} | ${domain.entries.length} | ${domain.hint} |`),
-    "",
-    `分组方式：${tiers.join("+") || "path-seg1"}`,
-    "",
-  ].join("\n");
+  const pageCount = Math.max(1, Math.ceil(domains.length / MAX_GROUPS));
+
+  return Array.from({ length: pageCount }, (_, page) => {
+    const rows = domains
+      .slice(page * MAX_GROUPS, (page + 1) * MAX_GROUPS)
+      .map((domain) => `| ${domain.slug} | ${domain.entries.length} | ${domain.hint} |`);
+    const lines = ["| 域 | 接口数 | 什么时候进这里 |", "| --- | --- | --- |", ...rows, ""];
+    if (pageCount > 1) lines.push(`> 第 ${page + 1}/${pageCount} 页`);
+    lines.push(`分组方式：${tiers.join("+") || "path-seg1"}`);
+    if (page < pageCount - 1) lines.push("", `下一页：index-${page + 2}.md`);
+    return `${lines.join("\n")}\n`;
+  });
 }
 
 /** 每页最多 PAGE_SIZE 条，页尾指向下一页。返回的数组下标 +1 就是页号。 */
@@ -299,6 +327,10 @@ export function renderApi(entry: NavEntry): string {
   const lines = [`# ${op.method} ${op.path}`];
   const summary = clamp(op.summary ?? "", 60);
   if (summary) lines.push(summary);
+  // id 因大小写冲突被加过后缀时，把原始 operationId 留在正文里，避免信息丢失
+  if (op.operationId && op.operationId !== entry.id) {
+    lines.push(`原始 operationId：${op.operationId}`);
+  }
 
   const params = op.parameters as Param[];
   if (params.length > 0) {

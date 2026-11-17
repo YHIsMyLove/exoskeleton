@@ -23,7 +23,11 @@ export function applyAuth(
   tokenResolver: (secretRef: string) => string | undefined,
 ): HttpRequestConfig {
   const token = tokenResolver(auth.secretRef);
-  if (!token) return request;
+  if (!token) {
+    // secretRef 拼错时会变成静默裸调用（下游只看到 401）；只报警，仍保持不抛
+    if (auth.type !== "none") console.error(`[auth] secretRef not found: ${auth.secretRef}`);
+    return request;
+  }
 
   const headers = { ...request.headers };
 

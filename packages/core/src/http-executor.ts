@@ -1,14 +1,4 @@
-import type { AuthConfig } from "./auth-binder.js";
-import { applyAuth } from "./auth-binder.js";
-
-export interface HttpRequestConfig {
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-  queryParams?: Record<string, string>;
-  body?: unknown;
-  timeoutMs: number;
-}
+import { type AuthConfig, applyAuth, type HttpRequestConfig } from "./auth-binder.js";
 
 export interface HttpResponse {
   status: number;

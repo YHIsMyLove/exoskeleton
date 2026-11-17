@@ -123,6 +123,49 @@ describe("generate 端到端", () => {
     expect(index).toContain("| misc | 1 |");
   }, 30_000);
 
+  it("operationId 只差大小写时各落一个文件，内容不串", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "exoskeleton-gen-case-"));
+    const spec = join(dir, "case.json");
+    await writeFile(
+      spec,
+      JSON.stringify({
+        openapi: "3.0.3",
+        info: { title: "大小写冲突", version: "1.0.0" },
+        paths: {
+          "/a/1": {
+            get: {
+              operationId: "getUser",
+              summary: "取用户 A",
+              responses: { "200": { description: "OK" } },
+            },
+          },
+          "/b/2": {
+            get: {
+              operationId: "GetUser",
+              summary: "取用户 B",
+              responses: { "200": { description: "OK" } },
+            },
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const out = join(dir, "out");
+    const result = await generate(spec, out);
+    expect(result.apiCount).toBe(2);
+
+    const files = (await readdir(join(out, "apis"))).sort();
+    expect(files).toHaveLength(2);
+    // win32 文件名不区分大小写：小写后仍必须是两个不同名字
+    expect(new Set(files.map((file) => file.toLowerCase())).size).toBe(2);
+
+    const read = (name: string) => readFile(join(out, "apis", name), "utf8");
+    expect(await read("getUser.md")).toContain("# GET /a/1");
+    expect(await read("GetUser-2.md")).toContain("# GET /b/2");
+    expect(await read("GetUser-2.md")).toContain("原始 operationId：GetUser");
+  }, 30_000);
+
   it("读得动 yaml 格式的 spec", async () => {
     const dir = await mkdtemp(join(tmpdir(), "exoskeleton-gen-yaml-"));
     const spec = join(dir, "openapi.yaml");

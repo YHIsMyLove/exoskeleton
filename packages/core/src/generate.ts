@@ -28,7 +28,11 @@ export async function generate(specPath: string, outDir: string): Promise<Genera
   const put = (path: string, text: string) => writeFile(path, text, "utf8");
 
   await put(join(outDir, "SKILL.md"), renderSkill(title));
-  await put(join(outDir, "index.md"), renderIndex(domains));
+
+  // index 域多时会分页：index.md、index-2.md…
+  for (const [index, page] of renderIndex(domains).entries()) {
+    await put(join(outDir, index === 0 ? "index.md" : `index-${index + 1}.md`), page);
+  }
 
   for (const domain of domains) {
     const pages = renderDomain(domain);

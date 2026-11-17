@@ -254,6 +254,22 @@ describe("handleResponse", () => {
     expect(result.text).not.toContain("Bearer leaked");
   });
 
+  it("redacts x-token / x-access-token / x-auth-token", () => {
+    const result = handleResponse(
+      {
+        status: 200,
+        body: { ok: true },
+        headers: { "x-token": "LEAK-1", "x-access-token": "LEAK-2", "x-auth-token": "LEAK-3" },
+      },
+      { maxOutputBytes: 1024 },
+    );
+
+    expect(result.text).toContain("x-token: [REDACTED]");
+    expect(result.text).toContain("x-access-token: [REDACTED]");
+    expect(result.text).toContain("x-auth-token: [REDACTED]");
+    expect(result.text).not.toContain("LEAK");
+  });
+
   it("keeps the text unchanged when no headers are supplied", () => {
     const result = handleResponse({ status: 200, body: { id: 1 } }, { maxOutputBytes: 1024 });
     expect(result.text).not.toContain("headers:");
