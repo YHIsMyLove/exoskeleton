@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Exoskeleton 能力地图</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="map"></div>
+    <header>
+      <strong>Exoskeleton 能力地图</strong>
+      <span id="status" class="off">○ 未连接</span>
+    </header>
+    <aside>
+      <div id="tools">
+        <button type="button" data-cap="zoom_in" data-params='{"delta":1}'>zoom_in</button>
+        <button type="button" data-cap="zoom_out" data-params='{"delta":1}'>zoom_out</button>
+        <button type="button" data-cap="add_layer" data-params='{"name":"手动图层"}'>add_layer</button>
+        <button type="button" data-cap="remove_layer">remove_layer</button>
+        <button type="button" data-cap="draw_start" data-params='{"kind":"polygon"}'>draw_start</button>
+        <button type="button" data-cap="draw_clear">draw_clear</button>
+        <button type="button" data-cap="locate" data-params='{"lon":121.47,"lat":31.23}'>locate</button>
+        <button type="button" data-cap="switch_basemap">switch_basemap</button>
+      </div>
+      <h2>操作日志</h2>
+      <div id="log"></div>
+    </aside>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

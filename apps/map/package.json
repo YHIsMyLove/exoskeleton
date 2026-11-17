@@ -1,0 +1,21 @@
+{
+  "name": "@exoskeleton/map",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5175 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 5175 --strictPort",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "ol": "^10.3.0"
+  },
+  "devDependencies": {
+    "@exoskeleton/capability-spec": "workspace:*",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.10"
+  }
+}

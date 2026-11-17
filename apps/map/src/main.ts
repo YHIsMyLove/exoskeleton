@@ -1,0 +1,78 @@
+import { createExoApi, createMap } from "./exo-map.js";
+
+const WS_PORT = 8099;
+const WS_URL = `ws://localhost:${WS_PORT}`;
+
+const statusEl = document.getElementById("status") as HTMLElement;
+const logEl = document.getElementById("log") as HTMLElement;
+
+const setStatus = (connected: boolean) => {
+  statusEl.textContent = connected ? `● 已连接 ${WS_URL}` : `○ 未连接 ${WS_URL}`;
+  statusEl.className = connected ? "on" : "off";
+};
+
+const log = (text: string) => {
+  const line = document.createElement("div");
+  const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+  line.textContent = `[${now}] ${text}`;
+  logEl.prepend(line);
+  while (logEl.childElementCount > 200) logEl.lastElementChild?.remove();
+};
+
+const map = createMap(document.getElementById("map") as HTMLElement);
+const api = createExoApi(map);
+
+/** 所有能力调用都走这里：写日志 + 返回统一结果，WS 与手动点击共用。 */
+const invoke = (name: string, params?: Record<string, unknown>) => {
+  const fn = api[name as keyof typeof api];
+  const result = fn ? fn(params) : { ok: false, message: `未知能力: ${name}` };
+  const argText = params && Object.keys(params).length > 0 ? JSON.stringify(params) : "";
+  log(`${name}(${argText}) → ${result.ok ? "ok" : "fail"} ${result.message}`);
+  return result;
+};
+
+declare global {
+  interface Window {
+    exoMap: Record<string, (params?: Record<string, unknown>) => ReturnType<typeof invoke>>;
+  }
+}
+
+window.exoMap = Object.fromEntries(
+  Object.keys(api).map((key) => [key, (params?: Record<string, unknown>) => invoke(key, params)]),
+);
+
+interface WsRequest {
+  id: string | number;
+  name: string;
+  params?: Record<string, unknown>;
+}
+
+const connect = () => {
+  const ws = new WebSocket(WS_URL);
+  ws.onopen = () => setStatus(true);
+  ws.onclose = () => {
+    setStatus(false);
+    setTimeout(connect, 2000);
+  };
+  ws.onerror = () => ws.close();
+  ws.onmessage = (event) => {
+    let req: WsRequest;
+    try {
+      req = JSON.parse(String(event.data));
+    } catch {
+      log("收到非 JSON 消息，已忽略");
+      return;
+    }
+    const { ok, result, message } = invoke(req.name, req.params);
+    ws.send(JSON.stringify({ id: req.id, ok, result, message }));
+  };
+};
+
+document.getElementById("tools")?.addEventListener("click", (event) => {
+  const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-cap]");
+  if (btn) invoke(btn.dataset.cap as string, JSON.parse(btn.dataset.params ?? "{}"));
+});
+
+setStatus(false);
+log("页面就绪，等待 WS 连接…");
+connect();

@@ -1,0 +1,204 @@
+import type { Capability, CapabilityParam, CapabilitySpec } from "@exoskeleton/capability-spec";
+
+/** 每个域文档 / index 页最多列出的条数（照搬一期）。 */
+export const PAGE_SIZE = 40;
+/** 单层 md 文件的字节预算（okr.md：单层 ≤2KB）。 */
+export const PAGE_MAX_BYTES = 2048;
+/** 单能力页的字符上限（4B 模型一屏的预算）。 */
+export const CAPABILITY_MAX_CHARS = 400;
+
+export interface CapabilityDomain {
+  /** capabilities[].domain 原文，用于标题。 */
+  name: string;
+  /** 文件名安全的小写标识。 */
+  slug: string;
+  entries: Capability[];
+}
+
+/** 文件名不安全字符：路径分隔符、Windows 保留字符、空白、花括号。 */
+const UNSAFE_CHARS = /[\\/:*?"<>|\s{}]+/g;
+const FOOTER_BYTES = 128;
+const INDEX_HEADER = ["| 域 | 能力数 | 什么时候进这里 |", "| --- | --- | --- |"];
+/** 标准文档规定 id 形如 zoom_in；非法 id 直接落成文件名会有覆盖风险。 */
+const SAFE_ID = /^[a-z][a-z0-9_]*$/;
+
+function toSlug(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(UNSAFE_CHARS, "-")
+      .replace(/^-+|-+$/g, "") || "misc"
+  );
+}
+
+/** 压成单行并截断，避免长文本撑爆预算。 */
+function clamp(text: string, max: number): string {
+  const oneLine = text.replace(/\s+/g, " ").trim();
+  return oneLine.length <= max ? oneLine : `${oneLine.slice(0, max - 1)}…`;
+}
+
+function hintOf(domain: CapabilityDomain): string {
+  const whens = [...new Set(domain.entries.map((cap) => cap.whenToUse))].slice(0, 2);
+  return clamp(whens.join("；"), 60);
+}
+
+/** 按 domain 字段分域；以 slug 为键，避免 `View`/`view` 写同一个文件名互相覆盖。 */
+export function groupByDomain(capabilities: Capability[]): CapabilityDomain[] {
+  const buckets = new Map<string, CapabilityDomain>();
+  for (const cap of capabilities) {
+    if (!SAFE_ID.test(cap.id)) {
+      throw new Error(`能力 id 非法（应为 ^[a-z][a-z0-9_]*$）：${cap.id}`);
+    }
+    const slug = toSlug(cap.domain);
+    const domain = buckets.get(slug);
+    if (domain) domain.entries.push(cap);
+    else buckets.set(slug, { name: cap.domain, slug, entries: [cap] });
+  }
+  return [...buckets.values()].sort((a, b) => a.slug.localeCompare(b.slug, "en"));
+}
+
+/** 单行超预算时截断：截断后仍在一页预算内，不会死循环。 */
+function clampRow(row: string, maxBytes: number): string {
+  if (Buffer.byteLength(row, "utf8") <= maxBytes) return row;
+  let text = row;
+  while (text.length > 0 && Buffer.byteLength(`${text}…`, "utf8") > maxBytes) {
+    text = text.slice(0, -1);
+  }
+  return `${text}…`;
+}
+
+/** 按累计字节切页，且每页不超过 PAGE_SIZE 行。 */
+function paginate(rows: string[], rowBudget: number): string[][] {
+  const pages: string[][] = [];
+  let current: string[] = [];
+  let used = 0;
+
+  for (const row of rows) {
+    const bytes = Buffer.byteLength(`${row}\n`, "utf8");
+    if (current.length === PAGE_SIZE || (current.length > 0 && used + bytes > rowBudget)) {
+      pages.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(row);
+    used += bytes;
+  }
+  pages.push(current);
+  return pages;
+}
+
+/** 域清单，≤2KB/页；分页时页尾指向下一页。返回的数组下标 +1 就是页号。 */
+export function renderIndex(domains: CapabilityDomain[]): string[] {
+  const headerBytes = Buffer.byteLength(`${INDEX_HEADER.join("\n")}\n`, "utf8");
+  const rowBudget = PAGE_MAX_BYTES - headerBytes - FOOTER_BYTES;
+  const rows = domains.map((domain) =>
+    clampRow(`| ${domain.slug} | ${domain.entries.length} | ${hintOf(domain)} |`, rowBudget),
+  );
+
+  const pages = paginate(rows, rowBudget);
+  return pages.map((pageRows, page) => {
+    const lines = [...INDEX_HEADER, ...pageRows, ""];
+    if (pages.length > 1) lines.push(`> 第 ${page + 1}/${pages.length} 页`);
+    if (page < pages.length - 1) lines.push("", `下一页：index-${page + 2}.md`);
+    return `${lines.join("\n")}\n`;
+  });
+}
+
+/** 每域能力一行：`- [<id>] <name> — <whenToUse>`，≤2KB/页。 */
+export function renderDomain(domain: CapabilityDomain): string[] {
+  const head = [
+    `# ${clamp(domain.name, 40)}（${domain.entries.length} 个能力）`,
+    `> 什么时候进这里：${hintOf(domain)}`,
+  ];
+  const headBytes = Buffer.byteLength(`${head.join("\n")}\n`, "utf8");
+  const rowBudget = PAGE_MAX_BYTES - headBytes - FOOTER_BYTES;
+  const rows = domain.entries.map((cap) =>
+    clampRow(`- [${cap.id}] ${cap.name} — ${clamp(cap.whenToUse, 60)}`, rowBudget),
+  );
+
+  const pages = paginate(rows, rowBudget);
+  return pages.map((pageRows, page) => {
+    const lines = [...head];
+    if (pages.length > 1) lines.push(`> 第 ${page + 1}/${pages.length} 页`);
+    lines.push(...pageRows);
+    if (page < pages.length - 1) lines.push("", `下一页：${domain.slug}-${page + 2}.md`);
+    return `${lines.join("\n")}\n`;
+  });
+}
+
+export function renderSkill(title: string): string {
+  return [
+    `# ${title} 能力导航`,
+    "",
+    "用能力前必须按顺序读，禁止跳步、禁止凭记忆猜 id。",
+    "",
+    "1. 读 index.md 找域",
+    "2. 读 domains/<domain>.md 找能力 id",
+    "3. 读 apis/<id>.md 拿参数",
+    "4. 调用 call_capability(id, params)",
+    "",
+    "一个能力都不确定时，输出 NO_MATCH，不要编造 id。",
+    "找到 id 即可回答，不需要做别的。",
+    "",
+  ].join("\n");
+}
+
+/** 单能力页，硬上限 CAPABILITY_MAX_CHARS 字符。 */
+export function renderCapability(cap: Capability): string {
+  const params = cap.params ?? [];
+  const lines = [
+    `# ${cap.name}（${cap.id}）`,
+    clamp(cap.description, 110),
+    "",
+    `什么时候用：${clamp(cap.whenToUse, 80)}`,
+    "",
+  ];
+
+  if (params.length === 0) {
+    lines.push("参数：无");
+  } else {
+    lines.push("参数：");
+    for (const param of params) {
+      const desc = param.description ? ` — ${clamp(param.description, 40)}` : "";
+      lines.push(`- ${param.name} (${param.type}, ${param.required ? "必填" : "可选"})${desc}`);
+    }
+  }
+
+  lines.push("", `调用：call_capability(id="${cap.id}", params={...})`);
+  if (cap.example) lines.push(`示例：${clamp(cap.example, 40)}`);
+
+  const text = lines.join("\n");
+  // 超长时截断只落在末尾示例行，参数与调用方式不受影响
+  const budget = CAPABILITY_MAX_CHARS - 1; // 留一个换行，整个文件不超过 400
+  return `${text.length <= budget ? text : `${text.slice(0, budget - 1)}…`}\n`;
+}
+
+/** 扁平索引：_capability-index.json，同时是 S3 的 id 白名单。 */
+export interface CapabilityIndexEntry {
+  id: string;
+  name: string;
+  domain: string;
+  params: CapabilityParam[];
+}
+
+export interface CapabilityIndexFile {
+  name: string;
+  version: string;
+  count: number;
+  capabilities: CapabilityIndexEntry[];
+}
+
+/** md 页面与 json 都从同一份 spec 派生，id 集合必然一致。 */
+export function buildCapabilityIndex(spec: CapabilitySpec): CapabilityIndexFile {
+  return {
+    name: spec.name,
+    version: spec.version,
+    count: spec.capabilities.length,
+    capabilities: spec.capabilities.map(({ id, name, domain, params }) => ({
+      id,
+      name,
+      domain,
+      params: params ?? [],
+    })),
+  };
+}
