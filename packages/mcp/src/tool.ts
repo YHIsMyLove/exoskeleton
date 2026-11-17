@@ -167,9 +167,14 @@ export async function runCallApi(
     return errorResult("未配置 EXO_WIKI_DIR，无法按 id 调用");
   }
   const indexed = id === undefined ? undefined : apiIndex?.byId.get(id);
-  if (id !== undefined && !indexed) {
+  if (id !== undefined && !indexed && apiIndex) {
+    // 大小写写错是最常见的一种「假不存在」，顺手给出最多 3 个候选
+    const candidates = [...apiIndex.byId.keys()]
+      .filter((key) => key.toLowerCase() === id.toLowerCase())
+      .slice(0, 3);
+    const hint = candidates.length > 0 ? `大小写相近的 id：${candidates.join("、")}。` : "";
     return errorResult(
-      `id 不存在：${id}。只能使用 api-index 中列出的 id；如果没有合适的，输出 NO_MATCH。`,
+      `id 不存在：${id}。只能使用 api-index 中列出的 id（注意大小写，冲突时后者带 -2 后缀）。如果没有合适的，输出 NO_MATCH。${hint}`,
     );
   }
 

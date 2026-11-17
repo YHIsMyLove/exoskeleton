@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import SwaggerParser from "@apidevtools/swagger-parser";
 import {
@@ -39,6 +39,31 @@ export function resolveMode(mode: GenerateMode, apiCount: number): "flat" | "tre
   return apiCount <= AUTO_FLAT_MAX_APIS ? "flat" : "tree";
 }
 
+/** 产物标记：目录里有任意一个，才认定归本工具所有（tree 先写 SKILL.md，flat 也会写它）。 */
+const PRODUCT_MARKERS = ["SKILL.md", "_api-index.json"];
+
+/**
+ * 准备输出目录：不存在→建；空→用；含产物标记→清空重建；非空且无标记→拒绝。
+ * 拒绝而不是清空，避免把用户自己的目录当成产物目录删掉。
+ */
+async function prepareOutDir(outDir: string): Promise<void> {
+  const entries = await readdir(outDir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (entries === undefined) {
+    await mkdir(outDir, { recursive: true });
+    return;
+  }
+  if (entries.length === 0) return;
+  if (!PRODUCT_MARKERS.some((marker) => entries.includes(marker))) {
+    throw new Error(`输出目录非空且不是本工具生成，请指定空目录或先手动清理：${outDir}`);
+  }
+  // 只清本工具的产物，模式互切时旧 domains/apis/index*.md 不会残留
+  await rm(outDir, { recursive: true, force: true });
+  await mkdir(outDir, { recursive: true });
+}
+
 /** 读 spec、按模式渲染、落盘。只有这一层碰文件系统。 */
 export async function generate(
   specPath: string,
@@ -55,7 +80,7 @@ export async function generate(
   });
   const mode = resolveMode(options.mode ?? "auto", parsed.operations.length);
 
-  await mkdir(outDir, { recursive: true });
+  await prepareOutDir(outDir);
 
   // 字符串写入不带 BOM；换行已在渲染层固定为 \n
   const put = (path: string, text: string) => writeFile(path, text, "utf8");

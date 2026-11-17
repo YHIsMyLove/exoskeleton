@@ -27,11 +27,16 @@ if (!MODES.includes(mode)) {
 }
 
 const outDir = resolve(values.out);
-const result = await generate(resolve(values.spec), outDir, { mode });
-console.log(
-  `[${result.mode}] 生成 ${result.domainCount} 个域 / ${result.apiCount} 个接口 → ${outDir}`,
-);
-// 300 接口也放行，只把产物大小报出来，让调用方自己判断
-if (result.sizeBytes !== undefined) {
-  console.log(`flat 产物 ${result.sizeBytes} 字节（api-index.md ${result.apiIndexBytes} 字节）`);
+try {
+  const result = await generate(resolve(values.spec), outDir, { mode });
+  console.log(
+    `[${result.mode}] 生成 ${result.domainCount} 个域 / ${result.apiCount} 个接口 → ${outDir}`,
+  );
+  // 300 接口也放行，只把产物大小报出来，让调用方自己判断
+  if (result.sizeBytes !== undefined) {
+    console.log(`flat 产物 ${result.sizeBytes} 字节（api-index.md ${result.apiIndexBytes} 字节）`);
+  }
+} catch (error: unknown) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
 }
