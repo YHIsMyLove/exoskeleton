@@ -79,6 +79,18 @@ describe("groupByDomain", () => {
     expect(ids).toContain("listPets-2");
   });
 
+  it("operationId 只差大小写也算重复（win32 文件名不区分大小写）", () => {
+    const ids = groupByDomain([
+      op("GET", "/a/1", { operationId: "getUser" }),
+      op("GET", "/b/2", { operationId: "GetUser" }),
+    ]).flatMap((d) => d.entries.map((e) => e.id));
+
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids.map((id) => id.toLowerCase())).size).toBe(2);
+    expect(ids).toContain("getUser");
+    expect(ids).toContain("GetUser-2");
+  });
+
   it("没有 operationId 时用 method_path 兜底并去掉路径分隔符", () => {
     const [domain] = groupByDomain([{ ...op("GET", "/pets/{id}"), operationId: "" }]);
     expect(domain?.entries[0]?.id).toBe("GET__pets_id_");
@@ -130,7 +142,7 @@ describe("三档分域", () => {
       op("GET", "/orders/2"),
     ]);
     expect(domains.map((d) => d.tier)).toEqual(["path-seg1", "path-seg1"]);
-    expect(renderIndex(domains)).toContain("分组方式：path-seg1");
+    expect(renderIndex(domains).join("\n")).toContain("分组方式：path-seg1");
   });
 
   it("第二档：首段退化到第二段", () => {
@@ -145,7 +157,32 @@ describe("三档分域", () => {
     ]);
     expect(domains.map((d) => d.tier)).toEqual(["path-seg2", "path-seg2", "path-seg2"]);
     expect(domains.map((d) => d.slug)).toEqual(["gaeaai-image", "gaeaai-raster", "gaeaai-video"]);
-    expect(renderIndex(domains)).toContain("分组方式：path-seg2");
+    expect(renderIndex(domains).join("\n")).toContain("分组方式：path-seg2");
+  });
+
+  it("第二段 41 组也不再退回单域（去掉 40/41 断崖）", () => {
+    const many = Array.from({ length: 41 }, (_, i) => [
+      op("GET", `/big/g${i}/a`),
+      op("GET", `/big/g${i}/b`),
+    ]).flat();
+
+    const domains = groupByDomain(many);
+    expect(domains).toHaveLength(41);
+    expect(domains.every((d) => d.tier === "path-seg2")).toBe(true);
+  });
+
+  it("第二档把单条子域并进 misc，不再一个接口一个域", () => {
+    const ops = [
+      ...Array.from({ length: 5 }, (_, i) => op("GET", `/big/main/${i}`)),
+      ...Array.from({ length: 5 }, (_, i) => op("GET", `/big/second/${i}`)),
+      op("GET", "/big/solo1/x"),
+      op("GET", "/big/solo2/y"),
+      op("GET", "/big/solo3/z"),
+    ];
+
+    const domains = groupByDomain(ops);
+    expect(domains).toHaveLength(3);
+    expect(domains.find((d) => d.name === "big/misc")?.entries).toHaveLength(3);
   });
 
   it("第三档：第二段也无区分度时退到 tag", () => {
@@ -159,7 +196,7 @@ describe("三档分域", () => {
     ]);
     expect(domains.every((d) => d.tier === "tag")).toBe(true);
     expect(domains.map((d) => d.entries.length)).toEqual([2, 2, 2]);
-    expect(renderIndex(domains)).toContain("分组方式：tag");
+    expect(renderIndex(domains).join("\n")).toContain("分组方式：tag");
   });
 
   it("到 tag 档仍无区分度时保持原域不拆", () => {
@@ -184,16 +221,32 @@ describe("三档分域", () => {
         op("GET", `/gaeaAI/AI/${i}`, { tags: [i < 3 ? "A 组" : "B 组"] }),
       ),
     ]);
-    expect(renderIndex(domains)).toContain("分组方式：path-seg1+tag");
+    expect(renderIndex(domains).join("\n")).toContain("分组方式：path-seg1+tag");
   });
 });
 
 describe("renderIndex / renderSkill", () => {
   it("每个域一行，格式固定", () => {
     const domains = groupByDomain([op("GET", "/pets/1"), op("GET", "/pets/2")]);
-    const lines = renderIndex(domains).trimEnd().split("\n");
+    const lines = (renderIndex(domains)[0] ?? "").trimEnd().split("\n");
     expect(lines[0]).toBe("| 域 | 接口数 | 什么时候进这里 |");
     expect(lines[2]).toBe("| pets | 2 | 包含 2 个接口 |");
+  });
+
+  it("域超过 45 个时 index 分页，页尾指向下一页", () => {
+    const domains = groupByDomain(
+      Array.from({ length: 60 }, (_, i) => [op("GET", `/d${i}/a`), op("GET", `/d${i}/b`)]).flat(),
+    );
+    expect(domains).toHaveLength(60);
+
+    const pages = renderIndex(domains);
+    expect(pages).toHaveLength(2);
+    expect(pages[0]).toContain("| d0 | 2 |");
+    expect(pages[0]?.trimEnd()).toMatch(/下一页：index-2\.md$/);
+    expect(pages[1]).toContain("| d59 | 2 |");
+    for (const page of pages) {
+      expect(Buffer.byteLength(page, "utf8")).toBeLessThanOrEqual(2048);
+    }
   });
 
   it("SKILL.md 不超过 2KB 且含四步导航", () => {

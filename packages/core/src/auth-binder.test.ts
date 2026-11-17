@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AuthConfig, HttpRequestConfig } from "./auth-binder.js";
 import { applyAuth, InlineSecretError, resolveSecret } from "./auth-binder.js";
 
@@ -49,12 +49,25 @@ describe("applyAuth", () => {
   });
 
   it("returns original request when token not found", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const auth: AuthConfig = { type: "bearer", secretRef: "MISSING_TOKEN" };
     const tokenResolver = () => undefined;
 
     const result = applyAuth(mockRequest, auth, tokenResolver);
 
     expect(result).toBe(mockRequest);
+    // 拼错 secretRef 时不能静默裸调用：只报警不打值，也不抛
+    expect(spy).toHaveBeenCalledWith("[auth] secretRef not found: MISSING_TOKEN");
+    spy.mockRestore();
+  });
+
+  it("does not warn when auth type is none", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    applyAuth(mockRequest, { type: "none", secretRef: "ANY" }, () => undefined);
+
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 
   it("preserves other request properties", () => {
