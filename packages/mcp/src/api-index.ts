@@ -6,6 +6,8 @@ export interface ApiIndexEntry {
   id: string;
   method: string;
   path: string;
+  /** path 里的 {xxx} 占位符名；旧产物没有这个字段，替换逻辑按 path 本身取，不依赖它。 */
+  pathParams?: string[];
   summary?: string;
   requiredParams?: string[];
 }

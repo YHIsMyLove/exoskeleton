@@ -240,7 +240,8 @@ export function renderSkill(title: string): string {
     "   域很多时 index 会分页，按页尾的「下一页」继续读",
     "2. 读 domains/<domain>.md 找接口编号",
     "3. 读 apis/<id>.md 拿参数",
-    "4. 调用 call_api(method, path, query, body, headers)",
+    "4. 调用 call_api(method, path, pathParams, query, body, headers)",
+    "   path 里的 {xxx} 用 pathParams 填，漏传会直接报错",
     "",
     "一个接口都不确定时，输出 NO_MATCH，不要编造。",
     "",
@@ -405,6 +406,8 @@ export interface ApiIndexEntry {
   id: string;
   method: string;
   path: string;
+  /** path 里的 {xxx} 占位符名，调用方用 call_api 的 pathParams 填。 */
+  pathParams: string[];
   summary: string;
   requiredParams: string[];
 }
@@ -423,12 +426,19 @@ function requiredParamsOf(entry: NavEntry): string[] {
     .map((param) => param.name);
 }
 
+const PATH_PARAM = /\{(\w+)\}/g;
+
+function pathParamsOf(path: string): string[] {
+  return [...path.matchAll(PATH_PARAM)].map((match) => match[1]);
+}
+
 /** md 行与 json 条目共用这一份取数逻辑，id 不会两边不一致。 */
 function toApiIndexEntry(entry: NavEntry): ApiIndexEntry {
   return {
     id: entry.id,
     method: entry.op.method,
     path: entry.op.path,
+    pathParams: pathParamsOf(entry.op.path),
     summary: clamp(entry.op.summary ?? "", 60),
     requiredParams: requiredParamsOf(entry),
   };
@@ -454,6 +464,7 @@ export function renderFlatSkill(title: string): string {
     "",
     "只使用 api-index.md 中列出的接口 id。找不到匹配的，输出 NO_MATCH，不要编造 id。",
     "调用时把 id 传给 call_api 的 id 参数即可。",
+    'path 里的 {xxx} 用 pathParams 填，例如 {"task_id": "abc123"}，漏传会直接报错。',
     "",
   ].join("\n");
 }

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ApiIndex, readApiIndex } from "./api-index.js";
 import { loadConfig } from "./config.js";
 import { createServer } from "./server.js";
+import { CALL_API_TOOL } from "./tool.js";
 
 interface Captured {
   method: string;
@@ -265,5 +266,119 @@ describe("call_api 按 id 调用", () => {
     await writeFile(file, JSON.stringify({ apis: [{ id: "only-id" }] }), "utf8");
     expect(readApiIndex(dir)).toBeUndefined();
     write.mockRestore();
+  });
+});
+
+describe("call_api 的 inputSchema", () => {
+  /** llama.cpp 的 schema→grammar 只认保守子集：这三处会让模型只能产出空 arguments。 */
+  function violationsOf(node: unknown, trail = "inputSchema"): string[] {
+    if (typeof node !== "object" || node === null) return [];
+    if (Array.isArray(node)) {
+      return node.flatMap((item, index) => violationsOf(item, `${trail}[${index}]`));
+    }
+    const record = node as Record<string, unknown>;
+    const found: string[] = [];
+    if ("anyOf" in record) found.push(`${trail}.anyOf`);
+    const additional = record.additionalProperties;
+    if (
+      typeof additional === "object" &&
+      additional !== null &&
+      Array.isArray((additional as Record<string, unknown>).type)
+    ) {
+      found.push(`${trail}.additionalProperties.type`);
+    }
+    if (Array.isArray(record.required) && record.required.length === 0) {
+      found.push(`${trail}.required=[]`);
+    }
+    for (const [key, value] of Object.entries(record)) {
+      found.push(...violationsOf(value, `${trail}.${key}`));
+    }
+    return found;
+  }
+
+  it("不含 anyOf / additionalProperties.type 数组 / required: []", () => {
+    expect(violationsOf(CALL_API_TOOL.inputSchema)).toEqual([]);
+  });
+
+  it("body 是 string，必填只有 method + path", () => {
+    const schema = CALL_API_TOOL.inputSchema as {
+      properties: Record<string, { type?: string }>;
+      required?: string[];
+    };
+    expect(schema.properties.body?.type).toBe("string");
+    expect(schema.properties.pathParams?.type).toBe("object");
+    expect(schema.required).toEqual(["method", "path"]);
+  });
+});
+
+describe("call_api 路径模板", () => {
+  const TASK_INDEX = [
+    {
+      id: "taskStatus",
+      method: "GET",
+      path: "/api/projects/{project}/tasks/{task_id}",
+      pathParams: ["project", "task_id"],
+    },
+    { id: "taskCancel", method: "POST", path: "/api/tasks/{task_id}/cancel" },
+    { id: "taskList", method: "GET", path: "/api/tasks", pathParams: [] },
+  ];
+
+  async function useTaskIndex(): Promise<void> {
+    await client.close();
+    client = await connectClient(await indexWith(TASK_INDEX));
+  }
+
+  it("按 id 调用时用 pathParams 填占位符，并对值做 URL 编码", async () => {
+    await useTaskIndex();
+
+    const result = await callApi({
+      id: "taskStatus",
+      pathParams: { project: "p 1", task_id: "a/b" },
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(captured?.url).toBe("/api/projects/p%201/tasks/a%2Fb");
+  });
+
+  it("缺 pathParams 时 isError 且不发请求，文案点名缺哪个键", async () => {
+    await useTaskIndex();
+
+    const result = await callApi({ id: "taskStatus", pathParams: { project: "p1" } });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe("缺少路径参数：task_id。请在 pathParams 中提供。");
+    expect(captured).toBeUndefined();
+  });
+
+  it("多个占位符全缺时一次列全，空字符串同样算缺", async () => {
+    await useTaskIndex();
+
+    const bothMissing = await callApi({ id: "taskStatus" });
+    expect(textOf(bothMissing)).toBe("缺少路径参数：project、task_id。请在 pathParams 中提供。");
+
+    const blank = await callApi({ id: "taskStatus", pathParams: { project: "", task_id: "x" } });
+    expect(textOf(blank)).toBe("缺少路径参数：project。请在 pathParams 中提供。");
+    expect(captured).toBeUndefined();
+  });
+
+  it("直调 path 里的占位符同样替换，数字值转字符串", async () => {
+    const result = await callApi({
+      method: "POST",
+      path: "/api/tasks/{task_id}/cancel",
+      pathParams: { task_id: 123 },
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(captured?.method).toBe("POST");
+    expect(captured?.url).toBe("/api/tasks/123/cancel");
+  });
+
+  it("path 没有占位符时行为不变（旧索引条目也兼容）", async () => {
+    await useTaskIndex();
+
+    const result = await callApi({ id: "taskList", query: { page: 1 } });
+
+    expect(result.isError).toBeUndefined();
+    expect(captured?.url).toBe("/api/tasks?page=1");
   });
 });
