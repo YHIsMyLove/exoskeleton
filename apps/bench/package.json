@@ -5,6 +5,13 @@
   "type": "module",
   "scripts": {
     "build": "tsc -b",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "run:m0": "tsx src/m0-run.ts",
+    "score:m0": "tsx src/m0-score.ts",
+    "smoke": "tsx src/smoke.ts"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "tsx": "^4.20.6"
   }
 }

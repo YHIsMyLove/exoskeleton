@@ -1,0 +1,57 @@
+// 负向测试：直接按 MCP 协议打真实 dist（非 shim），验证缺 pathParams 时不发请求
+import { spawn } from "node:child_process";
+
+const proc = spawn("node", ["D:/0-projects/exoskeleton/packages/mcp/dist/index.js"], {
+  env: {
+    ...process.env,
+    EXO_BASE_URL: "http://127.0.0.1:18081",
+    EXO_WIKI_DIR: "D:/0-projects/exoskeleton/integration/smoke/artifacts/flat",
+  },
+  stdio: ["pipe", "pipe", "pipe"],
+});
+
+let buf = "";
+const pending = new Map();
+proc.stdout.on("data", (c) => {
+  buf += c.toString();
+  let i;
+  while ((i = buf.indexOf("\n")) >= 0) {
+    const line = buf.slice(0, i).trim();
+    buf = buf.slice(i + 1);
+    if (!line) continue;
+    const msg = JSON.parse(line);
+    if (msg.id && pending.has(msg.id)) {
+      pending.get(msg.id)(msg);
+      pending.delete(msg.id);
+    }
+  }
+});
+proc.stderr.on("data", (c) => process.stderr.write("[mcp] " + c.toString()));
+
+function rpc(id, method, params) {
+  return new Promise((resolve) => {
+    pending.set(id, resolve);
+    proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+  });
+}
+const call = (id, args) => rpc(id, "tools/call", { name: "call_api", arguments: args });
+
+await rpc(1, "initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "probe", version: "0" } });
+proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+
+const cases = [
+  ["缺 pathParams（模板未填）", { method: "GET", path: "/gaeaAI/AI/tasks/operation/ImageTaskStatusQuery/{task_id}" }],
+  ["pathParams 传空对象", { method: "GET", path: "/gaeaAI/AI/tasks/operation/ImageTaskStatusQuery/{task_id}", pathParams: {} }],
+  ["pathParams 值为空串", { method: "GET", path: "/gaeaAI/AI/tasks/operation/ImageTaskStatusQuery/{task_id}", pathParams: { task_id: "" } }],
+  ["正常填参", { method: "GET", path: "/gaeaAI/AI/tasks/operation/ImageTaskStatusQuery/{task_id}", pathParams: { task_id: "abc123" } }],
+  ["伪造 id", { id: "flight_book_ticket", method: "GET", path: "/x" }],
+];
+
+for (const [label, args] of cases) {
+  const res = await call(label, args);
+  const text = res.result?.content?.[0]?.text ?? JSON.stringify(res);
+  console.log(`\n### ${label} -> isError=${res.result?.isError ?? false}`);
+  console.log(text.slice(0, 200).replace(/\n/g, "\\n"));
+}
+
+proc.kill();
