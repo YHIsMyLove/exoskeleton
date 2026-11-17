@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { generate } from "./generate.js";
+import { generate, resolveMode } from "./generate.js";
 
 /** 本机现成的 OpenAPI 3.x spec，优先用第一份存在的。 */
 const REAL_SPECS = [
@@ -67,6 +67,41 @@ async function pickSpec(dir: string): Promise<string> {
   return file;
 }
 
+/** 程序化合成 spec：每个接口都带一个必填 query 参数。 */
+function synthSpec(count: number): string {
+  const paths: Record<string, unknown> = {};
+  for (let i = 0; i < count; i += 1) {
+    paths[`/svc${i % 5}/res${i}`] = {
+      get: {
+        operationId: `op${i}`,
+        summary: `接口 ${i}`,
+        parameters: [
+          { name: "q", in: "query", required: true, schema: { type: "string" } },
+          { name: "page", in: "query", schema: { type: "integer" } },
+        ],
+        responses: { "200": { description: "OK" } },
+      },
+    };
+  }
+  return JSON.stringify({
+    openapi: "3.0.3",
+    info: { title: "合成系统", version: "1.0.0" },
+    paths,
+  });
+}
+
+interface IndexJson {
+  mode: string;
+  count: number;
+  apis: Array<{ id: string; method: string; path: string; requiredParams: string[] }>;
+}
+
+async function writeSynthSpec(dir: string, count: number): Promise<string> {
+  const spec = join(dir, `synth-${count}.json`);
+  await writeFile(spec, synthSpec(count), "utf8");
+  return spec;
+}
+
 const lines = (text: string) => text.trimEnd().split("\n");
 
 describe("generate 端到端", () => {
@@ -74,7 +109,7 @@ describe("generate 端到端", () => {
     const dir = await mkdtemp(join(tmpdir(), "exoskeleton-gen-"));
     const spec = await pickSpec(dir);
     const out = join(dir, "out");
-    const result = await generate(spec, out);
+    const result = await generate(spec, out, { mode: "tree" });
 
     expect(result.apiCount).toBeGreaterThan(0);
     expect(result.domainCount).toBeGreaterThan(0);
@@ -113,7 +148,7 @@ describe("generate 端到端", () => {
     const spec = join(dir, "inline.json");
     await writeFile(spec, INLINE_SPEC, "utf8");
     const out = join(dir, "out");
-    const result = await generate(spec, out);
+    const result = await generate(spec, out, { mode: "tree" });
 
     expect(result.domainCount).toBe(3); // pets / orders / misc
     expect(result.apiCount).toBe(6);
@@ -152,7 +187,7 @@ describe("generate 端到端", () => {
     );
 
     const out = join(dir, "out");
-    const result = await generate(spec, out);
+    const result = await generate(spec, out, { mode: "tree" });
     expect(result.apiCount).toBe(2);
 
     const files = (await readdir(join(out, "apis"))).sort();
@@ -192,8 +227,90 @@ describe("generate 端到端", () => {
       "utf8",
     );
     const out = join(dir, "out");
-    const result = await generate(spec, out);
+    const result = await generate(spec, out, { mode: "tree" });
     expect(result.apiCount).toBe(2);
     expect((await readdir(join(out, "apis"))).sort()).toEqual(["deleteUser.md", "listUsers.md"]);
   }, 30_000);
+});
+
+describe("flat / tree 双模式", () => {
+  it("auto 的分界：80 接口出 flat，81 出 tree", () => {
+    expect(resolveMode("auto", 80)).toBe("flat");
+    expect(resolveMode("auto", 81)).toBe("tree");
+    expect(resolveMode("flat", 300)).toBe("flat");
+    expect(resolveMode("tree", 3)).toBe("tree");
+  });
+
+  it("30 接口 auto 出 flat：只有 3 个文件，md 每行格式正确且 id 集合与 json 相等", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "exoskeleton-flat-"));
+    const spec = await writeSynthSpec(dir, 30);
+    const out = join(dir, "out");
+
+    const result = await generate(spec, out);
+    expect(result.mode).toBe("flat");
+    expect(result.apiCount).toBe(30);
+
+    const files = await readdir(out);
+    expect(files.sort()).toEqual(["SKILL.md", "_api-index.json", "api-index.md"].sort());
+
+    const skill = await readFile(join(out, "SKILL.md"));
+    expect(Buffer.byteLength(skill)).toBeLessThanOrEqual(2048);
+    expect(skill.toString("utf8")).toContain("NO_MATCH");
+
+    const index = JSON.parse(await readFile(join(out, "_api-index.json"), "utf8")) as IndexJson;
+    expect(index.mode).toBe("flat");
+    expect(index.count).toBe(30);
+    expect(index.apis).toHaveLength(30);
+    expect(index.apis[0]?.requiredParams).toEqual(["q"]);
+
+    const mdLines = lines(await readFile(join(out, "api-index.md"), "utf8"));
+    expect(mdLines).toHaveLength(30);
+    for (const line of mdLines) {
+      expect(line).toMatch(/^- \[[^\]]+\] (GET|POST|PUT|PATCH|DELETE) \/\S* — .+ — 必填：.+$/);
+    }
+
+    const mdIds = new Set(mdLines.map((line) => /^- \[([^\]]+)\]/.exec(line)?.[1]));
+    const jsonIds = new Set(index.apis.map((api) => api.id));
+    expect(mdIds).toEqual(jsonIds);
+  }, 30_000);
+
+  it("100 接口 auto 出 tree，并额外产 _api-index.json", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "exoskeleton-tree-"));
+    const spec = await writeSynthSpec(dir, 100);
+    const out = join(dir, "out");
+
+    const result = await generate(spec, out);
+    expect(result.mode).toBe("tree");
+    expect(await readdir(out)).toContain("index.md");
+    expect((await readdir(join(out, "domains"))).length).toBeGreaterThan(1);
+    expect((await readdir(join(out, "apis"))).length).toBe(100);
+
+    const index = JSON.parse(await readFile(join(out, "_api-index.json"), "utf8")) as IndexJson;
+    expect(index.mode).toBe("tree");
+    expect(index.count).toBe(100);
+
+    // tree 的 apis/<id>.md 与 json 的 id 是同一批
+    const files = new Set(
+      (await readdir(join(out, "apis"))).map((file) => file.replace(/\.md$/, "")),
+    );
+    expect(files).toEqual(new Set(index.apis.map((api) => api.id)));
+  }, 60_000);
+
+  it("--mode flat 强制：300 接口也出 flat，只报告产物大小不拦截", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "exoskeleton-flat-300-"));
+    const spec = await writeSynthSpec(dir, 300);
+    const out = join(dir, "out");
+
+    const result = await generate(spec, out, { mode: "flat" });
+    expect(result.mode).toBe("flat");
+    expect(result.sizeBytes).toBeGreaterThan(0);
+    expect((await readdir(out)).length).toBe(3);
+
+    const md = await readFile(join(out, "api-index.md"));
+    expect(lines(md.toString("utf8"))).toHaveLength(300);
+    expect(result.apiIndexBytes).toBe(Buffer.byteLength(md));
+    console.log(
+      `300 接口 flat：api-index.md ${Buffer.byteLength(md)} 字节，三个产物合计 ${result.sizeBytes} 字节`,
+    );
+  }, 60_000);
 });
