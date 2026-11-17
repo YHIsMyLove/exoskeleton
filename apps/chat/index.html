@@ -16,7 +16,9 @@
         </div>
         <div class="token-box">
           <label class="label" for="token">token（可选）</label>
-          <input id="token" type="password" placeholder="只读演示无需填写" autocomplete="off" />
+          <form onsubmit="return false">
+            <input id="token" type="password" placeholder="只读演示无需填写" autocomplete="off" />
+          </form>
           <p class="hint">只读演示无需 token；写操作未启用。定价等少数接口本身要求鉴权，会返回 401。</p>
         </div>
       </header>
