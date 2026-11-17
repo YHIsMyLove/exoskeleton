@@ -399,3 +399,71 @@ export function renderApi(entry: NavEntry): string {
   const budget = API_MAX_CHARS - 1; // 留一个换行，整个文件不超过 400
   return `${text.length <= budget ? text : `${text.slice(0, budget - 1)}…`}\n`;
 }
+
+/** 扁平模式的接口索引：api-index.md 与 _api-index.json 都由它派生。 */
+export interface ApiIndexEntry {
+  id: string;
+  method: string;
+  path: string;
+  summary: string;
+  requiredParams: string[];
+}
+
+export interface ApiIndexFile {
+  mode: "flat" | "tree";
+  spec: string;
+  generatedAt: string;
+  count: number;
+  apis: ApiIndexEntry[];
+}
+
+function requiredParamsOf(entry: NavEntry): string[] {
+  return (entry.op.parameters as Param[])
+    .filter((param) => param.required)
+    .map((param) => param.name);
+}
+
+/** md 行与 json 条目共用这一份取数逻辑，id 不会两边不一致。 */
+function toApiIndexEntry(entry: NavEntry): ApiIndexEntry {
+  return {
+    id: entry.id,
+    method: entry.op.method,
+    path: entry.op.path,
+    summary: clamp(entry.op.summary ?? "", 60),
+    requiredParams: requiredParamsOf(entry),
+  };
+}
+
+/** 一行一接口：`- [<id>] <METHOD> <path> — <summary> — 必填：<a,b>`。 */
+function renderFlatRow(entry: NavEntry): string {
+  const api = toApiIndexEntry(entry);
+  return `- [${api.id}] ${api.method} ${api.path} — ${api.summary || "-"} — 必填：${api.requiredParams.join(",") || "无"}`;
+}
+
+/** 全量清单，不加表头：每一行都是一条可直接传给 call_api 的 id。 */
+export function renderFlatIndex(domains: NavDomain[]): string {
+  const rows = domains.flatMap((domain) => domain.entries).map(renderFlatRow);
+  return `${rows.join("\n")}\n`;
+}
+
+export function renderFlatSkill(title: string): string {
+  return [
+    `# ${title} 接口清单`,
+    "",
+    "下面这份 api-index.md 已包含本系统全部接口，直接在其中找，不要臆造。",
+    "",
+    "只使用 api-index.md 中列出的接口 id。找不到匹配的，输出 NO_MATCH，不要编造 id。",
+    "调用时把 id 传给 call_api 的 id 参数即可。",
+    "",
+  ].join("\n");
+}
+
+export function buildApiIndex(
+  mode: "flat" | "tree",
+  spec: string,
+  domains: NavDomain[],
+  generatedAt = new Date().toISOString(),
+): ApiIndexFile {
+  const apis = domains.flatMap((domain) => domain.entries).map(toApiIndexEntry);
+  return { mode, spec, generatedAt, count: apis.length, apis };
+}

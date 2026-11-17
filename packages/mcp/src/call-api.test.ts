@@ -1,8 +1,12 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type ApiIndex, readApiIndex } from "./api-index.js";
 import { loadConfig } from "./config.js";
 import { createServer } from "./server.js";
 
@@ -20,6 +24,7 @@ interface ToolReply {
 
 let http: ReturnType<typeof createHttpServer>;
 let client: Client;
+let config: ReturnType<typeof loadConfig>;
 let captured: Captured | undefined;
 
 function reply(url: string, res: ServerResponse): void {
@@ -41,6 +46,36 @@ function textOf(result: ToolReply): string {
   return result.content.map((item) => item.text ?? "").join("");
 }
 
+/** 建一对内存传输的 client/server；apiIndex 可选，用来测 id 解析。 */
+async function connectClient(apiIndex?: ApiIndex): Promise<Client> {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const next = new Client({ name: "e2e-client", version: "0.0.0" });
+  await Promise.all([
+    next.connect(clientTransport),
+    createServer(config, apiIndex).connect(serverTransport),
+  ]);
+  return next;
+}
+
+/** 写一份临时 _api-index.json 再读回来，走的是真实读取路径。 */
+async function indexWith(apis: Array<Record<string, unknown>>): Promise<ApiIndex> {
+  const dir = await mkdtemp(join(tmpdir(), "exo-index-"));
+  await writeFile(
+    join(dir, "_api-index.json"),
+    JSON.stringify({
+      mode: "flat",
+      spec: "spec.json",
+      generatedAt: "2026-11-17T00:00:00.000Z",
+      count: apis.length,
+      apis,
+    }),
+    "utf8",
+  );
+  const index = readApiIndex(dir);
+  if (!index) throw new Error("测试索引没读出来");
+  return index;
+}
+
 beforeEach(async () => {
   captured = undefined;
   http = createHttpServer((req, res) => {
@@ -59,14 +94,8 @@ beforeEach(async () => {
 
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
   const { port } = http.address() as AddressInfo;
-  const config = loadConfig({ EXO_BASE_URL: `http://127.0.0.1:${port}` });
-
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  client = new Client({ name: "e2e-client", version: "0.0.0" });
-  await Promise.all([
-    client.connect(clientTransport),
-    createServer(config).connect(serverTransport),
-  ]);
+  config = loadConfig({ EXO_BASE_URL: `http://127.0.0.1:${port}` });
+  client = await connectClient();
 });
 
 afterEach(async () => {
@@ -134,5 +163,61 @@ describe("call_api 端到端", () => {
     const badMethod = await callApi({ method: "TRACE", path: "/api/user/list" });
     expect(badMethod.isError).toBe(true);
     expect(captured).toBeUndefined();
+  });
+});
+
+describe("call_api 按 id 调用", () => {
+  const APP_INDEX = [
+    {
+      id: "listUsers",
+      method: "GET",
+      path: "/api/user/list",
+      summary: "列用户",
+      requiredParams: ["page"],
+    },
+  ];
+
+  it("合法 id：用索引里的 method/path，忽略调用方传的 method/path", async () => {
+    await client.close();
+    client = await connectClient(await indexWith(APP_INDEX));
+
+    const result = await callApi({
+      id: "listUsers",
+      method: "POST",
+      path: "/api/evil",
+      query: { page: 2 },
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(captured?.method).toBe("GET");
+    expect(captured?.url).toBe("/api/user/list?page=2");
+    expect(textOf(result)).toContain("status: 200");
+  });
+
+  it("非法 id：isError 且文案含 id 不存在，不发请求", async () => {
+    await client.close();
+    client = await connectClient(await indexWith(APP_INDEX));
+
+    const result = await callApi({ id: "deleteEverything" });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(
+      "id 不存在：deleteEverything。只能使用 api-index 中列出的 id；如果没有合适的，输出 NO_MATCH。",
+    );
+    expect(captured).toBeUndefined();
+  });
+
+  it("未配置 EXO_WIKI_DIR 时用 id：明确报错且不发请求", async () => {
+    const result = await callApi({ id: "listUsers" });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("未配置 EXO_WIKI_DIR");
+    expect(captured).toBeUndefined();
+  });
+
+  it("目录里没有 _api-index.json 时视为未配置", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "exo-index-empty-"));
+    expect(readApiIndex(dir)).toBeUndefined();
+    expect(readApiIndex(undefined)).toBeUndefined();
   });
 });
