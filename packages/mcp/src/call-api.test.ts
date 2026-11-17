@@ -261,6 +261,7 @@ describe("call_api 按 id 调用", () => {
     const index = readApiIndex(dir);
     expect(index?.count).toBe(1);
     expect([...(index?.byId.keys() ?? [])]).toEqual(["ok"]);
+    expect([...(index?.callKeys ?? [])]).toEqual(["GET /api/ok"]);
     expect(write).toHaveBeenCalledWith("[exo] 跳过 3 条非法索引条目\n");
 
     await writeFile(file, JSON.stringify({ apis: [{ id: "only-id" }] }), "utf8");
@@ -380,5 +381,71 @@ describe("call_api 路径模板", () => {
 
     expect(result.isError).toBeUndefined();
     expect(captured?.url).toBe("/api/tasks?page=1");
+  });
+});
+
+describe("call_api 的 path 白名单", () => {
+  const APP_INDEX = [
+    { id: "listUsers", method: "GET", path: "/api/user/list" },
+    { id: "taskStatus", method: "GET", path: "/api/tasks/{task_id}/status" },
+  ];
+
+  async function useAppIndex(): Promise<void> {
+    await client.close();
+    client = await connectClient(await indexWith(APP_INDEX));
+  }
+
+  it("无 id：path 命中索引条目则放行，照常带 query 发请求", async () => {
+    await useAppIndex();
+
+    const result = await callApi({ method: "GET", path: "/api/user/list", query: { page: 1 } });
+
+    expect(result.isError).toBeUndefined();
+    expect(captured?.url).toBe("/api/user/list?page=1");
+  });
+
+  it("无 id：臆造的站内 path 被挡下且零请求", async () => {
+    await useAppIndex();
+
+    const result = await callApi({ method: "GET", path: "/api/image/task/status/query" });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(
+      "path 不在 api-index 白名单内：GET /api/image/task/status/query。请先用 id 参数调用，或核对 api-index.md 中的 path。",
+    );
+    expect(captured).toBeUndefined();
+  });
+
+  it("无 id：method 或 path 只是相近也不放行", async () => {
+    await useAppIndex();
+
+    const wrongMethod = await callApi({ method: "DELETE", path: "/api/user/list" });
+    const wrongPath = await callApi({ method: "GET", path: "/api/user/list/all" });
+
+    expect(wrongMethod.isError).toBe(true);
+    expect(wrongPath.isError).toBe(true);
+    expect(captured).toBeUndefined();
+  });
+
+  it("无 id：path 里的 query 不参与比对，method 大小写不敏感", async () => {
+    await useAppIndex();
+
+    const result = await callApi({ method: "get", path: "/api/user/list?page=2" });
+
+    expect(result.isError).toBeUndefined();
+    expect(captured?.url).toBe("/api/user/list?page=2");
+  });
+
+  it("无 id：带 {xxx} 的模板路径命中索引后照常填参数", async () => {
+    await useAppIndex();
+
+    const result = await callApi({
+      method: "GET",
+      path: "/api/tasks/{task_id}/status",
+      pathParams: { task_id: "abc" },
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(captured?.url).toBe("/api/tasks/abc/status");
   });
 });
