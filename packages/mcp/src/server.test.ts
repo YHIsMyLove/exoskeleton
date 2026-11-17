@@ -29,7 +29,7 @@ describe("tools/list", () => {
       "body",
       "headers",
     ]);
-    expect(tool.inputSchema.required).toEqual(["method", "path"]);
+    expect(tool.inputSchema.required).toBeUndefined();
     expect(tool.inputSchema.anyOf).toBeUndefined();
     expect(tool.inputSchema.properties?.body).toMatchObject({ type: "string" });
     expect(tool.inputSchema.properties?.method).toMatchObject({

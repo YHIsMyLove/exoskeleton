@@ -289,7 +289,9 @@ describe("renderIndex / renderSkill", () => {
     const skill = renderSkill("测试系统");
     expect(Buffer.byteLength(skill, "utf8")).toBeLessThanOrEqual(2048);
     expect(skill).toContain("# 测试系统 接口导航");
-    expect(skill).toContain("4. 调用 call_api 时必须传 id 参数，不要自己填 method 和 path");
+    expect(skill).toContain(
+      "4. 调用 call_api 时必须传 id 参数；method 和 path 由服务端根据 id 自动确定，不要填",
+    );
     expect(skill).toContain("path 里的 {xxx} 用 pathParams 填");
     expect(skill).toContain("NO_MATCH");
   });
@@ -297,7 +299,9 @@ describe("renderIndex / renderSkill", () => {
   it("flat 的 SKILL.md 同样强制 id，且不超过 2KB", () => {
     const skill = renderFlatSkill("测试系统");
     expect(Buffer.byteLength(skill, "utf8")).toBeLessThanOrEqual(2048);
-    expect(skill).toContain("调用 call_api 时必须传 id 参数，不要自己填 method 和 path。");
+    expect(skill).toContain(
+      "调用 call_api 时必须传 id 参数。method 和 path 由服务端根据 id 自动确定，不要填。",
+    );
   });
 });
 

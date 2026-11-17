@@ -195,20 +195,20 @@ describe("call_api 按 id 调用", () => {
     expect(textOf(result)).toContain("status: 200");
   });
 
-  it("非法 id：isError 且文案含 id 不存在，不发请求", async () => {
+  it("非法 id：isError 且文案含 id 不存在与候选，不发请求", async () => {
     await client.close();
     client = await connectClient(await indexWith(APP_INDEX));
 
     const result = await callApi({ id: "deleteEverything" });
 
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toBe(
-      "id 不存在：deleteEverything。只能使用 api-index 中列出的 id（注意大小写，冲突时后者带 -2 后缀）。如果没有合适的，输出 NO_MATCH。",
-    );
+    const text = textOf(result);
+    expect(text).toContain("id 不存在：deleteEverything。只能使用 api-index 中列出的 id");
+    expect(text).toContain("如果没有合适的，输出 NO_MATCH。候选 id：listUsers。");
     expect(captured).toBeUndefined();
   });
 
-  it("大小写写错时附上同名候选，避免把存在的接口判成无接口", async () => {
+  it("大小写写错时附上候选，避免把存在的接口判成无接口", async () => {
     await client.close();
     client = await connectClient(
       await indexWith([
@@ -222,7 +222,7 @@ describe("call_api 按 id 调用", () => {
     expect(result.isError).toBe(true);
     const text = textOf(result);
     expect(text).toContain("注意大小写");
-    expect(text).toContain("大小写相近的 id：getUser。");
+    expect(text).toContain("候选 id：getUser、getUser-2。");
     expect(captured).toBeUndefined();
   });
 
@@ -297,18 +297,19 @@ describe("call_api 的 inputSchema", () => {
     return found;
   }
 
-  it("不含 anyOf / additionalProperties.type 数组 / required: []", () => {
+  it("不含 anyOf / additionalProperties.type 数组 / required: []，且 required 字段整体省略", () => {
     expect(violationsOf(CALL_API_TOOL.inputSchema)).toEqual([]);
+    expect("required" in CALL_API_TOOL.inputSchema).toBe(false);
   });
 
-  it("body 是 string，必填只有 method + path", () => {
+  it("body 是 string，全部参数可选（缺参由运行时兜底）", () => {
     const schema = CALL_API_TOOL.inputSchema as {
       properties: Record<string, { type?: string }>;
       required?: string[];
     };
     expect(schema.properties.body?.type).toBe("string");
     expect(schema.properties.pathParams?.type).toBe("object");
-    expect(schema.required).toEqual(["method", "path"]);
+    expect(schema.required).toBeUndefined();
   });
 });
 
@@ -384,6 +385,24 @@ describe("call_api 路径模板", () => {
   });
 });
 
+describe("call_api 缺参校验（schema 全可选后由运行时兜底）", () => {
+  it("无索引：method 和 path 都不给时点名两项且零请求", async () => {
+    const result = await callApi({});
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("缺少 method 和 path");
+    expect(captured).toBeUndefined();
+  });
+
+  it("无索引：只给 path 时点名缺 method 且零请求", async () => {
+    const result = await callApi({ path: "/api/user/list" });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe("缺少 method：未提供 id 时必须同时提供 method 和 path");
+    expect(captured).toBeUndefined();
+  });
+});
+
 describe("call_api 的 path 白名单", () => {
   const APP_INDEX = [
     { id: "listUsers", method: "GET", path: "/api/user/list" },
@@ -404,15 +423,44 @@ describe("call_api 的 path 白名单", () => {
     expect(captured?.url).toBe("/api/user/list?page=1");
   });
 
-  it("无 id：臆造的站内 path 被挡下且零请求", async () => {
+  it("无 id：臆造的站内 path 被挡下且零请求，并给候选 id", async () => {
     await useAppIndex();
 
     const result = await callApi({ method: "GET", path: "/api/image/task/status/query" });
 
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toBe(
-      "path 不在 api-index 白名单内：GET /api/image/task/status/query。请先用 id 参数调用，或核对 api-index.md 中的 path。",
+    const text = textOf(result);
+    expect(text).toContain("path 不在 api-index 白名单内：GET /api/image/task/status/query。");
+    expect(text).toContain("请改用 id 参数调用。候选 id：taskStatus、listUsers。");
+    expect(captured).toBeUndefined();
+  });
+
+  it("无 id：候选 id 最多 3 个", async () => {
+    await client.close();
+    client = await connectClient(
+      await indexWith([
+        { id: "userList", method: "GET", path: "/api/user/list" },
+        { id: "userGet", method: "GET", path: "/api/user/detail" },
+        { id: "userCreate", method: "POST", path: "/api/user" },
+        { id: "userDelete", method: "DELETE", path: "/api/user/remove" },
+      ]),
     );
+
+    const result = await callApi({ method: "GET", path: "/api/user/all" });
+
+    expect(result.isError).toBe(true);
+    const candidates = textOf(result).split("候选 id：")[1]?.replace(/。$/, "").split("、");
+    expect(candidates).toHaveLength(3);
+    expect(captured).toBeUndefined();
+  });
+
+  it("有索引但不给 id 也不给 method/path：提示提供 id 或 method + path 且零请求", async () => {
+    await useAppIndex();
+
+    const result = await callApi({});
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("请提供 id，或 method + path");
     expect(captured).toBeUndefined();
   });
 
