@@ -224,13 +224,55 @@ describe("call_capability", () => {
 
     const reply = (await client.callTool({
       name: "call_capability",
-      arguments: { id: "locate", params: { lat: 39.9 } },
+      arguments: { id: "locate", params: {} },
     })) as ToolReply;
 
     await tick();
     expect(reply.isError).toBe(true);
     expect(textOf(reply)).toBe("缺少参数：lon");
     expect(received).toEqual([]);
+  });
+
+  it("params 白名单：未声明参数直接 INVALID_PARAMS，页面零调用", async () => {
+    const index = indexOf([
+      {
+        id: "camera_zoom_in",
+        name: "放大地图",
+        params: [{ name: "delta" }],
+        kind: "readonly",
+      },
+    ]);
+    const bridge = await startBridge(0, 5000);
+    cleanups.push(() => bridge.close());
+    const { client, runtime } = await startMcp(bridge, index);
+    cleanups.push(() => client.close());
+
+    const received: unknown[] = [];
+    const page = await connectPage(bridge.port, (raw) => {
+      const req = raw as { id: string };
+      received.push(raw);
+      page.send(JSON.stringify({ id: req.id, ok: true, result: {} }));
+    });
+    cleanups.push(() => page.terminate());
+
+    runtime.setTurnContext("放大");
+    const rejected = (await client.callTool({
+      name: "call_capability",
+      arguments: { id: "camera_zoom_in", params: { delta: 1, evil: true } },
+    })) as ToolReply;
+
+    await tick();
+    expect(rejected.isError).toBe(true);
+    expect(textOf(rejected)).toContain("INVALID_PARAMS");
+    expect(textOf(rejected)).toContain("evil");
+    expect(received).toEqual([]);
+
+    const ok = (await client.callTool({
+      name: "call_capability",
+      arguments: { id: "camera_zoom_in", params: { delta: 1 } },
+    })) as ToolReply;
+    expect(ok.isError).toBeUndefined();
+    expect(received).toHaveLength(1);
   });
 
   it("页面未连接：直接 isError，不挂起", async () => {
@@ -517,6 +559,23 @@ describe("call_capability", () => {
     expect(textOf(await b.runConfirmed(issued.confirmToken, {}))).toContain("INVALID_TOKEN");
   });
 
+  it("pending 表周期清理：TTL 到期后一个清理周期内回落，close 清空定时器与表", async () => {
+    const env = { EXO_CONFIRM_TTL_MS: "10", EXO_CONFIRM_SWEEP_MS: "400" };
+    const index = indexOf([{ id: "draw_clear", name: "清空绘制", params: [], danger: true }]);
+    const runtime = createToolRuntime(noPageBridge, index, env);
+    runtime.setTurnContext("清空");
+
+    for (let i = 0; i < 50; i += 1) await runtime.call({ id: "draw_clear", params: {} });
+    const before = runtime.pendingCount();
+    await new Promise((resolve) => setTimeout(resolve, 560));
+    const after = runtime.pendingCount();
+    runtime.close();
+
+    expect(before).toBe(50);
+    expect(after).toBe(0);
+    expect(runtime.pendingCount()).toBe(0);
+  });
+
   it("危险优先级：camera_* 前缀不再豁免 danger:true", async () => {
     const index = indexOf([
       { id: "camera_danger_demo", name: "危险相机演示", params: [], kind: "mutation", danger: true },
@@ -593,7 +652,12 @@ describe("call_capability", () => {
 
   it("错误码透出：页面回 INVALID_PARAMS 时工具文案带同样 code", async () => {
     const index = indexOf([
-      { id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" },
+      {
+        id: "camera_zoom_in",
+        name: "放大地图",
+        params: [{ name: "delta" }],
+        kind: "readonly",
+      },
     ]);
     const bridge = await startBridge(0, 5000);
     cleanups.push(() => bridge.close());
