@@ -555,6 +555,69 @@
       "requires": [],
       "timeoutMs": 60000,
       "returns": "数据名称与字段内容。"
+    },
+    {
+      "id": "layer_load",
+      "name": "加载图层",
+      "domain": "layer",
+      "description": "从后端图层树目录里按 id 找到图层，并真正加载进 Cesium 场景（影像或 3DTiles）。",
+      "whenToUse": "用户要求显示某个还没加载的图层、影像或模型时使用；id 必须来自 layer_list 之外的图层树目录。",
+      "params": [
+        {
+          "name": "layerId",
+          "type": "string",
+          "required": true,
+          "description": "后端图层树里的图层 id"
+        }
+      ],
+      "example": "显示西峰区影像",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 15000,
+      "returns": "加载后的图层数或图元数；不在目录/后端不可达会明确报错。"
+    },
+    {
+      "id": "layer_unload",
+      "name": "卸载图层",
+      "domain": "layer",
+      "description": "把已加载的图层从 Cesium 场景移除并销毁。",
+      "whenToUse": "用户要求关闭、移除某个已加载的图层时使用。",
+      "params": [
+        {
+          "name": "layerId",
+          "type": "string",
+          "required": true,
+          "description": "场景里已加载的图层 id"
+        }
+      ],
+      "example": "关掉西峰区影像",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 15000,
+      "returns": "卸载后的图层数与图元数；不在场景中会报 INVALID_PARAMS。"
+    },
+    {
+      "id": "poi_search",
+      "name": "地名搜索",
+      "domain": "poi",
+      "description": "按名称搜索地名候选，返回最多 5 条经纬度；不直接移动相机。",
+      "whenToUse": "用户说去某地但只给了地名时，先搜候选，再用 camera_fly_to 按坐标定位。",
+      "params": [
+        {
+          "name": "keyword",
+          "type": "string",
+          "required": true,
+          "description": "地名关键词，例如 西峰"
+        }
+      ],
+      "example": "搜一下西峰在哪里",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 15000,
+      "returns": "候选数组（name/lon/lat）与总命中数；0 条返回空数组，不编坐标。"
     }
   ]
 }

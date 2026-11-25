@@ -1,9 +1,12 @@
 import type { Viewer } from "cesium";
 import type { CapabilityFn, CapabilityReply } from "./client.js";
 import { createExoCesiumCamera, type ExoCesiumCamera } from "./exo-camera.js";
+import { createExoCesiumIo, type ExoCesiumIo, prefetchLayerCatalog } from "./exo-io.js";
+
+export { prefetchLayerCatalog };
 
 /**
- * 能力域名各占一个模块：图层域 6 条 + 相机域 6 条。
+ * 能力域名各占一个模块：图层域 6 条 + 相机域 6 条 + 外部 IO 3 条。
  * 对象按挂在 Cesium 对象上的 `exoId` 查找，不另建注册表；
  * 查找范围是 viewer.imageryLayers + viewer.scene.primitives 顶层。
  */
@@ -20,7 +23,7 @@ interface FoundLayer {
   object: Tagged;
 }
 
-export interface ExoCesium extends ExoCesiumCamera {
+export interface ExoCesium extends ExoCesiumCamera, ExoCesiumIo {
   layer_list: CapabilityFn;
   layer_show: CapabilityFn;
   layer_hide: CapabilityFn;
@@ -50,7 +53,7 @@ function layersOf(viewer: Viewer): FoundLayer[] {
   return found;
 }
 
-export function createExoCesium(viewer: Viewer): ExoCesium {
+export function createExoCesium(viewer: Viewer, backendBase = ""): ExoCesium {
   /** 共同的取图层与参数校验；找不到时统一 INVALID_PARAMS，绝不假成功。 */
   const withLayer = (
     params: Record<string, unknown>,
@@ -76,6 +79,7 @@ export function createExoCesium(viewer: Viewer): ExoCesium {
 
   return {
     ...createExoCesiumCamera(viewer),
+    ...createExoCesiumIo(viewer, backendBase),
 
     layer_list: async () => {
       const layers = layersOf(viewer).map(({ id, name, object }) => ({

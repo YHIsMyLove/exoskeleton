@@ -1,9 +1,11 @@
 import * as Cesium from "cesium";
 import capabilities from "../capabilities.json";
 import { type CapabilityReply, connectBridge } from "./client.js";
-import { createExoCesium, type ExoCesium } from "./exo-cesium.js";
+import { createExoCesium, type ExoCesium, prefetchLayerCatalog } from "./exo-cesium.js";
 
 const WS_PORT = 8099;
+/** 后端基地址：vite.config.ts 注入；空串＝同源。 */
+const BACKEND_BASE = import.meta.env.EXO_BACKEND_BASE ?? "";
 const query = new URLSearchParams(location.search);
 const WS_URL = `ws://localhost:${query.get("ws") ?? WS_PORT}`;
 /** 验收用钩子：?slow=layer_list 给该能力加 500ms 延时，证明页面是 await 回包而不是同步返回。 */
@@ -52,7 +54,9 @@ viewer.scene.primitives.add(points);
 // 验收用：脚本要直接断言 viewer.imageryLayers.get(i).show，而不是只信页面回执。
 Object.assign(window, { cesiumViewer: viewer });
 
-const api: ExoCesium = createExoCesium(viewer);
+const api: ExoCesium = createExoCesium(viewer, BACKEND_BASE);
+// 启动时预取图层树：只打日志；layer_load 每次调用会重新拉，后端停了立刻报不可达
+void prefetchLayerCatalog(BACKEND_BASE);
 // kind 取自 capabilities.json（单一真源），hello 只报已实现的这 6 条。
 const kinds = new Map(capabilities.capabilities.map((cap) => [cap.id, cap.kind]));
 const helloCapabilities = Object.keys(api).map((id) => ({ id, kind: kinds.get(id) ?? "mutation" }));

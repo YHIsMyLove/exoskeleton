@@ -4,9 +4,21 @@ Cesium 渲染器的**能力适配位**：这里只放能力声明，不写页面
 
 ## 现状
 
-- 能力真源：[`capabilities.json`](./capabilities.json)（26 条，来自 `sjswzxyy` 现有能力声明，机械搬运，未改语义）。
-- 实现 **待接**：目前没有 `src/`，没有依赖，没有可运行页面。
-- 域分布：camera 6 / layer 6 / measure 4 / draw 4 / query 3 / data 3。
+- 能力真源：[`capabilities.json`](./capabilities.json)（29 条 = 26 条上游搬运 + 本轮 3 条 IO 能力）。
+- 已实现 **15 条**并在 hello 自报：camera 6 / layer 6 / `layer_load` + `layer_unload` + `poi_search`。
+- 其余（measure 4 / draw 4 / query 3 / data 3）待接。
+- 域分布：camera 6 / layer 8 / poi 1 / measure 4 / draw 4 / query 3 / data 3。
+
+## 新增 3 条 IO 能力（2026-11-25）
+
+| id | kind | 后端 | 说明 |
+| --- | --- | --- | --- |
+| `layer_load` | mutation | `POST /api/t-base-layer-plan/layers` | 现拉图层树目录 → 按 `layerId` 找定义 → 影像加 `imageryLayers`、3DTiles 加 `scene.primitives`；不在目录 `INVALID_PARAMS`，后端挂了 `UPSTREAM_UNREACHABLE`，都不碰场景 |
+| `layer_unload` | mutation | — | 按 `exoId` 从场景移除并 `destroy()`；不在场景 `INVALID_PARAMS` |
+| `poi_search` | readonly | `POST /cimServer/cim/poi/findByName`（FormData `name/pageSize/current`） | 返回最多 5 条 `{name,lon,lat}` + 总命中数；0 条返回空数组，不编坐标；只给候选，定位仍由 `camera_fly_to` 完成 |
+
+- `EXO_BACKEND_BASE`：后端基地址，默认空串＝同源（生产由 nginx 反代）；支持绝对地址，联调时直接指向桩服务或 32。由 `vite.config.ts` 在启动/构建时注入。
+- 图层树每次 `layer_load` 现拉（启动时只是预取打日志），保证后端停了立刻报不可达，不拿缓存假装可用。
 
 ## 规矩
 
