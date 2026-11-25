@@ -13,11 +13,31 @@ EXO_CAPABILITY_INDEX=<wiki 目录>/_capability-index.json node packages/capabili
 
 | 变量 | 必填 | 默认 | 说明 |
 |---|---|---|---|
-| `EXO_CAPABILITY_INDEX` | 否 | — | `_capability-index.json` 路径；用于 id 白名单与缺参校验 |
+| `EXO_CAPABILITY_INDEX` | 否* | — | `_capability-index.json` 路径；用于 id 白名单与缺参校验 |
+| `EXO_ALLOW_UNINDEXED` | 否 | — | `1` = 允许无索引启动；工具仍拒绝一切调用（fail-closed） |
+| `EXO_CONFIRM_TTL_MS` | 否 | `8000` | 危险操作确认 token 有效期，一次性 |
+| `EXO_CONFIRM_SWEEP_MS` | 否 | `30000` | pending token 周期清理；`unref()`，不会吊住进程 |
 | `EXO_WS_PORT` | 否 | `8099` | WS server 端口，须与 `apps/map` 的 WS_URL 一致 |
 | `EXO_WS_TIMEOUT_MS` | 否 | `10000` | 等页面回执的超时 |
 
+\* 配了却读不到 / 解析失败 / 无有效条目会直接启动失败；不配则必须显式 `EXO_ALLOW_UNINDEXED=1`。
+
 启动后向 stderr 打一行 `[exo-cap-mcp] ws=<port> capabilities=<n> tools=1`。
+
+## 作为库使用（in-process 托管）
+
+```ts
+import { createMcpServer, createToolRuntime, startBridge, setTurnContext, runConfirmed } from "@exoskeleton/capability-mcp";
+
+const runtime = createToolRuntime(bridge, index);        // 每个实例独立状态
+const server = createMcpServer({ runtime });             // 不监听、不连 stdio
+runtime.setTurnContext(message);                         // 白名单只看用户原话
+await runtime.runConfirmed(token, params);                // 用户点击后由服务端兑换
+runtime.close();                                          // 宿主关闭：清清理定时器与 pending 表
+```
+
+模块级 `setTurnContext` / `runConfirmed` 只作用于最近一次未显式传 `runtime` 的实例；多实例请用 runtime 方法。
+CLI 在 stdin 关闭 / SIGTERM 时立即关 WS 并 `exit(0)`，2s 兜底强退。
 
 ## WS 协议
 
