@@ -427,6 +427,39 @@ describe("call_capability", () => {
     expect(received).toEqual(["camera_zoom_in", "layer_hide"]);
   });
 
+  it("跨进程侧信道：子进程模式靠 EXO_TURN_CONTEXT_FILE 拿到本轮原话", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "exo-turn-"));
+    const file = join(dir, "turn.txt");
+    await writeFile(file, "放大", "utf8");
+    const index = indexOf([
+      { id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" },
+      { id: "layer_hide", name: "隐藏图层", params: [], kind: "mutation" },
+    ]);
+    const pageCalls: string[] = [];
+    const recording: Bridge = {
+      port: 0,
+      call: (name) => {
+        pageCalls.push(name);
+        return Promise.resolve({ ok: true, result: {} });
+      },
+      close: () => Promise.resolve(),
+    };
+    const runtime = createToolRuntime(recording, index, { EXO_TURN_CONTEXT_FILE: file });
+
+    const blocked = await runtime.call({ id: "layer_hide", params: {} });
+    expect(textOf(blocked)).toContain("NOT_ALLOWED");
+    expect(pageCalls).toEqual([]);
+
+    const allowed = await runtime.call({ id: "camera_zoom_in", params: {} });
+    expect(allowed.isError).toBeUndefined();
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await writeFile(file, "图层", "utf8");
+    const switched = await runtime.call({ id: "camera_zoom_in", params: {} });
+    expect(textOf(switched)).toContain("NOT_ALLOWED");
+    expect(pageCalls).toEqual(["camera_zoom_in"]);
+  });
+
   it("零命中退化为只读兜底：无 kind 的能力不进只读集，拒绝并打日志", async () => {
     const warn = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const index = indexOf([

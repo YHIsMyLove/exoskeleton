@@ -17,6 +17,7 @@ EXO_CAPABILITY_INDEX=<wiki 目录>/_capability-index.json node packages/capabili
 | `EXO_ALLOW_UNINDEXED` | 否 | — | `1` = 允许无索引启动；工具仍拒绝一切调用（fail-closed） |
 | `EXO_CONFIRM_TTL_MS` | 否 | `8000` | 危险操作确认 token 有效期，一次性 |
 | `EXO_CONFIRM_SWEEP_MS` | 否 | `30000` | pending token 周期清理；`unref()`，不会吊住进程 |
+| `EXO_TURN_CONTEXT_FILE` | 否 | — | 子进程模式的跨进程侧信道：读该文件作为本轮用户原话 |
 | `EXO_WS_PORT` | 否 | `8099` | WS server 端口，须与 `apps/map` 的 WS_URL 一致 |
 | `EXO_WS_TIMEOUT_MS` | 否 | `10000` | 等页面回执的超时 |
 
