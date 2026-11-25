@@ -1,13 +1,31 @@
 #!/usr/bin/env node
+import { pathToFileURL } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { startBridge } from "./bridge.js";
 import { readCapabilityIndex } from "./capability-index.js";
 import { loadConfig } from "./config.js";
-import { createServer } from "./server.js";
+import { createMcpServer } from "./server.js";
+import { createToolRuntime } from "./tool.js";
+
+// 供 in-process 托管（方案 A）直接 import：本文件被 import 时不得有任何副作用
+export { startBridge } from "./bridge.js";
+export type { Bridge, LiveBridge, PageInfo, PageReply } from "./bridge.js";
+export { type CapabilityIndex, type CapabilityIndexEntry, readCapabilityIndex } from "./capability-index.js";
+export { type CapabilityConfig, ConfigError, type KindTimeouts, loadConfig } from "./config.js";
+export { createMcpServer, createServer, type McpServerOptions, SERVER_INFO } from "./server.js";
+export {
+  CALL_CAPABILITY_TOOL,
+  createToolRuntime,
+  type NeedsConfirmPayload,
+  runConfirmed,
+  setTurnContext,
+  TOOL_ERROR_TEXT,
+  type ToolRuntime,
+} from "./tool.js";
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const index = readCapabilityIndex(config.indexFile);
+  const index = readCapabilityIndex(config.indexFile, { allowUnindexed: config.allowUnindexed });
   // 协议参数从 config 注入；只改这一行接线，不改任何既有行为
   const bridge = await startBridge(config.port, config.timeoutMs, {
     index,
@@ -19,17 +37,35 @@ async function main(): Promise<void> {
     `[exo-cap-mcp] ws=${bridge.port} capabilities=${index?.ids.length ?? 0} tools=1\n`,
   );
 
-  const server = createServer(bridge, index);
-  // stdio 一断就退出：否则 WS server 会把进程吊住
-  server.onclose = async () => {
-    await bridge.close();
-    process.exit(0);
+  const runtime = createToolRuntime(bridge, index);
+  const server = createMcpServer({ runtime });
+
+  // stdin 一断 / systemd 发 SIGTERM 就走关闭流程；2s 兜底强退，绝不拖住重启
+  let stopping = false;
+  const shutdown = (): void => {
+    if (stopping) return;
+    stopping = true;
+    const forced = setTimeout(() => process.exit(1), 2000);
+    forced.unref();
+    runtime.close();
+    void bridge.close().finally(() => process.exit(0));
   };
+  server.onclose = shutdown;
+  process.stdin.on("end", shutdown);
+  process.stdin.on("close", shutdown);
+  process.on("SIGTERM", shutdown);
+
   await server.connect(new StdioServerTransport());
 }
 
-main().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error);
-  process.stderr.write(`[exo-cap-mcp] 启动失败：${message}\n`);
-  process.exit(1);
-});
+/** 只有直接执行（node dist/index.js）才启动 CLI；被 import 时零副作用。 */
+const startedDirectly =
+  process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url;
+
+if (startedDirectly) {
+  main().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`[exo-cap-mcp] 启动失败：${message}\n`);
+    process.exit(1);
+  });
+}

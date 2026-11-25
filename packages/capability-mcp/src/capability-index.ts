@@ -1,10 +1,14 @@
 import { readFileSync } from "node:fs";
+import { ConfigError } from "./config.js";
 
-/** 只取调用需要的字段；type/description 不参与校验。 */
+/** 只取调用需要的字段；type 不参与校验。 */
 export interface CapabilityIndexEntry {
   id: string;
   name: string;
   params: Array<{ name: string; required?: boolean }>;
+  /** 检索用：search.ts 按 description/whenToUse 打分，缺了就只剩 id/name 命中。 */
+  description?: string;
+  whenToUse?: string;
   /** 可选协议字段：S1 起由 index 透出，老 index 没有这些键。 */
   kind?: string;
   danger?: boolean;
@@ -20,7 +24,8 @@ export interface CapabilityIndex {
 /** 畸形条目不进索引：宁可判「id 不存在」，也不把不认识的 id 转发给页面。 */
 function toEntry(value: unknown): CapabilityIndexEntry | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const { id, name, params, kind, danger, timeoutMs, requires } = value as Record<string, unknown>;
+  const { id, name, params, description, whenToUse, kind, danger, timeoutMs, requires } =
+    value as Record<string, unknown>;
   if (typeof id !== "string" || id === "") return undefined;
   const list = Array.isArray(params) ? params : [];
   const entry: CapabilityIndexEntry = {
@@ -35,6 +40,8 @@ function toEntry(value: unknown): CapabilityIndexEntry | undefined {
   };
   // 畸形策略字段直接忽略：协议字段只影响调度，不该让整条能力失效
   if (typeof kind === "string" && kind !== "") entry.kind = kind;
+  if (typeof description === "string" && description !== "") entry.description = description;
+  if (typeof whenToUse === "string" && whenToUse !== "") entry.whenToUse = whenToUse;
   if (typeof danger === "boolean") entry.danger = danger;
   if (typeof timeoutMs === "number" && Number.isInteger(timeoutMs) && timeoutMs > 0) {
     entry.timeoutMs = timeoutMs;
@@ -48,20 +55,33 @@ function toEntry(value: unknown): CapabilityIndexEntry | undefined {
 
 /**
  * 读 `_capability-index.json`（capability-core 产物）。
- * 未配置路径、读不到、或一条合法条目都不剩时返回 undefined（跳过白名单，向后兼容）。
+ * fail-closed：配了路径却读不到 / 解析失败 / 一条合法条目都不剩 → ConfigError，拒绝启动。
+ * 真正的「无 index」模式必须显式 allowUnindexed（EXO_ALLOW_UNINDEXED=1），且工具层仍拒绝一切调用。
  */
-export function readCapabilityIndex(file: string | undefined): CapabilityIndex | undefined {
-  if (!file) return undefined;
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as { capabilities?: unknown };
-    const entries = (Array.isArray(raw.capabilities) ? raw.capabilities : [])
-      .map(toEntry)
-      .filter((entry): entry is CapabilityIndexEntry => entry !== undefined);
-    if (entries.length === 0) return undefined;
-    return { ids: entries.map((entry) => entry.id), byId: new Map(entries.map((e) => [e.id, e])) };
-  } catch {
-    return undefined;
+export function readCapabilityIndex(
+  file: string | undefined,
+  options: { allowUnindexed?: boolean } = {},
+): CapabilityIndex | undefined {
+  if (!file) {
+    if (options.allowUnindexed === true) return undefined;
+    throw new ConfigError(
+      "未配置 EXO_CAPABILITY_INDEX。如确需无索引运行，显式设置 EXO_ALLOW_UNINDEXED=1（工具层将拒绝一切能力调用）",
+    );
   }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ConfigError(`读取能力索引失败：${file}（${reason}）`);
+  }
+  const record = typeof raw === "object" && raw !== null ? (raw as { capabilities?: unknown }) : {};
+  const capabilities = Array.isArray(record.capabilities) ? record.capabilities : [];
+  const entries = capabilities
+    .map(toEntry)
+    .filter((entry): entry is CapabilityIndexEntry => entry !== undefined);
+  if (entries.length === 0) throw new ConfigError(`能力索引没有可用条目：${file}`);
+  return { ids: entries.map((entry) => entry.id), byId: new Map(entries.map((e) => [e.id, e])) };
 }
 
 /** 拦截文案里的候选 id：关键词按小写子串匹配，最多 3 个；命中不足用索引前几个补足。 */

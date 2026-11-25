@@ -178,11 +178,14 @@ export function renderCapability(cap: Capability): string {
   return `${text.length <= budget ? text : `${text.slice(0, budget - 1)}…`}\n`;
 }
 
-/** 扁平索引：_capability-index.json，同时是 S3 的 id 白名单。 */
+/** 扁平索引：_capability-index.json，同时是 S3 的 id 白名单与检索语料。 */
 export interface CapabilityIndexEntry {
   id: string;
   name: string;
   domain: string;
+  /** 检索靠它打分（search.ts），缺了召回显著偏低。 */
+  description: string;
+  whenToUse: string;
   params: CapabilityParam[];
   /** 以下为可选协议字段：spec 没写就不落进 json，老产物字节不变。 */
   kind?: Capability["kind"];
@@ -205,10 +208,12 @@ export function buildCapabilityIndex(spec: CapabilitySpec): CapabilityIndexFile 
     version: spec.version,
     count: spec.capabilities.length,
     capabilities: spec.capabilities.map(
-      ({ id, name, domain, params, kind, danger, timeoutMs, requires }) => ({
+      ({ id, name, domain, description, whenToUse, params, kind, danger, timeoutMs, requires }) => ({
         id,
         name,
         domain,
+        description,
+        whenToUse,
         params: params ?? [],
         kind,
         danger,
