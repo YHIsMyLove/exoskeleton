@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { searchCapabilities } from "@exoskeleton/capability-core";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { Bridge } from "./bridge.js";
@@ -7,7 +8,8 @@ export const CALL_CAPABILITY_TOOL: Tool = {
   name: "call_capability",
   description:
     "调用地图页面上的一个能力。id 取自能力 wiki（index.md → domains/<domain>.md → apis/<id>.md），params 是该能力的具名参数对象。" +
-    "query 原样传入用户本轮的话，工具据此限定可调用的能力；危险操作返回 NEEDS_CONFIRM，用户确认后带 confirmed:true 重放。",
+    "可调用的 id 由服务端按用户本轮原话限定，模型无法改写；危险操作返回 NEEDS_CONFIRM + 一次性 confirmToken，" +
+    "只能由用户在前端确认后由服务端调用 runConfirmed 执行——模型永远无法自行完成确认。",
   // llama.cpp 的 schema→grammar 编译器只认保守子集：不要 anyOf、不要 type 数组、required 整字段不写
   inputSchema: {
     type: "object",
@@ -20,14 +22,6 @@ export const CALL_CAPABILITY_TOOL: Tool = {
         type: "object",
         description: '能力参数，可选；键名与该能力声明的参数同名，例如 {"delta": 2}',
       },
-      query: {
-        type: "string",
-        description: "用户本轮原话，原样传入；不传按空串处理（只放行默认集）",
-      },
-      confirmed: {
-        type: "boolean",
-        description: "危险操作经用户确认后传 true 重放；未确认不要传",
-      },
     },
   },
 };
@@ -36,6 +30,7 @@ export const CALL_CAPABILITY_TOOL: Tool = {
 export const TOOL_ERROR_TEXT = {
   NOT_ALLOWED: "不在本轮允许集内",
   NEEDS_CONFIRM: "需要用户确认后才能执行",
+  INVALID_TOKEN: "确认 token 无效",
 } as const;
 
 export type ToolErrorCode = keyof typeof TOOL_ERROR_TEXT;
@@ -48,26 +43,22 @@ function toolError(code: ToolErrorCode, detail: string): CallToolResult {
   return errorResult(`${code}: ${TOOL_ERROR_TEXT[code]}。${detail}`);
 }
 
-/** 免确认白名单（照 /app 实际策略）：camera_* / query_* 与读类、交互入口不需要二次确认。 */
-const NO_CONFIRM_PREFIXES = ["camera_", "query_"];
-const NO_CONFIRM_IDS = new Set([
-  "layer_list",
-  "layer_get_visible",
-  "draw_start",
-  "draw_get_result",
-  "draw_export_geojson",
-  "measure_start",
-  "measure_get_result",
-  "data_list",
-  "data_detail",
-]);
+const KNOWN_KINDS = new Set(["readonly", "mutation", "destructive", "long_running"]);
+const warnedKinds = new Set<string>();
 
-const isNoConfirm = (id: string): boolean =>
-  NO_CONFIRM_PREFIXES.some((prefix) => id.startsWith(prefix)) || NO_CONFIRM_IDS.has(id);
+/** 只认显式 readonly；缺失/未知 kind 不进只读兜底。 */
+const isReadonly = (entry: CapabilityIndexEntry): boolean => entry.kind === "readonly";
 
-/** spec 约定 kind 缺省视为 readonly。 */
-const isReadonly = (entry: CapabilityIndexEntry): boolean =>
-  entry.kind === undefined || entry.kind === "readonly";
+/** 缺失/未知 kind 按 mutation 处理（宁可多拦）；每个 id 只打一条日志。 */
+function warnUnknownKinds(entries: CapabilityIndexEntry[]): void {
+  for (const entry of entries) {
+    if (KNOWN_KINDS.has(entry.kind ?? "") || warnedKinds.has(entry.id)) continue;
+    warnedKinds.add(entry.id);
+    process.stderr.write(
+      `[exo-cap-mcp] 能力 ${entry.id} 的 kind=${entry.kind ?? "(缺失)"}，按 mutation 处理\n`,
+    );
+  }
+}
 
 interface TurnAllowance {
   ids: Set<string>;
@@ -76,12 +67,13 @@ interface TurnAllowance {
 }
 
 /**
- * 本轮允许集：query 命中几条就只放行几条。
+ * 本轮允许集：用户原话命中几条就只放行几条。
  * 零命中时**不清空**白名单，退化为只读全集——否则用户换个说法就整个地图都调不动。
  */
-function allowanceFor(index: CapabilityIndex, query: string): TurnAllowance {
+function allowanceFor(index: CapabilityIndex, userText: string): TurnAllowance {
   const entries = [...index.byId.values()];
-  const hits = searchCapabilities(entries, query);
+  warnUnknownKinds(entries);
+  const hits = searchCapabilities(entries, userText);
   if (hits.length > 0) {
     return { ids: new Set(hits.map((hit) => hit.id)), readonlyFallback: false };
   }
@@ -91,7 +83,7 @@ function allowanceFor(index: CapabilityIndex, query: string): TurnAllowance {
   };
 }
 
-/** 缺参由 index 的 required 字段判定；没有 index 时跳过（无法得知哪个必填）。 */
+/** 缺参由 index 的 required 字段判定。 */
 function missingParams(
   index: CapabilityIndex,
   id: string,
@@ -112,57 +104,101 @@ function readParams(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/** NEEDS_CONFIRM 回执：前端卡片直接渲染；模型看得到 token，但没有任何入口能兑换它。 */
+export interface NeedsConfirmPayload {
+  code: "NEEDS_CONFIRM";
+  name: string;
+  id: string;
+  paramsHash: string;
+  confirmToken: string;
+  expiresAt: number;
+}
+
+interface PendingConfirm {
+  id: string;
+  paramsHash: string;
+  expiresAt: number;
+  bridge: Bridge;
+}
+
+const DEFAULT_CONFIRM_TTL_MS = 8000; // 与 /app 的 8s 一致
+
+/** 每次现读 env：TTL 是运维/测试旋钮，进程起来后也允许改。 */
+function confirmTtlMs(env: NodeJS.ProcessEnv): number {
+  const raw = env.EXO_CONFIRM_TTL_MS?.trim();
+  const value = raw === undefined || raw === "" ? DEFAULT_CONFIRM_TTL_MS : Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : DEFAULT_CONFIRM_TTL_MS;
+}
+
+/** 键序无关的 JSON：同样的参数必须给出同样的指纹。 */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    const fields = Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`);
+    return `{${fields.join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+const hashParams = (params: Record<string, unknown>): string =>
+  createHash("sha256").update(stableJson(params)).digest("hex");
+
+/** 没注入 bridge 也能构造，但任何调用都明确失败，绝不放行。 */
+export const NO_BRIDGE: Bridge = {
+  port: 0,
+  call: () => Promise.resolve({ ok: false, code: "INTERNAL", message: "未注入 bridge，无法下发页面" }),
+  close: () => Promise.resolve(),
+};
+
+let defaultRuntime: ToolRuntime | undefined;
+
+/** 绑定进程默认 runtime：createMcpServer 未显式传 runtime 时登记，供模块级 setTurnContext/runConfirmed 使用。 */
+export function bindDefaultRuntime(runtime: ToolRuntime): void {
+  defaultRuntime = runtime;
+}
+
+/** 第一个 server 还没建就调用模块级函数时，先造一个「无 bridge」默认实例，调用会被明确拒绝。 */
+function defaultRuntimeOrCreate(): ToolRuntime {
+  defaultRuntime ??= createToolRuntime(NO_BRIDGE, undefined);
+  return defaultRuntime;
+}
+
 /**
- * 唯一工具入口：存在性 → 本轮白名单 → 参数 → 危险闸门 → 转发 WS → 拼回执。
- * 任何异常都转成 isError，绝不外抛。
+ * 模块级便捷入口：只作用于「最近一次未显式传 runtime 的 createMcpServer」。
+ * 进程内多实例请直接用 createToolRuntime 返回的实例方法，别用这两个。
  */
-export async function runCallCapability(
-  args: Record<string, unknown>,
-  bridge: Bridge,
-  index?: CapabilityIndex,
+export function setTurnContext(userText: string): void {
+  defaultRuntimeOrCreate().setTurnContext(userText);
+}
+
+export function runConfirmed(
+  token: string,
+  params?: Record<string, unknown>,
 ): Promise<CallToolResult> {
-  const id = typeof args.id === "string" ? args.id.trim() : "";
-  if (id === "") return errorResult("缺少参数：id。请从能力 wiki 里取一个能力 id。");
+  return defaultRuntimeOrCreate().runConfirmed(token, params);
+}
 
-  const entry = index?.byId.get(id);
-  if (index && !entry) {
-    // 大小写写错是最常见的一种「假不存在」，顺手给出最多 3 个候选
-    return errorResult(
-      `能力 id 不存在：${id}。只能使用 wiki 中列出的 id（注意大小写）。候选：${suggestIds(index, id).join("、")}`,
-    );
-  }
+/**
+ * 工具运行时：一个实例一份状态（本轮用户原话 + 待确认表），多实例并存互不影响。
+ * 模型永远无法自行完成确认：它只能填 id/params，token 由服务端签发、只能经 runConfirmed 兑换。
+ */
+export interface ToolRuntime {
+  /** 本轮用户原话。白名单唯一来源；模型只能填工具参数，写不到这里。 */
+  setTurnContext(userText: string): void;
+  /** 用户确认后由服务端调用：存在、未过期、未使用、paramsHash 一致才下发页面。 */
+  runConfirmed(token: string, params?: Record<string, unknown>): Promise<CallToolResult>;
+  /** 唯一工具入口：存在性 → 本轮白名单 → 参数 → 危险闸门 → 转发 WS → 拼回执。 */
+  call(args: Record<string, unknown>): Promise<CallToolResult>;
+}
 
-  if (index) {
-    const query = typeof args.query === "string" ? args.query : "";
-    const allowance = allowanceFor(index, query);
-    if (!allowance.ids.has(id)) {
-      return toolError(
-        "NOT_ALLOWED",
-        allowance.readonlyFallback
-          ? "本轮未检索到相关能力，仅允许只读操作；重试时请把用户原话放进 query。"
-          : `本轮 query=「${query}」只放行：${[...allowance.ids].join("、")}。`,
-      );
-    }
-  }
-
-  const params = readParams(args.params);
-  if (!params) return errorResult('params 必须是对象，例如 {"delta": 2}');
-
-  if (index && entry) {
-    const missing = missingParams(index, id, params);
-    if (missing.length > 0) return errorResult(`缺少参数：${missing.join("、")}`);
-
-    // 危险闸门：danger / destructive 一律先问，未确认不下发页面
-    if (!isNoConfirm(id) && (entry.danger === true || entry.kind === "destructive")) {
-      if (args.confirmed !== true) {
-        return toolError(
-          "NEEDS_CONFIRM",
-          `「${entry.name}」会改变地图状态（danger/destructive），未下发页面；用户确认后以 confirmed:true 重放。`,
-        );
-      }
-    }
-  }
-
+async function dispatch(
+  bridge: Bridge,
+  id: string,
+  params: Record<string, unknown>,
+): Promise<CallToolResult> {
   const reply = await bridge.call(id, params);
   if (!reply.ok) {
     const message = reply.message ?? `能力 ${id} 执行失败`;
@@ -171,4 +207,98 @@ export async function runCallCapability(
   }
   const body = reply.result === undefined ? "" : `\n${JSON.stringify(reply.result)}`;
   return { content: [{ type: "text", text: `ok: ${id}${body}` }] };
+}
+
+export function createToolRuntime(
+  bridge: Bridge,
+  index: CapabilityIndex | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): ToolRuntime {
+  let userText = "";
+  const pending = new Map<string, PendingConfirm>();
+
+  const issueConfirm = (
+    entry: CapabilityIndexEntry,
+    params: Record<string, unknown>,
+  ): CallToolResult => {
+    const now = Date.now();
+    for (const [token, record] of pending) if (record.expiresAt <= now) pending.delete(token);
+    const payload: NeedsConfirmPayload = {
+      code: "NEEDS_CONFIRM",
+      name: entry.name,
+      id: entry.id,
+      paramsHash: hashParams(params),
+      confirmToken: randomBytes(24).toString("base64url"),
+      expiresAt: now + confirmTtlMs(env),
+    };
+    pending.set(payload.confirmToken, {
+      id: entry.id,
+      paramsHash: payload.paramsHash,
+      expiresAt: payload.expiresAt,
+      bridge,
+    });
+    return errorResult(JSON.stringify(payload));
+  };
+
+  const runConfirmed = async (
+    token: string,
+    params: Record<string, unknown> = {},
+  ): Promise<CallToolResult> => {
+    const record = pending.get(token);
+    // 一次性：先作废再校验，猜错 / 重放都不给第二次机会
+    if (record) pending.delete(token);
+    if (!record) return toolError("INVALID_TOKEN", "token 不存在、已使用或已过期。");
+    if (Date.now() > record.expiresAt) return toolError("INVALID_TOKEN", "token 已过期。");
+    if (hashParams(params) !== record.paramsHash) {
+      return toolError("INVALID_TOKEN", "参数与确认时不一致（paramsHash 不符）。");
+    }
+    return dispatch(record.bridge, record.id, params);
+  };
+
+  const call = async (args: Record<string, unknown>): Promise<CallToolResult> => {
+    const id = typeof args.id === "string" ? args.id.trim() : "";
+    if (id === "") return errorResult("缺少参数：id。请从能力 wiki 里取一个能力 id。");
+    if (index === undefined) {
+      return toolError("NOT_ALLOWED", "未加载能力索引，拒绝一切能力调用。");
+    }
+
+    const entry = index.byId.get(id);
+    if (!entry) {
+      // 大小写写错是最常见的一种「假不存在」，顺手给出最多 3 个候选
+      return errorResult(
+        `能力 id 不存在：${id}。只能使用 wiki 中列出的 id（注意大小写）。候选：${suggestIds(index, id).join("、")}`,
+      );
+    }
+
+    const allowance = allowanceFor(index, userText);
+    if (!allowance.ids.has(id)) {
+      return toolError(
+        "NOT_ALLOWED",
+        allowance.readonlyFallback
+          ? "本轮未检索到相关能力，仅允许只读操作。"
+          : `本轮用户原话只放行：${[...allowance.ids].join("、")}。`,
+      );
+    }
+
+    const params = readParams(args.params);
+    if (!params) return errorResult('params 必须是对象，例如 {"delta": 2}');
+
+    const missing = missingParams(index, id, params);
+    if (missing.length > 0) return errorResult(`缺少参数：${missing.join("、")}`);
+
+    // 危险闸门：显式 danger 优先，camera_* 前缀也不再豁免
+    if (entry.danger === true || entry.kind === "destructive") {
+      return issueConfirm(entry, params);
+    }
+
+    return dispatch(bridge, id, params);
+  };
+
+  return {
+    setTurnContext: (text) => {
+      userText = text;
+    },
+    runConfirmed,
+    call,
+  };
 }

@@ -1,6 +1,6 @@
 import { type RawData, WebSocket, WebSocketServer } from "ws";
 import type { CapabilityIndex } from "./capability-index.js";
-import { DEFAULT_KIND_TIMEOUTS, DEFAULT_MAX_CALL_TIMEOUT_MS } from "./config.js";
+import { type KindTimeouts, DEFAULT_KIND_TIMEOUTS, DEFAULT_MAX_CALL_TIMEOUT_MS } from "./config.js";
 
 /** 页面回执：apps/map 的 `{id, ok, result, message}`；新版页面可带标准错误码。 */
 export interface PageReply {
@@ -23,7 +23,7 @@ export interface BridgeOptions {
   /** 能力索引：提供 kind / timeoutMs；hello-ok 的 accepted 也按它过滤。 */
   index?: CapabilityIndex;
   /** kind → 毫秒；缺省用 config.ts 的内置表。 */
-  kindTimeouts?: Record<string, number>;
+  kindTimeouts?: KindTimeouts;
   /** 单次调用硬顶；缺省 110000（chat-proxy 整轮上限 120s）。 */
   maxCallTimeoutMs?: number;
 }
@@ -71,7 +71,7 @@ function readHello(message: Record<string, unknown>): PageHello | undefined {
 interface TimeoutPolicy {
   /** 未声明 kind 时的兜底（旧 EXO_WS_TIMEOUT_MS）。 */
   fallbackMs: number;
-  kindTimeouts: Record<string, number>;
+  kindTimeouts: KindTimeouts;
   maxCallTimeoutMs: number;
   index?: CapabilityIndex;
 }
@@ -86,7 +86,8 @@ export function resolveTimeout(
   policy: TimeoutPolicy,
 ): number {
   const entry = policy.index?.byId.get(name);
-  const kind = entry?.kind ?? page?.capabilities.get(name);
+  // index 有该能力就只信 index（含 kind 缺失）：页面自报只给 index 没有的 id 兜底
+  const kind = entry ? entry.kind : page?.capabilities.get(name);
   const kindMs = (kind === undefined ? undefined : policy.kindTimeouts[kind]) ?? policy.fallbackMs;
   return Math.min(entry?.timeoutMs ?? kindMs, policy.maxCallTimeoutMs);
 }
@@ -152,9 +153,20 @@ export async function startBridge(
       if (hello) {
         // last-wins 语义不变：hello 只记录当前页面的自报，不抢接管
         if (socket !== page) return;
+        // index 有该能力时忽略页面自报的 kind（冲突要留痕）；只有 index 无该条目才兜底
         const kinds = new Map<string, string>();
         for (const cap of hello.capabilities) {
-          if (cap.kind !== undefined) kinds.set(cap.id, cap.kind);
+          if (cap.kind === undefined) continue;
+          const indexed = policy.index?.byId.get(cap.id);
+          if (indexed) {
+            if (indexed.kind !== cap.kind) {
+              process.stderr.write(
+                `[exo-cap-mcp] 能力 ${cap.id} 页面自报 kind=${cap.kind} 与 index kind=${indexed.kind ?? "(缺失)"} 冲突，以 index 为准\n`,
+              );
+            }
+            continue;
+          }
+          kinds.set(cap.id, cap.kind);
         }
         info = { app: hello.app, legacy: false, capabilities: kinds };
         socket.send(

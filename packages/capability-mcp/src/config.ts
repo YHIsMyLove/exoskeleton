@@ -1,12 +1,16 @@
+export type KindTimeouts = Record<string, number>;
+
 export interface CapabilityConfig {
-  /** _capability-index.json 路径；未配置时跳过白名单与缺参校验。 */
+  /** _capability-index.json 路径；未配置时必须显式 allowUnindexed 才能启动。 */
   indexFile: string | undefined;
+  /** EXO_ALLOW_UNINDEXED=1：允许无索引启动，但工具层拒绝一切能力调用（闸门不放开）。 */
+  allowUnindexed: boolean;
   /** 0 = 由系统分配（仅测试用）。 */
   port: number;
   /** 旧全局超时（EXO_WS_TIMEOUT_MS）：未声明 kind 的能力仍按它兜底，老配置照旧生效。 */
   timeoutMs: number;
   /** kind → 毫秒；readonly / mutation / destructive / long_running 四档。 */
-  kindTimeouts: Record<string, number>;
+  kindTimeouts: KindTimeouts;
   /**
    * 单次调用硬顶；默认 110s（chat-proxy 整轮 120s，超了必被掐）。
    * long_running 的 300s 只是上限声明，实际生效 110s——这是有意的：
@@ -61,6 +65,7 @@ function readMs(raw: string | undefined, name: string, fallback: number): number
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): CapabilityConfig {
   return {
     indexFile: env.EXO_CAPABILITY_INDEX?.trim() || undefined,
+    allowUnindexed: env.EXO_ALLOW_UNINDEXED === "1",
     port: readPort(env.EXO_WS_PORT?.trim()),
     timeoutMs: readMs(env.EXO_WS_TIMEOUT_MS?.trim(), "EXO_WS_TIMEOUT_MS", DEFAULT_TIMEOUT_MS),
     kindTimeouts: Object.fromEntries(
