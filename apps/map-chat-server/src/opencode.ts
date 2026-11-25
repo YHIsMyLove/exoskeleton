@@ -1,21 +1,41 @@
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  createMcpServer,
+  createToolRuntime,
+  loadConfig,
+  readCapabilityIndex,
+  startBridge,
+  type ToolRuntime,
+} from "@exoskeleton/capability-mcp";
 import { type Config, createOpencode, type OpencodeClient } from "@opencode-ai/sdk";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
-/** 旧 V2 CLI 在 PATH 前面，必须前置 v1.19.3 本体目录（sdk-probe 实测）。 */
-const OPENCODE_BIN_DIR = "C:/Program Files/nodejs/node_modules/opencode-ai/bin";
+/**
+ * opencode v1.19.3 本体目录（旧 V2 CLI 在 PATH 前面，必须前置）。
+ * 跨平台：默认不前置，靠 PATH 里的 opencode；Windows 演示机设
+ * `EXO_OPENCODE_BIN_DIR=C:\Program Files\nodejs\node_modules\opencode-ai\bin`。
+ */
+const OPENCODE_BIN_DIR = process.env.EXO_OPENCODE_BIN_DIR ?? "";
 /** 全局 opencode.json 的 V2 permissions 会让 v1.19.3 校验失败，用空 XDG 目录隔离。 */
 const XDG_DIR = path.join(ROOT, "apps/map-chat-server/.xdg");
-const MCP_ENTRY = path.join(ROOT, "packages/capability-mcp/dist/index.js");
+/** 兜底：进程内托管不可用时，仍按老路子起 MCP 子进程，行为与改造前一致。 */
+const MCP_ENTRY = process.env.EXO_MCP_ENTRY ?? path.join(ROOT, "packages/capability-mcp/dist/index.js");
+/**
+ * 进程内托管 MCP：能力执行（bridge）与工具状态（runtime）都搬进本进程，
+ * 这样 setTurnContext / runConfirmed 才是同一份状态，不会跨会话串号。
+ * 设 `EXO_MCP_INPROC=0` 可退回子进程老路（调试用）。
+ */
+const INPROC_MCP = process.env.EXO_MCP_INPROC !== "0";
 /** S2 产物：capability-core 生成的 wiki。predev/prestart 会先跑 gen 补齐。 */
-export const WIKI_DIR = path.join(ROOT, "apps/map-chat-server/.cap-wiki");
+export const WIKI_DIR = process.env.EXO_WIKI_DIR ?? path.join(ROOT, "apps/map-chat-server/.cap-wiki");
 const CAPABILITY_INDEX = path.join(WIKI_DIR, "_capability-index.json");
-/** 必须与 apps/map 里的 WS_URL 一致。 */
-const WS_PORT = "8099";
+/** 必须与被服务的前端（apps/map 或 apps/cesium-map）里的 WS_URL 一致。 */
+const WS_PORT = process.env.EXO_WS_PORT ?? "8099";
 
 export const MODEL = { providerID: "qwen166", modelID: "qwen3.5-4b" } as const;
 
@@ -33,7 +53,13 @@ export const SYSTEM_PROMPT =
   "地图在另一个页面，你看不到画面；调用返回 ok 就照回执用一句话说明做了什么。" +
   "没有任何能力匹配时只输出 NO_MATCH，不要编造 id，不要调用工具。";
 
-export type Opencode = { client: OpencodeClient; url: string; close: () => void };
+export type Opencode = {
+  client: OpencodeClient;
+  url: string;
+  close: () => void;
+  /** 进程内托管时的工具运行时；子进程模式下为 undefined（确认通道不可用）。 */
+  runtime?: ToolRuntime;
+};
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -47,16 +73,72 @@ function freePort(): Promise<number> {
   });
 }
 
+const MCP_HOST = "127.0.0.1";
+
+/**
+ * 本进程托管 MCP：bridge + runtime + MCP server 三件套同进程，
+ * runtime 显式传给 createMcpServer，HTTP 层与工具层共用同一个实例（不串号）。
+ */
+async function startMcpHost(): Promise<{
+  url: string;
+  runtime: ToolRuntime;
+  close: () => Promise<void>;
+} | null> {
+  if (!INPROC_MCP) return null;
+  // bridge 以前在子进程里由它自己起，现在搬到这里；env 契约与子进程完全一致
+  process.env.EXO_CAPABILITY_INDEX ??= CAPABILITY_INDEX;
+  process.env.EXO_WS_PORT ??= WS_PORT;
+  const config = loadConfig();
+  const index = readCapabilityIndex(config.indexFile, { allowUnindexed: config.allowUnindexed });
+  const bridge = await startBridge(config.port, config.timeoutMs, {
+    index,
+    kindTimeouts: config.kindTimeouts,
+    maxCallTimeoutMs: config.maxCallTimeoutMs,
+  });
+  const runtime = createToolRuntime(bridge, index);
+  const { StreamableHTTPServerTransport } = await import(
+    "@modelcontextprotocol/sdk/server/streamableHttp.js"
+  );
+  // 无状态 + 直出 JSON：只有一个 opencode 客户端，不需要会话与 SSE 长连接
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await createMcpServer({ runtime }).connect(transport);
+  const host = http.createServer((req, res) => {
+    void transport.handleRequest(req, res);
+  });
+  await new Promise<void>((resolve, reject) => {
+    host.once("error", reject);
+    host.listen(0, MCP_HOST, resolve);
+  });
+  const port = (host.address() as net.AddressInfo).port;
+  process.stderr.write(`[map-chat-server] mcp=${MCP_HOST}:${port} ws=${bridge.port}\n`);
+  return {
+    url: `http://${MCP_HOST}:${port}/mcp`,
+    runtime,
+    close: async () => {
+      await transport.close();
+      await new Promise<void>((resolve) => host.close(() => resolve()));
+      await bridge.close();
+    },
+  };
+}
+
 /** 起一个进程级共享的 opencode server；配置经 OPENCODE_CONFIG_CONTENT 注入，不改全局文件。 */
 export async function startOpencode(): Promise<Opencode> {
+  // 顺序要求：MCP 先就绪，opencode 启动时才连得上
+  const mcpHost = await startMcpHost();
   fs.mkdirSync(path.join(XDG_DIR, "opencode"), { recursive: true });
+
   fs.writeFileSync(path.join(XDG_DIR, "opencode", "opencode.json"), "{}");
-  process.env.PATH = `${OPENCODE_BIN_DIR};${process.env.PATH ?? ""}`;
+  if (OPENCODE_BIN_DIR) {
+    process.env.PATH = [OPENCODE_BIN_DIR, process.env.PATH ?? ""].join(path.delimiter);
+  }
   process.env.XDG_CONFIG_HOME = XDG_DIR;
 
   const config: Config = {
-    model: `${MODEL.providerID}/${MODEL.modelID}`,
-    small_model: `${MODEL.providerID}/${MODEL.modelID}`,
+    model: `${MODEL.providerID}/${MODEL.modelID}`,    small_model: `${MODEL.providerID}/${MODEL.modelID}`,
     enabled_providers: [MODEL.providerID],
     provider: {
       [MODEL.providerID]: {
@@ -78,12 +160,14 @@ export async function startOpencode(): Promise<Opencode> {
       },
     },
     mcp: {
-      "exo-cap": {
-        type: "local",
-        command: [process.execPath, MCP_ENTRY],
-        environment: { EXO_CAPABILITY_INDEX: CAPABILITY_INDEX, EXO_WS_PORT: WS_PORT },
-        enabled: true,
-      },
+      "exo-cap": mcpHost
+        ? { type: "remote", url: mcpHost.url, enabled: true }
+        : {
+            type: "local",
+            command: [process.execPath, MCP_ENTRY],
+            environment: { EXO_CAPABILITY_INDEX: CAPABILITY_INDEX, EXO_WS_PORT: WS_PORT },
+            enabled: true,
+          },
     },
     tools: {
       write: false,
@@ -105,5 +189,13 @@ export async function startOpencode(): Promise<Opencode> {
     timeout: 30000,
     config,
   });
-  return { client, url: server.url, close: () => server.close() };
+  return {
+    client,
+    url: server.url,
+    runtime: mcpHost?.runtime,
+    close: () => {
+      server.close();
+      if (mcpHost) void mcpHost.close();
+    },
+  };
 }

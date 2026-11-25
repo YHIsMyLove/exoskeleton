@@ -17,3 +17,12 @@ Cesium 渲染器的**能力适配位**：这里只放能力声明，不写页面
 ## 生成自己的 wiki
 
 `pnpm gen`（在 `apps/cesium-map` 下）→ 读 `./capabilities.json`，写到 `./.cap-wiki`（与 `apps/map` 的 wiki 互不覆盖；可用 `EXO_SPEC` / `EXO_WIKI_OUT` 覆盖默认路径）。
+
+## Cesium 静态资源（不走 CDN）
+
+页面用 `window.CESIUM_BASE_URL = "/cesium/"`，样式也是 `/cesium/Widgets/widgets.css`，全部本地相对路径。
+部署/联调前把资源拷进去（`public/cesium` 已 gitignore，不入库）：
+
+```bash
+mkdir -p public/cesium && cp -r node_modules/cesium/Build/Cesium/{Workers,ThirdParty,Assets,Widgets} public/cesium/
+```

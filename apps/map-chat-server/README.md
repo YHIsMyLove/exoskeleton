@@ -17,16 +17,29 @@ pnpm --filter @exoskeleton/map-chat-server dev     # http://127.0.0.1:4098
 
 | 项 | 值 |
 | --- | --- |
-| MCP | `packages/capability-mcp/dist/index.js`，env `EXO_CAPABILITY_INDEX=.cap-wiki/_capability-index.json`、`EXO_WS_PORT=8099` |
-| WIKI_DIR | `apps/map-chat-server/.cap-wiki` |
+| MCP | 默认**进程内托管**：本进程起 bridge（`EXO_WS_PORT=8099`）+ runtime + `StreamableHTTPServerTransport`，opencode 以 `type:"remote"` 连 127.0.0.1 随机端口；`EXO_MCP_INPROC=0` 退回 `dist/index.js` 子进程老路 |
+| WIKI_DIR | `apps/map-chat-server/.cap-wiki`（`EXO_WIKI_DIR`） |
 | SYSTEM_PROMPT | 写明 wiki 绝对路径 + 读序 SKILL→index→domains→apis + 工具名 `call_capability` |
 | provider | `qwen166/qwen3.5-4b`，`chat_template_kwargs.enable_thinking=false` |
-| 端口 / CORS | 4098 / 只放行 `localhost:5176` 与 `127.0.0.1:5176` |
+| 监听 / CORS | `EXO_HOST`（默认 `127.0.0.1`）、`EXO_SERVER_PORT`（默认 4098）/ `EXO_CORS_ORIGINS`（默认 5176 + 5177 的 localhost 与 127.0.0.1 四个） |
+| opencode bin | `EXO_OPENCODE_BIN_DIR`，默认**空**（靠 PATH）；Windows 演示机设为 `C:\Program Files\nodejs\node_modules\opencode-ai\bin` |
+
+> `EXO_HOST=0.0.0.0` 才能局域网访问，但本服务**无鉴权**，任何能连上的人都能调 `/api/chat` 与 `/api/confirm`，只在封闭演示网段用。
 
 ## HTTP API
 
 `POST /api/chat`、`GET /api/events?sessionId=`、`GET /api/health`（`ready` 看 `mcp["exo-cap"]`），
 事件形状与一期 `chat-server` 完全相同（`delta` / `tool` / `status` / `done` / `error`）。
+
+`POST /api/confirm`：body `{token, params?}`，必须带 `X-Confirm-Session: <sessionId>`；
+**token 与触发它的会话绑定**——只有那个会话的头能确认，换会话一律 403。
+token 一次性：执行后立即从登记表删除，重放同一个 token 得到 404。
+`params` 必须与确认时**逐字一致**：runtime 用 `paramsHash` 校验，不一致返回 `INVALID_TOKEN`。
+状态机：缺 token 400 → 缺头 400 → token 未知 404 → 会话不符 403 → 200 返回 `{ok, code, message}`（runtime 的 `CallToolResult` 已折平）。
+
+## 依赖版本锁
+
+`@modelcontextprotocol/sdk` 与 `capability-mcp` 同版本锁死（1.29.0，不带 `^`）：升级必须两边一起升，否则传输层协议对不上。
 
 ## 两个必须保留的绕行
 
