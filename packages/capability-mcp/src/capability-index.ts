@@ -5,6 +5,11 @@ export interface CapabilityIndexEntry {
   id: string;
   name: string;
   params: Array<{ name: string; required?: boolean }>;
+  /** 可选协议字段：S1 起由 index 透出，老 index 没有这些键。 */
+  kind?: string;
+  danger?: boolean;
+  timeoutMs?: number;
+  requires?: string[];
 }
 
 export interface CapabilityIndex {
@@ -15,10 +20,10 @@ export interface CapabilityIndex {
 /** 畸形条目不进索引：宁可判「id 不存在」，也不把不认识的 id 转发给页面。 */
 function toEntry(value: unknown): CapabilityIndexEntry | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const { id, name, params } = value as Record<string, unknown>;
+  const { id, name, params, kind, danger, timeoutMs, requires } = value as Record<string, unknown>;
   if (typeof id !== "string" || id === "") return undefined;
   const list = Array.isArray(params) ? params : [];
-  return {
+  const entry: CapabilityIndexEntry = {
     id,
     name: typeof name === "string" ? name : id,
     params: list
@@ -28,6 +33,17 @@ function toEntry(value: unknown): CapabilityIndexEntry | undefined {
       })
       .map((param) => ({ name: param.name, required: param.required === true })),
   };
+  // 畸形策略字段直接忽略：协议字段只影响调度，不该让整条能力失效
+  if (typeof kind === "string" && kind !== "") entry.kind = kind;
+  if (typeof danger === "boolean") entry.danger = danger;
+  if (typeof timeoutMs === "number" && Number.isInteger(timeoutMs) && timeoutMs > 0) {
+    entry.timeoutMs = timeoutMs;
+  }
+  const refs = Array.isArray(requires)
+    ? requires.filter((ref): ref is string => typeof ref === "string")
+    : [];
+  if (refs.length > 0) entry.requires = refs;
+  return entry;
 }
 
 /**

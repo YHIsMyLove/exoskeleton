@@ -3,7 +3,12 @@ export interface CapabilityConfig {
   indexFile: string | undefined;
   /** 0 = 由系统分配（仅测试用）。 */
   port: number;
+  /** 旧全局超时（EXO_WS_TIMEOUT_MS）：未声明 kind 的能力仍按它兜底，老配置照旧生效。 */
   timeoutMs: number;
+  /** kind → 毫秒；readonly / mutation / long_running 三档。 */
+  kindTimeouts: Record<string, number>;
+  /** 单次调用硬顶；默认 110s（chat-proxy 整轮 120s，超了必被掐）。 */
+  maxCallTimeoutMs: number;
 }
 
 export class ConfigError extends Error {
@@ -15,6 +20,17 @@ export class ConfigError extends Error {
 
 const DEFAULT_PORT = 8099;
 const DEFAULT_TIMEOUT_MS = 10000;
+export const DEFAULT_MAX_CALL_TIMEOUT_MS = 110000;
+
+/** kind → { 环境变量名, 默认毫秒 }；未声明 kind 的调用走 timeoutMs。 */
+const KIND_TIMEOUTS: Record<string, { env: string; defaultMs: number }> = {
+  readonly: { env: "EXO_WS_TIMEOUT_READONLY_MS", defaultMs: 10000 },
+  mutation: { env: "EXO_WS_TIMEOUT_MUTATION_MS", defaultMs: 30000 },
+  long_running: { env: "EXO_WS_TIMEOUT_LONG_RUNNING_MS", defaultMs: 300000 },
+};
+export const DEFAULT_KIND_TIMEOUTS: Record<string, number> = Object.fromEntries(
+  Object.entries(KIND_TIMEOUTS).map(([kind, { defaultMs }]) => [kind, defaultMs]),
+);
 
 function readPort(raw: string | undefined): number {
   if (raw === undefined || raw === "") return DEFAULT_PORT;
@@ -25,13 +41,13 @@ function readPort(raw: string | undefined): number {
   return port;
 }
 
-function readTimeout(raw: string | undefined): number {
-  if (raw === undefined || raw === "") return DEFAULT_TIMEOUT_MS;
-  const timeout = Number(raw);
-  if (!Number.isInteger(timeout) || timeout <= 0) {
-    throw new ConfigError(`EXO_WS_TIMEOUT_MS 必须是正整数（毫秒），当前值：${raw}`);
+function readMs(raw: string | undefined, name: string, fallback: number): number {
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new ConfigError(`${name} 必须是正整数（毫秒），当前值：${raw}`);
   }
-  return timeout;
+  return value;
 }
 
 /** 读环境变量并校验；非法值直接抛 ConfigError，由启动脚本退出。 */
@@ -39,6 +55,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CapabilityConf
   return {
     indexFile: env.EXO_CAPABILITY_INDEX?.trim() || undefined,
     port: readPort(env.EXO_WS_PORT?.trim()),
-    timeoutMs: readTimeout(env.EXO_WS_TIMEOUT_MS?.trim()),
+    timeoutMs: readMs(env.EXO_WS_TIMEOUT_MS?.trim(), "EXO_WS_TIMEOUT_MS", DEFAULT_TIMEOUT_MS),
+    kindTimeouts: Object.fromEntries(
+      Object.entries(KIND_TIMEOUTS).map(([kind, { env: name, defaultMs }]) => [
+        kind,
+        readMs(env[name]?.trim(), name, defaultMs),
+      ]),
+    ),
+    maxCallTimeoutMs: readMs(
+      env.EXO_MAX_CALL_TIMEOUT_MS?.trim(),
+      "EXO_MAX_CALL_TIMEOUT_MS",
+      DEFAULT_MAX_CALL_TIMEOUT_MS,
+    ),
   };
 }
