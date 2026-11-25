@@ -19,36 +19,84 @@
           "name": "height",
           "type": "number",
           "required": false,
-          "description": "观察高度（米），缺省 1200；与复位视角 HOME_VIEW（30000 米）不同——复位看全城，飞行定位看目标近景。要全城视野请显式传 height"
+          "description": "观察高度（米），缺省 1200；与复位视角 HOME_VIEW（20000 米）不同——复位看全城，飞行定位看目标近景。要全城视野请显式传 height"
+        },
+        {
+          "name": "heading",
+          "type": "number",
+          "required": false,
+          "description": "朝向角（度），0=正北，顺时针为正；缺省 0"
+        },
+        {
+          "name": "pitch",
+          "type": "number",
+          "required": false,
+          "description": "俯仰角（度），-90=垂直俯视；缺省 -90"
+        },
+        {
+          "name": "roll",
+          "type": "number",
+          "required": false,
+          "description": "翻滚角（度），缺省 0"
+        },
+        {
+          "name": "duration",
+          "type": "number",
+          "required": false,
+          "description": "飞行时长（秒），0=立即到位；缺省 1"
         }
       ],
-      "example": "飞到 108.94,34.27，高度 1200",
+      "example": "飞到 108.94,34.27，高度 1200，朝向 90 度，俯仰 -60 度",
       "kind": "mutation",
       "danger": false,
       "requires": [],
       "timeoutMs": 10000,
-      "returns": "飞行是否完成，以及最终相机位置。"
+      "returns": "飞行完成后的真实相机状态（经纬度/高度/heading/pitch/roll）。"
     },
     {
       "id": "camera_set_view",
       "name": "设置相机视角",
       "domain": "camera",
-      "description": "切换到指定预设视角，不改变观察中心。",
-      "whenToUse": "用户要求正射、朝北、俯视等固定视角时使用。",
+      "description": "切换到预设视角或按显式角度调整姿态，不改变观察中心。",
+      "whenToUse": "用户要求正射、朝北、俯视，或指定具体朝向/俯仰时使用。",
       "params": [
         {
           "name": "view",
           "type": "string",
-          "required": true,
-          "description": "预设视角，如 `top` / `north`"
+          "required": false,
+          "description": "预设视角：`top`（垂直俯视）或 `north`（朝北俯视）；可省略，改为显式角度"
+        },
+        {
+          "name": "heading",
+          "type": "number",
+          "required": false,
+          "description": "朝向角（度），覆盖预设值；0=正北"
+        },
+        {
+          "name": "pitch",
+          "type": "number",
+          "required": false,
+          "description": "俯仰角（度），覆盖预设值；-90=垂直俯视"
+        },
+        {
+          "name": "roll",
+          "type": "number",
+          "required": false,
+          "description": "翻滚角（度），覆盖预设值"
+        },
+        {
+          "name": "duration",
+          "type": "number",
+          "required": false,
+          "description": "过渡时长（秒），0=立即生效；缺省 0"
         }
       ],
-      "example": "切成正射视角",
+      "example": "切成正射视角；或 heading=45, pitch=-60",
       "kind": "mutation",
       "danger": false,
       "requires": [],
       "timeoutMs": 10000,
-      "returns": "实际生效的视角名。"
+      "returns": "实际生效的视角与真实相机状态。"
     },
     {
       "id": "camera_zoom_in",

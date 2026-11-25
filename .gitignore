@@ -4,6 +4,8 @@ dist/
 # opencode 隔离配置目录与能力 wiki 产物（运行时生成，任意 app 都可能出现）
 .xdg/
 .cap-wiki/
+# cesium-map 的静态资源拷贝（从 node_modules 复制，不入库）
+apps/cesium-map/public/cesium/
 
 # bench 运行产物（实验结果，不入库；手写脚本在 apps/bench/src 要入库）
 apps/bench/results/

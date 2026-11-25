@@ -1,8 +1,10 @@
 import type { Viewer } from "cesium";
 import type { CapabilityFn, CapabilityReply } from "./client.js";
+import { createExoCesiumCamera, type ExoCesiumCamera } from "./exo-camera.js";
 
 /**
- * 只实现图层域 6 条。对象按挂在 Cesium 对象上的 `exoId` 查找，不另建注册表；
+ * 能力域名各占一个模块：图层域 6 条 + 相机域 6 条。
+ * 对象按挂在 Cesium 对象上的 `exoId` 查找，不另建注册表；
  * 查找范围是 viewer.imageryLayers + viewer.scene.primitives 顶层。
  */
 interface Tagged {
@@ -18,7 +20,7 @@ interface FoundLayer {
   object: Tagged;
 }
 
-export interface ExoCesium {
+export interface ExoCesium extends ExoCesiumCamera {
   layer_list: CapabilityFn;
   layer_show: CapabilityFn;
   layer_hide: CapabilityFn;
@@ -73,6 +75,8 @@ export function createExoCesium(viewer: Viewer): ExoCesium {
       });
 
   return {
+    ...createExoCesiumCamera(viewer),
+
     layer_list: async () => {
       const layers = layersOf(viewer).map(({ id, name, object }) => ({
         id,
