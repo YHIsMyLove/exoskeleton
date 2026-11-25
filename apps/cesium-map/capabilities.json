@@ -1,0 +1,512 @@
+{
+  "name": "Exoskeleton Cesium 能力地图",
+  "version": "1.0",
+  "capabilities": [
+    {
+      "id": "camera_fly_to",
+      "name": "相机飞行到目标",
+      "domain": "camera",
+      "description": "把相机飞到指定地点并保持俯视高度，带过渡动画。",
+      "whenToUse": "用户说去某地、定位到某个位置或飞到某个坐标时使用。",
+      "params": [
+        {
+          "name": "target",
+          "type": "string",
+          "required": true,
+          "description": "仅支持「经度,纬度」，如 `108.94,34.27`；地名需地理编码服务，当前不支持"
+        },
+        {
+          "name": "height",
+          "type": "number",
+          "required": false,
+          "description": "观察高度（米），缺省 1200；与复位视角 HOME_VIEW（30000 米）不同——复位看全城，飞行定位看目标近景。要全城视野请显式传 height"
+        }
+      ],
+      "example": "飞到 108.94,34.27，高度 1200",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "飞行是否完成，以及最终相机位置。"
+    },
+    {
+      "id": "camera_set_view",
+      "name": "设置相机视角",
+      "domain": "camera",
+      "description": "切换到指定预设视角，不改变观察中心。",
+      "whenToUse": "用户要求正射、朝北、俯视等固定视角时使用。",
+      "params": [
+        {
+          "name": "view",
+          "type": "string",
+          "required": true,
+          "description": "预设视角，如 `top` / `north`"
+        }
+      ],
+      "example": "切成正射视角",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "实际生效的视角名。"
+    },
+    {
+      "id": "camera_zoom_in",
+      "name": "相机拉近",
+      "domain": "camera",
+      "description": "朝当前视点方向拉近相机，可选步长。",
+      "whenToUse": "用户说放大、靠近一点、拉近时使用。",
+      "params": [
+        {
+          "name": "step",
+          "type": "number",
+          "required": false,
+          "description": "缩放步长，缺省 1"
+        }
+      ],
+      "example": "拉近一点",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "拉近后的缩放级别。"
+    },
+    {
+      "id": "camera_zoom_out",
+      "name": "相机拉远",
+      "domain": "camera",
+      "description": "朝当前视点反方向拉远相机。",
+      "whenToUse": "用户说缩小、拉远、看全貌时使用。",
+      "params": [],
+      "example": "缩小看看全貌",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "拉远后的缩放级别。"
+    },
+    {
+      "id": "camera_get_view",
+      "name": "读取当前相机",
+      "domain": "camera",
+      "description": "读取相机当前的经纬度、高度与姿态。",
+      "whenToUse": "需要知道当前看的是哪里，或为后续操作记录视角时使用。",
+      "params": [],
+      "example": "现在看的是哪里",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "相机经纬度、高度、朝向与俯仰角。"
+    },
+    {
+      "id": "camera_reset",
+      "name": "重置相机",
+      "domain": "camera",
+      "description": "把相机恢复到系统初始视角。",
+      "whenToUse": "用户说回到初始视角、复位时使用。",
+      "params": [],
+      "example": "回到初始视角",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "是否已复位。"
+    },
+    {
+      "id": "layer_list",
+      "name": "列出图层",
+      "domain": "layer",
+      "description": "列出当前场景已加载图层的 id、名称、可见性与透明度。",
+      "whenToUse": "需要知道有哪些图层，或按名称查找图层 id 时使用。仅对已加载图层生效；未加载图层请先由页面加载。",
+      "params": [],
+      "example": "现在有哪些图层",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "图层摘要数组。"
+    },
+    {
+      "id": "layer_show",
+      "name": "显示图层",
+      "domain": "layer",
+      "description": "把指定图层设为可见。",
+      "whenToUse": "用户要求打开、显示某个图层时使用。仅对已加载图层生效；未加载图层请先由页面加载。",
+      "params": [
+        {
+          "name": "layerId",
+          "type": "string",
+          "required": true,
+          "description": "图层 id，可用 layer_list 获取"
+        }
+      ],
+      "example": "打开影像图层",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "图层 id 与设置后的可见性。"
+    },
+    {
+      "id": "layer_hide",
+      "name": "隐藏图层",
+      "domain": "layer",
+      "description": "把指定图层设为不可见。",
+      "whenToUse": "用户要求关闭、隐藏某个图层时使用。仅对已加载图层生效；未加载图层请先由页面加载。",
+      "params": [
+        {
+          "name": "layerId",
+          "type": "string",
+          "required": true,
+          "description": "图层 id，可用 layer_list 获取"
+        }
+      ],
+      "example": "隐藏这个图层",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "图层 id 与设置后的可见性。"
+    },
+    {
+      "id": "layer_toggle",
+      "name": "切换图层可见性",
+      "domain": "layer",
+      "description": "翻转指定图层的可见状态。",
+      "whenToUse": "用户说切换某个图层，且未说明打开还是关闭时使用。仅对已加载图层生效；未加载图层请先由页面加载。",
+      "params": [
+        {
+          "name": "layerId",
+          "type": "string",
+          "required": true,
+          "description": "图层 id，可用 layer_list 获取"
+        }
+      ],
+      "example": "切换一下这个图层",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "图层 id 与翻转后的可见性。"
+    },
+    {
+      "id": "layer_set_opacity",
+      "name": "设置图层透明度",
+      "domain": "layer",
+      "description": "设置指定图层的不透明度。",
+      "whenToUse": "用户要求某图层半透明、淡化或调不透明度时使用。仅对已加载图层生效；未加载图层请先由页面加载。",
+      "params": [
+        {
+          "name": "layerId",
+          "type": "string",
+          "required": true,
+          "description": "图层 id，可用 layer_list 获取"
+        },
+        {
+          "name": "opacity",
+          "type": "number",
+          "required": true,
+          "description": "不透明度，0~1"
+        }
+      ],
+      "example": "把这个图层透明度调到 0.5",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "图层 id 与设置后的不透明度。"
+    },
+    {
+      "id": "layer_get_visible",
+      "name": "查询图层可见性",
+      "domain": "layer",
+      "description": "读取指定图层当前是否可见。",
+      "whenToUse": "需要确认某图层是开是关时使用。仅对已加载图层生效；未加载图层请先由页面加载。",
+      "params": [
+        {
+          "name": "layerId",
+          "type": "string",
+          "required": true,
+          "description": "图层 id，可用 layer_list 获取"
+        }
+      ],
+      "example": "这个图层现在是开着的吗",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "图层 id 与当前可见性。"
+    },
+    {
+      "id": "draw_start",
+      "name": "开始绘制",
+      "domain": "draw",
+      "description": "进入绘制模式，由用户在地图上取点绘制（面板只提供 7 种形态，没有 WKT 输入）。",
+      "whenToUse": "用户要求画线、画面、画点或圈范围时使用；结束后用 draw_get_result 取结果。",
+      "params": [
+        {
+          "name": "shape",
+          "type": "string",
+          "required": true,
+          "description": "几何类型：`point` 点 / `polyline` 折线 / `polygon` 多边形 / `circle` 圆 / `rectangle` 矩形 / `surface` 贴地曲面 / `box` 立方体；无 WKT 入口"
+        }
+      ],
+      "example": "画条折线",
+      "kind": "long_running",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 120000,
+      "returns": "绘制会话 id、形态与状态；requires_user_action=true 表示需用户在画面上操作。"
+    },
+    {
+      "id": "draw_clear",
+      "name": "清空绘制",
+      "domain": "draw",
+      "description": "清除场景里全部绘制结果（含已固化到场景的图形）。",
+      "whenToUse": "用户要求清空、擦除已画内容时使用。",
+      "params": [],
+      "example": "把画的都清空",
+      "kind": "mutation",
+      "danger": true,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "是否已清空及清空后的要素数量。"
+    },
+    {
+      "id": "draw_get_result",
+      "name": "获取绘制结果",
+      "domain": "draw",
+      "description": "读取当前绘制结果的摘要：要素数量、几何类型与各几何。",
+      "whenToUse": "绘制完成后需要知道画了几个、是什么类型或要各几何时使用，须先 draw_start。",
+      "params": [],
+      "example": "画完了，看看结果",
+      "kind": "readonly",
+      "danger": false,
+      "requires": ["draw_start"],
+      "timeoutMs": 60000,
+      "returns": "GeoJSON FeatureCollection 形态的要素集合。"
+    },
+    {
+      "id": "draw_export_geojson",
+      "name": "导出绘制 GeoJSON",
+      "domain": "draw",
+      "description": "把全部绘制结果导出为可序列化的 GeoJSON FeatureCollection，只返回数据，不写文件、不下载。",
+      "whenToUse": "用户要求导出、下载或要完整 GeoJSON 时使用；只要数量或类型摘要用 draw_get_result。",
+      "params": [],
+      "example": "导出刚才画的 GeoJSON",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 30000,
+      "returns": "完整 GeoJSON FeatureCollection（type/features）。"
+    },
+    {
+      "id": "measure_start",
+      "name": "开始量算",
+      "domain": "measure",
+      "description": "进入量算模式，按距离、面积或高度计算；体积 volume 未实现（GAP-11）。",
+      "whenToUse": "用户要求量距离、算面积、测高度时使用；结果用 measure_get_result 取。",
+      "params": [
+        {
+          "name": "mode",
+          "type": "string",
+          "required": true,
+          "description": "量算模式：`distance` 投影距离 / `distanceSurface` 贴地距离 / `area` 投影面积 / `areaSurface` 贴地面积 / `height` 高度差 / `triangle` 三角测量（空间测距用其斜边）；`volume` 体积未实现（GAP-11）"
+        }
+      ],
+      "example": "量一下这两点的距离",
+      "kind": "long_running",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 120000,
+      "returns": "量算会话 id、模式与状态；requires_user_action=true 表示需用户取点。"
+    },
+    {
+      "id": "measure_get_result",
+      "name": "获取量算结果",
+      "domain": "measure",
+      "description": "读取当前量算会话的数值与单位。",
+      "whenToUse": "量算完成后需要报数值时使用，须先 measure_start。",
+      "params": [],
+      "example": "现在量出来是多少",
+      "kind": "readonly",
+      "danger": false,
+      "requires": ["measure_start"],
+      "timeoutMs": 60000,
+      "returns": "已完成条目：mode/count/items。"
+    },
+    {
+      "id": "measure_stop",
+      "name": "结束量算",
+      "domain": "measure",
+      "description": "退出量算模式并结束当前会话。",
+      "whenToUse": "用户说量完了、结束测量时使用。",
+      "params": [],
+      "example": "量完了，结束",
+      "kind": "mutation",
+      "danger": false,
+      "requires": ["measure_start"],
+      "timeoutMs": 10000,
+      "returns": "会话是否已结束；已完成条目保留。"
+    },
+    {
+      "id": "measure_clear",
+      "name": "清空量算",
+      "domain": "measure",
+      "description": "清空已完成的量算结果与地图上的量算图形，并结束当前会话。",
+      "whenToUse": "用户要求清除量算结果、重新开始一批测量时使用。",
+      "params": [],
+      "example": "清空量算结果",
+      "kind": "mutation",
+      "danger": true,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "是否已清空。"
+    },
+    {
+      "id": "query_feature",
+      "name": "查询地物要素",
+      "domain": "query",
+      "description": "按关键词在场景图层中检索地物要素。",
+      "whenToUse": "用户问某个地点、建筑、道路在哪或有哪些要素时使用。",
+      "params": [
+        {
+          "name": "keyword",
+          "type": "string",
+          "required": true,
+          "description": "检索关键词"
+        },
+        {
+          "name": "layerId",
+          "type": "string",
+          "required": false,
+          "description": "限定图层 id，缺省查全部图层"
+        }
+      ],
+      "example": "查一下这个建筑在哪",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 25000,
+      "returns": "匹配到的要素列表，可能为空。"
+    },
+    {
+      "id": "query_bim_node",
+      "name": "查询 BIM 构件",
+      "domain": "query",
+      "description": "按构件 id 读取 BIM 节点的名称与属性。",
+      "whenToUse": "用户点名某个构件、需要看它的属性时使用。",
+      "params": [
+        {
+          "name": "nodeId",
+          "type": "string",
+          "required": true,
+          "description": "BIM 构件 id"
+        }
+      ],
+      "example": "看看这个构件的属性",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 30000,
+      "returns": "构件名称与属性表。"
+    },
+    {
+      "id": "query_statistics",
+      "name": "查询统计指标",
+      "domain": "query",
+      "description": "按主题读取业务统计结果。",
+      "whenToUse": "用户问数量、面积汇总、占比等统计口径时使用。",
+      "params": [
+        {
+          "name": "topic",
+          "type": "string",
+          "required": true,
+          "description": "统计主题，如 `building_area`"
+        }
+      ],
+      "example": "统计一下建筑面积",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 60000,
+      "returns": "统计主题、总量与分项。"
+    },
+    {
+      "id": "data_login",
+      "name": "登录数据服务",
+      "domain": "data",
+      "description": "用账号密码换取数据服务的访问令牌。",
+      "whenToUse": "后续数据能力提示未登录、或用户主动要求登录时使用。",
+      "params": [
+        {
+          "name": "username",
+          "type": "string",
+          "required": true,
+          "description": "用户名"
+        },
+        {
+          "name": "password",
+          "type": "string",
+          "required": true,
+          "description": "密码"
+        }
+      ],
+      "example": "登录数据服务",
+      "kind": "mutation",
+      "danger": true,
+      "requires": [],
+      "timeoutMs": 60000,
+      "returns": "访问令牌与登录用户名。"
+    },
+    {
+      "id": "data_list",
+      "name": "列出数据资源",
+      "domain": "data",
+      "description": "分页列出某类数据资源。",
+      "whenToUse": "用户要看数据目录、有哪些数据时使用。",
+      "params": [
+        {
+          "name": "resource",
+          "type": "string",
+          "required": true,
+          "description": "资源类型，如 `plan` / `model`"
+        },
+        {
+          "name": "page",
+          "type": "number",
+          "required": false,
+          "description": "页码，从 1 开始，缺省 1"
+        }
+      ],
+      "example": "看看有哪些数据",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 60000,
+      "returns": "当前页条目与总数。"
+    },
+    {
+      "id": "data_detail",
+      "name": "读取数据详情",
+      "domain": "data",
+      "description": "按 id 读取一条数据资源的完整信息。",
+      "whenToUse": "用户选定某条数据、要看详情时使用。",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "数据资源 id"
+        }
+      ],
+      "example": "看这条数据的详情",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 60000,
+      "returns": "数据名称与字段内容。"
+    }
+  ]
+}
