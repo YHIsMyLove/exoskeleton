@@ -6,7 +6,11 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { type Bridge, startBridge } from "./bridge.js";
-import { type CapabilityIndex, readCapabilityIndex } from "./capability-index.js";
+import {
+  type CapabilityIndex,
+  type CapabilityIndexEntry,
+  readCapabilityIndex,
+} from "./capability-index.js";
 import { createServer } from "./server.js";
 
 interface ToolReply {
@@ -55,6 +59,11 @@ async function connectPage(port: number, onRequest: (msg: unknown) => void): Pro
   return socket;
 }
 
+/** 现场构造 index：白名单 / 闸门用例只需要 id、name、kind、danger。 */
+function indexOf(entries: CapabilityIndexEntry[]): CapabilityIndex {
+  return { ids: entries.map((entry) => entry.id), byId: new Map(entries.map((e) => [e.id, e])) };
+}
+
 /** 让出两个 macrotask，确保「不该发的消息」有机会被页面收到。 */
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -74,7 +83,12 @@ describe("call_capability", () => {
 
     const tool = tools[0];
     expect(tool.name).toBe("call_capability");
-    expect(Object.keys(tool.inputSchema.properties ?? {})).toEqual(["id", "params"]);
+    expect(Object.keys(tool.inputSchema.properties ?? {})).toEqual([
+      "id",
+      "params",
+      "query",
+      "confirmed",
+    ]);
 
     for (const node of schemaObjects(tool.inputSchema)) {
       expect(node.anyOf).toBeUndefined();
@@ -276,5 +290,154 @@ describe("call_capability", () => {
 
     expect(reply.isError).toBeUndefined();
     expect(textOf(reply)).toContain('ok: whatever_id\n{"any":"id"}');
+  });
+
+  it("本轮白名单：query 命中 2 条时只放行这 2 条，第 3 条 NOT_ALLOWED 且不下发", async () => {
+    const index = indexOf([
+      { id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" },
+      { id: "camera_zoom_out", name: "缩小地图", params: [], kind: "readonly" },
+      { id: "camera_reset", name: "复位视角", params: [], kind: "readonly" },
+      { id: "layer_show", name: "显示图层", params: [], kind: "readonly" },
+      { id: "layer_hide", name: "隐藏图层", params: [], kind: "readonly" },
+    ]);
+    const bridge = await startBridge(0, 5000);
+    cleanups.push(() => bridge.close());
+    const client = await startMcp(bridge, index);
+    cleanups.push(() => client.close());
+
+    const received: string[] = [];
+    const page = await connectPage(bridge.port, (raw) => {
+      const req = raw as { id: string; name: string };
+      received.push(req.name);
+      page.send(JSON.stringify({ id: req.id, ok: true, result: { done: req.name } }));
+    });
+    cleanups.push(() => page.terminate());
+
+    const blocked = (await client.callTool({
+      name: "call_capability",
+      arguments: { id: "camera_reset", query: "图层", params: {} },
+    })) as ToolReply;
+    expect(blocked.isError).toBe(true);
+    expect(textOf(blocked)).toContain("NOT_ALLOWED");
+    expect(textOf(blocked)).toContain("layer_show");
+    expect(received).toEqual([]);
+
+    const allowed = (await client.callTool({
+      name: "call_capability",
+      arguments: { id: "layer_show", query: "图层", params: {} },
+    })) as ToolReply;
+    expect(allowed.isError).toBeUndefined();
+    expect(received).toEqual(["layer_show"]);
+  });
+
+  it("空集：query 零命中时退化为只读全集，mutation 被拒且文案说明只允许只读", async () => {
+    const index = indexOf([
+      { id: "camera_get_view", name: "取相机视角", params: [], kind: "readonly" },
+      { id: "layer_hide", name: "隐藏图层", params: [], kind: "mutation" },
+    ]);
+    const bridge = await startBridge(0, 5000);
+    cleanups.push(() => bridge.close());
+    const client = await startMcp(bridge, index);
+    cleanups.push(() => client.close());
+
+    const received: string[] = [];
+    const page = await connectPage(bridge.port, (raw) => {
+      const req = raw as { id: string; name: string };
+      received.push(req.name);
+      page.send(JSON.stringify({ id: req.id, ok: true, result: {} }));
+    });
+    cleanups.push(() => page.terminate());
+
+    const rejected = (await client.callTool({
+      name: "call_capability",
+      arguments: { id: "layer_hide", query: "外星人", params: {} },
+    })) as ToolReply;
+    expect(rejected.isError).toBe(true);
+    expect(textOf(rejected)).toContain("NOT_ALLOWED");
+    expect(textOf(rejected)).toContain("仅允许只读操作");
+    expect(received).toEqual([]);
+
+    const ok = (await client.callTool({
+      name: "call_capability",
+      arguments: { id: "camera_get_view", query: "外星人", params: {} },
+    })) as ToolReply;
+    expect(ok.isError).toBeUndefined();
+    expect(received).toEqual(["camera_get_view"]);
+  });
+
+  it("危险闸门：danger/destructive 未 confirmed 返回 NEEDS_CONFIRM 且页面 0 次；confirmed 后执行", async () => {
+    const index = indexOf([
+      { id: "draw_clear", name: "清空绘制", params: [], kind: "mutation", danger: true },
+      { id: "measure_clear", name: "清空量算", params: [], kind: "destructive" },
+      { id: "camera_reset", name: "复位视角", params: [], kind: "mutation", danger: true },
+    ]);
+    const bridge = await startBridge(0, 5000);
+    cleanups.push(() => bridge.close());
+    const client = await startMcp(bridge, index);
+    cleanups.push(() => client.close());
+
+    const received: string[] = [];
+    const page = await connectPage(bridge.port, (raw) => {
+      const req = raw as { id: string; name: string };
+      received.push(req.name);
+      page.send(JSON.stringify({ id: req.id, ok: true, result: { done: req.name } }));
+    });
+    cleanups.push(() => page.terminate());
+
+    for (const id of ["draw_clear", "measure_clear"]) {
+      const blocked = (await client.callTool({
+        name: "call_capability",
+        arguments: { id, query: "清空", params: {} },
+      })) as ToolReply;
+      expect(blocked.isError).toBe(true);
+      expect(textOf(blocked)).toContain("NEEDS_CONFIRM");
+    }
+    expect(received).toEqual([]);
+
+    const confirmed = (await client.callTool({
+      name: "call_capability",
+      arguments: { id: "draw_clear", query: "清空", params: {}, confirmed: true },
+    })) as ToolReply;
+    expect(confirmed.isError).toBeUndefined();
+    expect(received).toEqual(["draw_clear"]);
+
+    // 免确认白名单：camera_* 即使 danger 也不拦
+    const exempt = (await client.callTool({
+      name: "call_capability",
+      arguments: { id: "camera_reset", query: "复位", params: {} },
+    })) as ToolReply;
+    expect(exempt.isError).toBeUndefined();
+    expect(received).toEqual(["draw_clear", "camera_reset"]);
+  });
+
+  it("错误码透出：页面回 INVALID_PARAMS 时工具文案带同样 code", async () => {
+    const index = indexOf([
+      { id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" },
+    ]);
+    const bridge = await startBridge(0, 5000);
+    cleanups.push(() => bridge.close());
+    const client = await startMcp(bridge, index);
+    cleanups.push(() => client.close());
+
+    const page = await connectPage(bridge.port, (raw) => {
+      const req = raw as { id: string };
+      page.send(
+        JSON.stringify({
+          id: req.id,
+          ok: false,
+          code: "INVALID_PARAMS",
+          message: "delta 必须是数字",
+        }),
+      );
+    });
+    cleanups.push(() => page.terminate());
+
+    const reply = (await client.callTool({
+      name: "call_capability",
+      arguments: { id: "camera_zoom_in", query: "放大", params: { delta: "x" } },
+    })) as ToolReply;
+
+    expect(reply.isError).toBe(true);
+    expect(textOf(reply)).toBe("INVALID_PARAMS: delta 必须是数字");
   });
 });

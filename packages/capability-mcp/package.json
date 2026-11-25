@@ -12,6 +12,7 @@
     "test": "tsc -b && vitest run"
   },
   "dependencies": {
+    "@exoskeleton/capability-core": "workspace:*",
     "@modelcontextprotocol/sdk": "1.29.0",
     "ws": "^8.18.2"
   },

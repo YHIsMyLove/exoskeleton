@@ -5,9 +5,14 @@ export interface CapabilityConfig {
   port: number;
   /** 旧全局超时（EXO_WS_TIMEOUT_MS）：未声明 kind 的能力仍按它兜底，老配置照旧生效。 */
   timeoutMs: number;
-  /** kind → 毫秒；readonly / mutation / long_running 三档。 */
+  /** kind → 毫秒；readonly / mutation / destructive / long_running 四档。 */
   kindTimeouts: Record<string, number>;
-  /** 单次调用硬顶；默认 110s（chat-proxy 整轮 120s，超了必被掐）。 */
+  /**
+   * 单次调用硬顶；默认 110s（chat-proxy 整轮 120s，超了必被掐）。
+   * long_running 的 300s 只是上限声明，实际生效 110s——这是有意的：
+   * 整轮被 chat-proxy 120s 掐断，调到 300s 只会让调用方等到断流；
+   * 真要跑 300s 必须同时调大 EXO_MAX_CALL_TIMEOUT_MS 并放宽 chat-proxy。
+   */
   maxCallTimeoutMs: number;
 }
 
@@ -26,6 +31,8 @@ export const DEFAULT_MAX_CALL_TIMEOUT_MS = 110000;
 const KIND_TIMEOUTS: Record<string, { env: string; defaultMs: number }> = {
   readonly: { env: "EXO_WS_TIMEOUT_READONLY_MS", defaultMs: 10000 },
   mutation: { env: "EXO_WS_TIMEOUT_MUTATION_MS", defaultMs: 30000 },
+  // 与 mutation 同级：destructive 仍要先确认，给页面留同样 30s，别落到 10s 兜底
+  destructive: { env: "EXO_WS_TIMEOUT_DESTRUCTIVE_MS", defaultMs: 30000 },
   long_running: { env: "EXO_WS_TIMEOUT_LONG_RUNNING_MS", defaultMs: 300000 },
 };
 export const DEFAULT_KIND_TIMEOUTS: Record<string, number> = Object.fromEntries(
