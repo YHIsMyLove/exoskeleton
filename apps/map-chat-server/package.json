@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "gen": "node ../../packages/capability-core/dist/cli.js --spec ../map/capabilities.json --out .cap-wiki",
+    "gen": "node -e \"process.argv.splice(2,process.argv.length,'--spec',process.env.EXO_SPEC||'../map/capabilities.json','--out',process.env.EXO_WIKI_OUT||'.cap-wiki');import('../../packages/capability-core/dist/cli.js')\"",
     "predev": "pnpm gen",
     "dev": "tsx watch src/index.ts",
     "prestart": "pnpm gen",
@@ -14,6 +14,8 @@
   },
   "devDependencies": {
     "@exoskeleton/capability-core": "workspace:*",
+    "@exoskeleton/capability-mcp": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.29.0",
     "@opencode-ai/sdk": "1.3.2",
     "@types/node": "^22.0.0",
     "tsx": "^4.20.6"

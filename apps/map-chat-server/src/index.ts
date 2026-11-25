@@ -1,9 +1,17 @@
 import http from "node:http";
+import type { ToolRuntime } from "@exoskeleton/capability-mcp";
 import { createHub } from "./events.js";
 import { MODEL, SYSTEM_PROMPT, startOpencode } from "./opencode.js";
 
-const PORT = Number(process.env.MAP_CHAT_PORT ?? 4098);
-const ALLOWED_ORIGINS = new Set(["http://localhost:5176", "http://127.0.0.1:5176"]);
+const PORT = Number(process.env.EXO_SERVER_PORT ?? process.env.MAP_CHAT_PORT ?? 4098);
+/** 监听地址：默认只听本机；演示要局域网访问设 EXO_HOST=0.0.0.0（无鉴权，风险自负）。 */
+const HOST = process.env.EXO_HOST ?? "127.0.0.1";
+const ALLOWED_ORIGINS = new Set(
+  (
+    process.env.EXO_CORS_ORIGINS ??
+    "http://localhost:5176,http://127.0.0.1:5176,http://localhost:5177,http://127.0.0.1:5177"
+  ).split(","),
+);
 
 function json(res: http.ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
@@ -14,7 +22,7 @@ function json(res: http.ServerResponse, status: number, body: unknown): void {
 function cors(res: http.ServerResponse, origin: string | undefined): void {
   if (origin && ALLOWED_ORIGINS.has(origin)) {
     res.setHeader("access-control-allow-origin", origin);
-    res.setHeader("access-control-allow-headers", "content-type");
+    res.setHeader("access-control-allow-headers", "content-type,x-confirm-session");
     res.setHeader("access-control-allow-methods", "GET,POST,OPTIONS");
     res.setHeader("vary", "origin");
   }
@@ -32,11 +40,70 @@ function readBody(req: http.IncomingMessage): Promise<string> {
   });
 }
 
+/**
+ * 确认结果：runtime 返回 MCP 的 CallToolResult（{content:[{type:"text"}], isError}），
+ * 这里折成前端好用的 {ok, code, message}，原文放 message，不吞信息。
+ */
+async function confirm(
+  rt: ToolRuntime | undefined,
+  token: string,
+  params?: Record<string, unknown>,
+): Promise<{ ok: boolean; code?: string; message: string }> {
+  if (!rt) {
+    return { ok: false, code: "UNAVAILABLE", message: "确认通道未启用（当前为子进程 MCP 模式）" };
+  }
+  const result = await rt.runConfirmed(token, params);
+  const message = result.content
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("\n")
+    .trim();
+  return { ok: result.isError !== true, code: /^([A-Z_]+):/.exec(message)?.[1], message };
+}
+
 const opencode = await startOpencode();
+/** 进程内托管的工具运行时；子进程模式（EXO_MCP_INPROC=0）下为 undefined。 */
+const runtime: ToolRuntime | undefined = opencode.runtime;
 const hub = createHub(opencode.client);
 // 事件流是常驻任务，只在这里启动一次；断开就只记一条日志，演示用途不做退避重连。
 void hub.pump().catch((error: unknown) => {
   console.error("[events] 事件流中断：", error instanceof Error ? error.message : error);
+});
+
+/**
+ * token → 触发它的会话。token 由工具层签发，这里只做归属登记，
+ * 用于 /api/confirm 拒绝「拿 A 会话的头去确认 B 会话的 token」。
+ */
+const confirmOwners = new Map<string, string>();
+const CONFIRM_TOKEN_RE = /"confirmToken"\s*:\s*"([^"]+)"/;
+const MAX_TOKENS = 200;
+
+function rememberConfirm(sessionID: string, output: string): void {
+  if (!output.includes("NEEDS_CONFIRM")) return;
+  const token = CONFIRM_TOKEN_RE.exec(output)?.[1];
+  if (!token) return;
+  confirmOwners.set(token, sessionID);
+  const oldest = confirmOwners.keys().next().value;
+  if (confirmOwners.size > MAX_TOKENS && oldest !== undefined) confirmOwners.delete(oldest);
+}
+
+type WireToolPart = { type?: string; sessionID?: string; state?: { output?: string } };
+
+/** 旁路订阅事件流，只为登记 token；不转发、不改 SSE 的既有输出。 */
+async function tapConfirms(): Promise<void> {
+  const sub = await opencode.client.event.subscribe({});
+  if (!sub.stream) return;
+  for await (const raw of sub.stream) {
+    const event = ((raw as { payload?: unknown }).payload ?? raw) as {
+      properties?: { part?: WireToolPart };
+    };
+    const part = event.properties?.part;
+    if (part?.type !== "tool" || !part.sessionID) continue;
+    if (typeof part.state?.output === "string") rememberConfirm(part.sessionID, part.state.output);
+  }
+}
+
+void tapConfirms().catch((error: unknown) => {
+  console.error("[confirm] token 登记流中断：", error instanceof Error ? error.message : error);
 });
 
 async function health() {
@@ -81,6 +148,36 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (url.pathname === "/api/confirm" && req.method === "POST") {
+      let body: { token?: unknown; params?: unknown };
+      try {
+        body = JSON.parse((await readBody(req)) || "{}") as typeof body;
+      } catch {
+        return json(res, 400, { error: "请求体不是合法 JSON" });
+      }
+      const token = typeof body.token === "string" ? body.token.trim() : "";
+      if (!token) return json(res, 400, { error: "缺少 token" });
+
+      const claimed = req.headers["x-confirm-session"];
+      const sessionID = typeof claimed === "string" ? claimed.trim() : "";
+      if (!sessionID) return json(res, 400, { error: "缺少 X-Confirm-Session" });
+
+      const owner = confirmOwners.get(token);
+      if (owner === undefined) return json(res, 404, { error: "token 无效、已过期或非本服务签发" });
+      if (owner !== sessionID) return json(res, 403, { error: "token 不属于该会话" });
+
+      const raw = body.params;
+      if (raw !== undefined && (typeof raw !== "object" || raw === null || Array.isArray(raw))) {
+        return json(res, 400, { error: "params 必须是对象" });
+      }
+      // 参数必须与确认时一致：runtime 用 paramsHash 校验，不一致会返回 INVALID_TOKEN
+      const reply = await confirm(runtime, token, raw as Record<string, unknown> | undefined);
+      // 一次性：执行完不论成败都作废，重放必须重新触发
+      confirmOwners.delete(token);
+      json(res, reply.ok ? 200 : 400, reply);
+      return;
+    }
+
     if (url.pathname === "/api/chat" && req.method === "POST") {
       const body = JSON.parse((await readBody(req)) || "{}") as {
         sessionId?: string;
@@ -95,6 +192,8 @@ const server = http.createServer(async (req, res) => {
       if (!sessionId) return json(res, 500, { error: "session.create 未返回 id" });
 
       // promptAsync：立刻返回 sessionId，正文与工具轨迹全部走 SSE，前端不干等。
+      // 本轮原话先塞进**同一个 runtime** 的白名单上下文，必须在把消息交给模型之前。
+      runtime?.setTurnContext(message);
       const sent = await opencode.client.session.promptAsync({
         path: { id: sessionId },
         body: {
@@ -115,8 +214,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, "127.0.0.1", () => {
-  console.log(`[map-chat-server] http://127.0.0.1:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`[map-chat-server] http://${HOST}:${PORT}`);
   console.log(`[map-chat-server] opencode ${opencode.url} · ${MODEL.providerID}/${MODEL.modelID}`);
 });
 
