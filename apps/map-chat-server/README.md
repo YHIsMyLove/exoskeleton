@@ -17,7 +17,7 @@ pnpm --filter @exoskeleton/map-chat-server dev     # http://127.0.0.1:4098
 
 | 项 | 值 |
 | --- | --- |
-| MCP | 默认**进程内托管**：本进程起 bridge（`EXO_WS_PORT=8099`）+ runtime + `StreamableHTTPServerTransport`，opencode 以 `type:"remote"` 连 127.0.0.1 随机端口；`EXO_MCP_INPROC=0` 退回 `dist/index.js` 子进程老路 |
+| MCP | 默认**进程内托管**：本进程起 bridge（`EXO_WS_PORT=8099`）+ runtime + `StreamableHTTPServerTransport`（无状态，**每请求一套 server+transport**），opencode 以 `type:"remote"` 连 127.0.0.1 随机端口；`EXO_MCP_INPROC=0` 退回 `dist/index.js` 子进程老路，本轮原话经 `EXO_TURN_CONTEXT_FILE` 传给子进程 |
 | WIKI_DIR | `apps/map-chat-server/.cap-wiki`（`EXO_WIKI_DIR`） |
 | SYSTEM_PROMPT | 写明 wiki 绝对路径 + 读序 SKILL→index→domains→apis + 工具名 `call_capability` |
 | provider | `qwen166/qwen3.5-4b`，`chat_template_kwargs.enable_thinking=false` |

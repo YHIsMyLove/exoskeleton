@@ -1,3 +1,4 @@
+import { readFileSync, statSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { searchCapabilities } from "@exoskeleton/capability-core";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -228,6 +229,24 @@ export function createToolRuntime(
 ): ToolRuntime {
   let userText = "";
   const pending = new Map<string, PendingConfirm>();
+  // 子进程 MCP 模式下没有共享内存：chat server 把本轮原话写到这个文件，这里按 mtime 增量读。
+  // 进程内模式照常走 setTurnContext，内存值优先——文件只是跨进程兜底。
+  let fileMtimeMs = 0;
+  let fileText = "";
+  const readTurnFile = (): string => {
+    const file = env.EXO_TURN_CONTEXT_FILE?.trim();
+    if (!file) return "";
+    try {
+      const { mtimeMs } = statSync(file);
+      if (mtimeMs !== fileMtimeMs) {
+        fileText = readFileSync(file, "utf8").slice(0, 4096).trim();
+        fileMtimeMs = mtimeMs;
+      }
+    } catch {
+      // 文件还没写：沿用上一次的值（首轮为空 → 零命中兜底）
+    }
+    return fileText;
+  };
   // 周期清理不靠请求驱动；unref 保证它不会吊住进程
   const sweeper = setInterval(() => {
     const now = Date.now();
@@ -287,7 +306,7 @@ export function createToolRuntime(
       );
     }
 
-    const allowance = allowanceFor(index, userText);
+    const allowance = allowanceFor(index, userText || readTurnFile());
     if (!allowance.ids.has(id)) {
       return toolError(
         "NOT_ALLOWED",

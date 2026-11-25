@@ -1,7 +1,8 @@
 import http from "node:http";
+import fs from "node:fs";
 import type { ToolRuntime } from "@exoskeleton/capability-mcp";
 import { createHub } from "./events.js";
-import { MODEL, SYSTEM_PROMPT, startOpencode } from "./opencode.js";
+import { MODEL, SYSTEM_PROMPT, TURN_CONTEXT_FILE, startOpencode } from "./opencode.js";
 
 const PORT = Number(process.env.EXO_SERVER_PORT ?? process.env.MAP_CHAT_PORT ?? 4098);
 /** 监听地址：默认只听本机；演示要局域网访问设 EXO_HOST=0.0.0.0（无鉴权，风险自负）。 */
@@ -193,7 +194,9 @@ const server = http.createServer(async (req, res) => {
 
       // promptAsync：立刻返回 sessionId，正文与工具轨迹全部走 SSE，前端不干等。
       // 本轮原话先塞进**同一个 runtime** 的白名单上下文，必须在把消息交给模型之前。
+      // 同时落盘一份：子进程 MCP 模式（EXO_MCP_INPROC=0）靠它拿到同一份原话。
       runtime?.setTurnContext(message);
+      fs.writeFileSync(TURN_CONTEXT_FILE, message, "utf8");
       const sent = await opencode.client.session.promptAsync({
         path: { id: sessionId },
         body: {

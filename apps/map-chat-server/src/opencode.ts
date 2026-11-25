@@ -34,6 +34,8 @@ const INPROC_MCP = process.env.EXO_MCP_INPROC !== "0";
 /** S2 产物：capability-core 生成的 wiki。predev/prestart 会先跑 gen 补齐。 */
 export const WIKI_DIR = process.env.EXO_WIKI_DIR ?? path.join(ROOT, "apps/map-chat-server/.cap-wiki");
 const CAPABILITY_INDEX = path.join(WIKI_DIR, "_capability-index.json");
+/** 本轮用户原话的跨进程侧信道：子进程 MCP 读它算白名单（进程内模式用 runtime 内存值）。 */
+export const TURN_CONTEXT_FILE = path.join(WIKI_DIR, ".turn-context.txt");
 /** 必须与被服务的前端（apps/map 或 apps/cesium-map）里的 WS_URL 一致。 */
 const WS_PORT = process.env.EXO_WS_PORT ?? "8099";
 
@@ -79,7 +81,7 @@ const MCP_HOST = "127.0.0.1";
  * 本进程托管 MCP：bridge + runtime + MCP server 三件套同进程，
  * runtime 显式传给 createMcpServer，HTTP 层与工具层共用同一个实例（不串号）。
  */
-async function startMcpHost(): Promise<{
+export async function startMcpHost(): Promise<{
   url: string;
   runtime: ToolRuntime;
   close: () => Promise<void>;
@@ -88,6 +90,7 @@ async function startMcpHost(): Promise<{
   // bridge 以前在子进程里由它自己起，现在搬到这里；env 契约与子进程完全一致
   process.env.EXO_CAPABILITY_INDEX ??= CAPABILITY_INDEX;
   process.env.EXO_WS_PORT ??= WS_PORT;
+  process.env.EXO_TURN_CONTEXT_FILE ??= TURN_CONTEXT_FILE;
   const config = loadConfig();
   const index = readCapabilityIndex(config.indexFile, { allowUnindexed: config.allowUnindexed });
   const bridge = await startBridge(config.port, config.timeoutMs, {
@@ -99,14 +102,25 @@ async function startMcpHost(): Promise<{
   const { StreamableHTTPServerTransport } = await import(
     "@modelcontextprotocol/sdk/server/streamableHttp.js"
   );
-  // 无状态 + 直出 JSON：只有一个 opencode 客户端，不需要会话与 SSE 长连接
-  const transport = new StreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-    enableJsonResponse: true,
-  });
-  await createMcpServer({ runtime }).connect(transport);
+  // 无状态模式：SDK 1.29 的单个 transport 不能复用（initialize/notification 会 500），
+  // 官方做法是每个 HTTP 请求一套 server+transport；runtime 仍共享同一个，确认状态不丢。
   const host = http.createServer((req, res) => {
-    void transport.handleRequest(req, res);
+    const server = createMcpServer({ runtime });
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+    res.on("close", () => {
+      void transport.close();
+      void server.close();
+    });
+    void server
+      .connect(transport)
+      .then(() => transport.handleRequest(req, res))
+      .catch((error: unknown) => {
+        process.stderr.write(`[map-chat-server] mcp request 失败：${String(error)}\n`);
+        if (!res.headersSent) res.writeHead(500).end();
+      });
   });
   await new Promise<void>((resolve, reject) => {
     host.once("error", reject);
@@ -118,7 +132,6 @@ async function startMcpHost(): Promise<{
     url: `http://${MCP_HOST}:${port}/mcp`,
     runtime,
     close: async () => {
-      await transport.close();
       await new Promise<void>((resolve) => host.close(() => resolve()));
       await bridge.close();
     },
@@ -129,6 +142,10 @@ async function startMcpHost(): Promise<{
 export async function startOpencode(): Promise<Opencode> {
   // 顺序要求：MCP 先就绪，opencode 启动时才连得上
   const mcpHost = await startMcpHost();
+  if (!mcpHost) {
+    // 回落也必须可观测：日志里能看到走的是子进程，而不是静默降级
+    process.stderr.write(`[map-chat-server] mcp=subprocess entry=${MCP_ENTRY}\n`);
+  }
   fs.mkdirSync(path.join(XDG_DIR, "opencode"), { recursive: true });
 
   fs.writeFileSync(path.join(XDG_DIR, "opencode", "opencode.json"), "{}");
@@ -165,7 +182,11 @@ export async function startOpencode(): Promise<Opencode> {
         : {
             type: "local",
             command: [process.execPath, MCP_ENTRY],
-            environment: { EXO_CAPABILITY_INDEX: CAPABILITY_INDEX, EXO_WS_PORT: WS_PORT },
+            environment: {
+              EXO_CAPABILITY_INDEX: CAPABILITY_INDEX,
+              EXO_WS_PORT: WS_PORT,
+              EXO_TURN_CONTEXT_FILE: TURN_CONTEXT_FILE,
+            },
             enabled: true,
           },
     },
