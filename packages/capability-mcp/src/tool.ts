@@ -31,6 +31,7 @@ export const TOOL_ERROR_TEXT = {
   NOT_ALLOWED: "不在本轮允许集内",
   NEEDS_CONFIRM: "需要用户确认后才能执行",
   INVALID_TOKEN: "确认 token 无效",
+  INVALID_PARAMS: "参数被拒绝",
 } as const;
 
 export type ToolErrorCode = keyof typeof TOOL_ERROR_TEXT;
@@ -122,13 +123,20 @@ interface PendingConfirm {
 }
 
 const DEFAULT_CONFIRM_TTL_MS = 8000; // 与 /app 的 8s 一致
+const DEFAULT_CONFIRM_SWEEP_MS = 30_000;
 
-/** 每次现读 env：TTL 是运维/测试旋钮，进程起来后也允许改。 */
-function confirmTtlMs(env: NodeJS.ProcessEnv): number {
-  const raw = env.EXO_CONFIRM_TTL_MS?.trim();
-  const value = raw === undefined || raw === "" ? DEFAULT_CONFIRM_TTL_MS : Number(raw);
-  return Number.isInteger(value) && value > 0 ? value : DEFAULT_CONFIRM_TTL_MS;
+/** 每次现读 env：TTL / 清理周期是运维/测试旋钮，进程起来后也允许改。 */
+function readPositiveMs(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name]?.trim();
+  const value = raw === undefined || raw === "" ? fallback : Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
 }
+
+const confirmTtlMs = (env: NodeJS.ProcessEnv): number =>
+  readPositiveMs(env, "EXO_CONFIRM_TTL_MS", DEFAULT_CONFIRM_TTL_MS);
+
+const confirmSweepMs = (env: NodeJS.ProcessEnv): number =>
+  readPositiveMs(env, "EXO_CONFIRM_SWEEP_MS", DEFAULT_CONFIRM_SWEEP_MS);
 
 /** 键序无关的 JSON：同样的参数必须给出同样的指纹。 */
 function stableJson(value: unknown): string {
@@ -192,6 +200,10 @@ export interface ToolRuntime {
   runConfirmed(token: string, params?: Record<string, unknown>): Promise<CallToolResult>;
   /** 唯一工具入口：存在性 → 本轮白名单 → 参数 → 危险闸门 → 转发 WS → 拼回执。 */
   call(args: Record<string, unknown>): Promise<CallToolResult>;
+  /** 清掉周期清理定时器与 pending 表；宿主关闭时调用，多实例不泄漏。 */
+  close(): void;
+  /** 当前待确认 token 数，测试与排查用。 */
+  pendingCount(): number;
 }
 
 async function dispatch(
@@ -216,13 +228,18 @@ export function createToolRuntime(
 ): ToolRuntime {
   let userText = "";
   const pending = new Map<string, PendingConfirm>();
+  // 周期清理不靠请求驱动；unref 保证它不会吊住进程
+  const sweeper = setInterval(() => {
+    const now = Date.now();
+    for (const [token, record] of pending) if (record.expiresAt <= now) pending.delete(token);
+  }, confirmSweepMs(env));
+  sweeper.unref();
 
   const issueConfirm = (
     entry: CapabilityIndexEntry,
     params: Record<string, unknown>,
   ): CallToolResult => {
     const now = Date.now();
-    for (const [token, record] of pending) if (record.expiresAt <= now) pending.delete(token);
     const payload: NeedsConfirmPayload = {
       code: "NEEDS_CONFIRM",
       name: entry.name,
@@ -283,6 +300,16 @@ export function createToolRuntime(
     const params = readParams(args.params);
     if (!params) return errorResult('params 必须是对象，例如 {"delta": 2}');
 
+    // params 白名单：未声明的键直接拒绝，页面不会收到「凭空多出来的已确认参数」
+    const declared = new Set(entry.params.map((param) => param.name));
+    const unknown = Object.keys(params).filter((key) => !declared.has(key));
+    if (unknown.length > 0) {
+      return toolError(
+        "INVALID_PARAMS",
+        `能力 ${id} 未声明的参数：${unknown.join("、")}；未下发页面。`,
+      );
+    }
+
     const missing = missingParams(index, id, params);
     if (missing.length > 0) return errorResult(`缺少参数：${missing.join("、")}`);
 
@@ -300,5 +327,10 @@ export function createToolRuntime(
     },
     runConfirmed,
     call,
+    close: () => {
+      clearInterval(sweeper);
+      pending.clear();
+    },
+    pendingCount: () => pending.size,
   };
 }

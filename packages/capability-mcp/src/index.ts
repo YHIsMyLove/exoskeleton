@@ -5,6 +5,7 @@ import { startBridge } from "./bridge.js";
 import { readCapabilityIndex } from "./capability-index.js";
 import { loadConfig } from "./config.js";
 import { createMcpServer } from "./server.js";
+import { createToolRuntime } from "./tool.js";
 
 // 供 in-process 托管（方案 A）直接 import：本文件被 import 时不得有任何副作用
 export { startBridge } from "./bridge.js";
@@ -36,12 +37,24 @@ async function main(): Promise<void> {
     `[exo-cap-mcp] ws=${bridge.port} capabilities=${index?.ids.length ?? 0} tools=1\n`,
   );
 
-  const server = createMcpServer({ bridge, index });
-  // stdio 一断就退出：否则 WS server 会把进程吊住
-  server.onclose = async () => {
-    await bridge.close();
-    process.exit(0);
+  const runtime = createToolRuntime(bridge, index);
+  const server = createMcpServer({ runtime });
+
+  // stdin 一断 / systemd 发 SIGTERM 就走关闭流程；2s 兜底强退，绝不拖住重启
+  let stopping = false;
+  const shutdown = (): void => {
+    if (stopping) return;
+    stopping = true;
+    const forced = setTimeout(() => process.exit(1), 2000);
+    forced.unref();
+    runtime.close();
+    void bridge.close().finally(() => process.exit(0));
   };
+  server.onclose = shutdown;
+  process.stdin.on("end", shutdown);
+  process.stdin.on("close", shutdown);
+  process.on("SIGTERM", shutdown);
+
   await server.connect(new StdioServerTransport());
 }
 
