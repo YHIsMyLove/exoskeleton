@@ -160,5 +160,8 @@ describe("buildCapabilityIndex", () => {
     expect(index.count).toBe(2);
     expect(index.capabilities.map((entry) => entry.id)).toEqual(["zoom_in", "draw_clear"]);
     expect(index.capabilities.every((entry) => Array.isArray(entry.params))).toBe(true);
+    // 检索语料随索引落盘，否则 search.ts 只能靠 id/name 命中
+    expect(index.capabilities[0]?.description).toBe("zoom_in 的说明");
+    expect(index.capabilities[0]?.whenToUse).toBe("想 zoom_in 时");
   });
 });

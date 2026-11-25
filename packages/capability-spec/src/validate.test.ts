@@ -82,6 +82,16 @@ describe("validateSpec", () => {
     };
     expect(validateSpec({ ...valid, capabilities: [dup] }).ok).toBe(false);
   });
+
+  it("跨字段：kind:readonly + danger:true 报错", () => {
+    const cap = { ...valid.capabilities[0], kind: "readonly", danger: true };
+    const result = validateSpec({ ...valid, capabilities: [cap] });
+    expect(result.ok).toBe(false);
+    expect(result.errors.join()).toContain("冲突");
+
+    const normal = { ...valid.capabilities[0], kind: "destructive", danger: true };
+    expect(validateSpec({ ...valid, capabilities: [normal] }).ok).toBe(true);
+  });
 });
 
 describe("loadSpec", () => {

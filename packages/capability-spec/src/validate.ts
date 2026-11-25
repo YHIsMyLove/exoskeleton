@@ -90,6 +90,10 @@ function validateCapabilityPolicy(item: Record<string, unknown>, at: string): st
   if (item.danger !== undefined && typeof item.danger !== "boolean") {
     errors.push(`${at}.danger 必须是布尔值`);
   }
+  // 跨字段：只读却标危险自相矛盾，说明 spec 写错了，直接拦
+  if (item.kind === "readonly" && item.danger === true) {
+    errors.push(`${at}.danger=true 与 kind:"readonly" 冲突（只读操作不该要求二次确认）`);
+  }
   if (item.returns !== undefined && !isFilledString(item.returns)) {
     errors.push(`${at}.returns 必须是非空字符串`);
   }

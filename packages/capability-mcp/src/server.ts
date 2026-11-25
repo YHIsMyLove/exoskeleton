@@ -7,12 +7,25 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import type { Bridge } from "./bridge.js";
 import type { CapabilityIndex } from "./capability-index.js";
-import { CALL_CAPABILITY_TOOL, runCallCapability } from "./tool.js";
+import { CALL_CAPABILITY_TOOL, bindDefaultRuntime, createToolRuntime, NO_BRIDGE, type ToolRuntime } from "./tool.js";
 
 export const SERVER_INFO = { name: "exoskeleton-capability-mcp", version: "0.0.0" } as const;
 
-/** 只暴露 1 个工具：能力 id 来自 wiki，bridge 负责转发。index 只用于白名单与缺参校验。 */
-export function createServer(bridge: Bridge, index?: CapabilityIndex): Server {
+export interface McpServerOptions {
+  bridge?: Bridge;
+  index?: CapabilityIndex;
+  /** in-process 托管时传入并保存：setTurnContext / runConfirmed 都走这个 runtime，不与其它实例串。 */
+  runtime?: ToolRuntime;
+}
+
+/**
+ * 只暴露 1 个工具：能力 id 来自 wiki，bridge 负责转发。
+ * 构造期零副作用：不监听端口、不连 stdio、不读 argv。
+ */
+export function createMcpServer(options: McpServerOptions = {}): Server {
+  const runtime = options.runtime ?? createToolRuntime(options.bridge ?? NO_BRIDGE, options.index);
+  // 未显式传 runtime 的那个实例，登记为模块级默认；多实例请显式传 runtime
+  if (options.runtime === undefined) bindDefaultRuntime(runtime);
   const server = new Server(SERVER_INFO, { capabilities: { tools: {} } });
 
   server.setRequestHandler(ListToolsRequestSchema, async (): Promise<ListToolsResult> => {
@@ -31,8 +44,13 @@ export function createServer(bridge: Bridge, index?: CapabilityIndex): Server {
         isError: true,
       };
     }
-    return runCallCapability(request.params.arguments ?? {}, bridge, index);
+    return runtime.call(request.params.arguments ?? {});
   });
 
   return server;
+}
+
+/** 旧签名的薄包装：单实例调用方保持可用。 */
+export function createServer(bridge: Bridge, index?: CapabilityIndex): Server {
+  return createMcpServer({ bridge, index });
 }
