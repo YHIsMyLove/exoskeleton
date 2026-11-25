@@ -1,4 +1,4 @@
-import type { ParamType } from "./types.js";
+import type { CapabilityKind, ParamType } from "./types.js";
 
 export interface ValidationResult {
   ok: boolean;
@@ -6,6 +6,12 @@ export interface ValidationResult {
 }
 
 const PARAM_TYPES: readonly ParamType[] = ["string", "number", "boolean"];
+const CAPABILITY_KINDS: readonly CapabilityKind[] = [
+  "readonly",
+  "mutation",
+  "destructive",
+  "long_running",
+];
 const REQUIRED_CAPABILITY_FIELDS = ["id", "name", "domain", "description", "whenToUse"] as const;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -30,6 +36,7 @@ export function validateSpec(raw: unknown): ValidationResult {
 function validateCapabilities(items: unknown[]): string[] {
   const errors: string[] = [];
   const seen = new Set<string>();
+  const requiresRefs: Array<{ at: string; requires: string[] }> = [];
 
   items.forEach((item, i) => {
     const at = `capabilities[${i}]`;
@@ -44,12 +51,48 @@ function validateCapabilities(items: unknown[]): string[] {
       if (seen.has(item.id)) errors.push(`${at}.id 重复: ${item.id}`);
       seen.add(item.id);
     }
+    errors.push(...validateCapabilityPolicy(item, at));
+    if (item.requires !== undefined) {
+      if (Array.isArray(item.requires) && item.requires.every((id) => isFilledString(id))) {
+        requiresRefs.push({ at, requires: item.requires });
+      } else {
+        errors.push(`${at}.requires 必须是字符串数组`);
+      }
+    }
     if (item.params !== undefined) {
       if (!Array.isArray(item.params)) errors.push(`${at}.params 必须是数组`);
       else errors.push(...validateParams(item.params, at));
     }
   });
 
+  // 单文件 spec：requires 只能指向本 spec 内的能力；跨文件引用无从校验，直接跳过
+  for (const { at, requires } of requiresRefs) {
+    for (const id of requires) {
+      if (!seen.has(id)) errors.push(`${at}.requires 引用了不存在的能力: ${id}`);
+    }
+  }
+
+  return errors;
+}
+
+/** 策略字段：kind / timeoutMs / danger / returns，全部可选。 */
+function validateCapabilityPolicy(item: Record<string, unknown>, at: string): string[] {
+  const errors: string[] = [];
+  if (item.kind !== undefined && !CAPABILITY_KINDS.includes(item.kind as CapabilityKind)) {
+    errors.push(`${at}.kind 非法: ${String(item.kind)}（允许 ${CAPABILITY_KINDS.join("/")}）`);
+  }
+  if (
+    item.timeoutMs !== undefined &&
+    !(typeof item.timeoutMs === "number" && Number.isInteger(item.timeoutMs) && item.timeoutMs > 0)
+  ) {
+    errors.push(`${at}.timeoutMs 必须是正整数（毫秒）`);
+  }
+  if (item.danger !== undefined && typeof item.danger !== "boolean") {
+    errors.push(`${at}.danger 必须是布尔值`);
+  }
+  if (item.returns !== undefined && !isFilledString(item.returns)) {
+    errors.push(`${at}.returns 必须是非空字符串`);
+  }
   return errors;
 }
 
@@ -69,6 +112,17 @@ function validateParams(params: unknown[], at: string): string[] {
 
     if (!PARAM_TYPES.includes(param.type as ParamType)) {
       errors.push(`${pos}.type 非法: ${String(param.type)}（允许 ${PARAM_TYPES.join("/")}）`);
+    }
+    if (param.enum !== undefined) {
+      if (
+        !Array.isArray(param.enum) ||
+        param.enum.length === 0 ||
+        !param.enum.every(isFilledString)
+      ) {
+        errors.push(`${pos}.enum 必须是非空字符串数组`);
+      } else if (param.type !== "string") {
+        errors.push(`${pos}.enum 只允许用于 string 参数`);
+      }
     }
   });
 

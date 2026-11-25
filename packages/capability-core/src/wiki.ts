@@ -159,11 +159,16 @@ export function renderCapability(cap: Capability): string {
   } else {
     lines.push("参数：");
     for (const param of params) {
-      const desc = param.description ? ` — ${clamp(param.description, 40)}` : "";
+      const details = [
+        param.description ? clamp(param.description, 40) : "",
+        param.enum?.length ? `可选值：${param.enum.join(" / ")}` : "",
+      ].filter(Boolean);
+      const desc = details.length > 0 ? ` — ${details.join("；")}` : "";
       lines.push(`- ${param.name} (${param.type}, ${param.required ? "必填" : "可选"})${desc}`);
     }
   }
 
+  if (cap.returns) lines.push("", `回执：${clamp(cap.returns, 80)}`);
   lines.push("", `调用：call_capability(id="${cap.id}", params={...})`);
   if (cap.example) lines.push(`示例：${clamp(cap.example, 40)}`);
 
@@ -179,6 +184,11 @@ export interface CapabilityIndexEntry {
   name: string;
   domain: string;
   params: CapabilityParam[];
+  /** 以下为可选协议字段：spec 没写就不落进 json，老产物字节不变。 */
+  kind?: Capability["kind"];
+  danger?: boolean;
+  timeoutMs?: number;
+  requires?: string[];
 }
 
 export interface CapabilityIndexFile {
@@ -194,11 +204,17 @@ export function buildCapabilityIndex(spec: CapabilitySpec): CapabilityIndexFile 
     name: spec.name,
     version: spec.version,
     count: spec.capabilities.length,
-    capabilities: spec.capabilities.map(({ id, name, domain, params }) => ({
-      id,
-      name,
-      domain,
-      params: params ?? [],
-    })),
+    capabilities: spec.capabilities.map(
+      ({ id, name, domain, params, kind, danger, timeoutMs, requires }) => ({
+        id,
+        name,
+        domain,
+        params: params ?? [],
+        kind,
+        danger,
+        timeoutMs,
+        requires,
+      }),
+    ),
   };
 }
