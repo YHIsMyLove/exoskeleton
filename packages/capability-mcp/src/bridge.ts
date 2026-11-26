@@ -46,10 +46,12 @@ export type LiveBridge = Bridge & {
 
 const NO_PAGE = "地图页面未连接，请确认 apps/map 已打开";
 
-/** 页面 hello：`{type:"hello",role:"page",app?,capabilities:[{id,kind?}]}`；不合格的帧按普通回执处理。 */
+/** 页面 hello：`{type:"hello",role:"page",app?,capabilities:[{id,kind?}],visible?}`；不合格的帧按普通回执处理。 */
 interface PageHello {
   app: string | undefined;
   capabilities: Array<{ id: string; kind: string | undefined }>;
+  /** 页面是否可见（前台标签）；老页面不带该字段按可见处理 */
+  visible: boolean;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -65,7 +67,11 @@ function readHello(message: Record<string, unknown>): PageHello | undefined {
       (cap): cap is { id: string; kind?: unknown } => typeof cap.id === "string" && cap.id !== "",
     )
     .map((cap) => ({ id: cap.id, kind: typeof cap.kind === "string" ? cap.kind : undefined }));
-  return { app: typeof message.app === "string" ? message.app : undefined, capabilities };
+  return {
+    app: typeof message.app === "string" ? message.app : undefined,
+    capabilities,
+    visible: message.visible !== false,
+  };
 }
 
 interface TimeoutPolicy {
@@ -100,8 +106,13 @@ const rawText = (raw: RawData): string =>
 
 /**
  * 在 `port` 上起 WS server；页面连上来后把 call() 的请求转发过去，按 msgId 等回执。
- * 单页面场景：只用**最后**连上的客户端——旧标签页占着端口时，新标签一开就接管，
- * 否则用户的调用会被派发到看不见的旧页面。
+ *
+ * 单活动页面语义（2026-11-26 真机修正）：登记所有页面，但请求只发给「活动页面」；
+ * 旧实现是「最后连上的接管」，于是用户在后台标签上刷新一次，调用就全落到看不见的页面上，
+ * AI 报成功而画面没反应。现在：
+ *   - 连接即接管（老页面不发 hello，保持既有语义）；
+ *   - hello 自带 `visible:false` 时把活动页还给可见的页面；
+ *   - 活动页面断开时自动回落到最近活跃的存活页面，只有全都没了才报「页面未连接」。
  */
 export async function startBridge(
   port: number,
@@ -120,10 +131,34 @@ export async function startBridge(
     wss.once("error", reject);
   });
 
-  let page: WebSocket | undefined;
-  let info: PageInfo | undefined;
+  interface PageEntry {
+    socket: WebSocket;
+    info: PageInfo;
+    visible: boolean;
+    lastSeen: number;
+  }
+
+  const pages = new Map<WebSocket, PageEntry>();
+  /** 活动页面：请求只发给它；undefined 时回落到最近活跃的存活页面 */
+  let active: WebSocket | undefined;
   let seq = 0;
   const pending = new Map<string, { resolve: (reply: PageReply) => void; timer: NodeJS.Timeout }>();
+
+  const alive = (socket: WebSocket): boolean => socket.readyState === WebSocket.OPEN;
+  /**
+   * 回落到「自报可见」的页面。不发 hello 的老页面 visible=false（未知即不可信），
+   * 只在它自己就是活动页面时才会收到请求——否则又会出现「调用落在看不见的标签上，AI 报完成但画面没动」。
+   */
+  const pickPage = (): PageEntry | undefined => {
+    const current = active === undefined ? undefined : pages.get(active);
+    if (current && alive(current.socket)) return current;
+    let newest: PageEntry | undefined;
+    for (const entry of pages.values()) {
+      if (!alive(entry.socket) || !entry.visible) continue;
+      if (newest === undefined || entry.lastSeen >= newest.lastSeen) newest = entry;
+    }
+    return newest;
+  };
 
   const settle = (msgId: string, reply: PageReply): void => {
     const entry = pending.get(msgId);
@@ -137,9 +172,16 @@ export async function startBridge(
   };
 
   wss.on("connection", (socket) => {
-    // 最后连上的接管：新标签页一开就覆盖旧页面；不发 hello 的老页面按 legacy 处理
-    page = socket;
-    info = { app: undefined, legacy: true, capabilities: new Map() };
+    // 连接即接管（老页面不发 hello，保持既有语义）；hello 里带 visible:false 会还回去
+    const entry: PageEntry = {
+      socket,
+      info: { app: undefined, legacy: true, capabilities: new Map() },
+      // 老页面不发 hello，可见性未知 → 不参与回落（只在它自己是活动页面时收请求）
+      visible: false,
+      lastSeen: Date.now(),
+    };
+    pages.set(socket, entry);
+    active = socket;
     socket.on("message", (raw) => {
       let message: Record<string, unknown>;
       try {
@@ -151,8 +193,8 @@ export async function startBridge(
       }
       const hello = readHello(message);
       if (hello) {
-        // last-wins 语义不变：hello 只记录当前页面的自报，不抢接管
-        if (socket !== page) return;
+        entry.lastSeen = Date.now();
+        entry.visible = hello.visible;
         // index 有该能力时忽略页面自报的 kind（冲突要留痕）；只有 index 无该条目才兜底
         const kinds = new Map<string, string>();
         for (const cap of hello.capabilities) {
@@ -168,7 +210,17 @@ export async function startBridge(
           }
           kinds.set(cap.id, cap.kind);
         }
-        info = { app: hello.app, legacy: false, capabilities: kinds };
+        entry.info = { app: hello.app, legacy: false, capabilities: kinds };
+        if (hello.visible) {
+          // 前台标签直接认领（页面切回可见时会重发 hello）
+          active = socket;
+        } else if (active === socket) {
+          // 后台标签刚连上就自报不可见：把活动页还给可见的那个
+          const visibleOne = [...pages.values()].find(
+            (page) => page !== entry && page.visible && alive(page.socket),
+          );
+          if (visibleOne) active = visibleOne.socket;
+        }
         socket.send(
           JSON.stringify({
             type: "hello-ok",
@@ -189,11 +241,10 @@ export async function startBridge(
       });
     });
     socket.on("close", () => {
-      // 旧连接断开不影响当前目标；只有当它正是当前目标时才清空
-      if (page !== socket) return;
-      page = undefined;
-      info = undefined;
-      failPending("地图页面已断开，请重新打开 apps/map");
+      pages.delete(socket);
+      if (active === socket) active = undefined;
+      // 还有别的存活页面就回落过去；一个都没了才算真断线
+      if (pickPage() === undefined) failPending("地图页面已断开，请重新打开 apps/map");
     });
   });
 
@@ -201,13 +252,13 @@ export async function startBridge(
   const boundPort = address !== null && typeof address === "object" ? address.port : port;
   return {
     port: boundPort,
-    page: () => info,
-    timeoutFor: (name) => resolveTimeout(name, info, policy),
+    page: () => pickPage()?.info,
+    timeoutFor: (name) => resolveTimeout(name, pickPage()?.info, policy),
     call: async (name, params) => {
-      const target = page;
-      if (!target || target.readyState !== WebSocket.OPEN) return { ok: false, message: NO_PAGE };
+      const target = pickPage();
+      if (!target || target.socket.readyState !== WebSocket.OPEN) return { ok: false, message: NO_PAGE };
       const msgId = `c${++seq}`;
-      const budget = resolveTimeout(name, info, policy);
+      const budget = resolveTimeout(name, target.info, policy);
       return new Promise<PageReply>((resolve) => {
         const timer = setTimeout(() => {
           pending.delete(msgId);
@@ -215,7 +266,7 @@ export async function startBridge(
         }, budget);
         pending.set(msgId, { resolve, timer });
         try {
-          target.send(JSON.stringify({ id: msgId, name, params }));
+          target.socket.send(JSON.stringify({ id: msgId, name, params }));
         } catch (error: unknown) {
           settle(msgId, {
             ok: false,
