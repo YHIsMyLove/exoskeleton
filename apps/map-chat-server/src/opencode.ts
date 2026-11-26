@@ -52,6 +52,17 @@ const CONTEXT_LIMIT = Number(process.env.EXO_CONTEXT ?? 32768);
 const OUTPUT_LIMIT = Number(process.env.EXO_MAX_OUTPUT ?? 2048);
 /** qwen/llama.cpp 专属开关；非 reasoning 模型（如 deepseek）设 EXO_DISABLE_THINKING=0 去掉该字段 */
 const DISABLE_THINKING = process.env.EXO_DISABLE_THINKING !== "0";
+/**
+ * deepseek 等模型默认开思考，reasoning_content 会被 opencode 当成正文流进气泡
+ * （真机表现为英文计划泄漏）。reasoning_effort="none" 实测可关，且不影响工具调用。
+ */
+const REASONING_EFFORT = process.env.EXO_REASONING_EFFORT ?? "none";
+
+/** provider / model 两级共用的请求选项：qwen 的 enable_thinking 与 deepseek 的 reasoning_effort 互不冲突 */
+const REQUEST_OPTIONS = {
+  ...(DISABLE_THINKING ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+  ...(REASONING_EFFORT ? { reasoning_effort: REASONING_EFFORT } : {}),
+};
 
 export const MODEL = { providerID: PROVIDER_ID, modelID: MODEL_ID } as const;
 
@@ -208,14 +219,12 @@ export async function startOpencode(): Promise<Opencode> {
         options: {
           baseURL: BASE_URL,
           apiKey: API_KEY,
-          ...(DISABLE_THINKING ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+          ...REQUEST_OPTIONS,
         },
         models: {
           [MODEL.modelID]: {
             name: MODEL.modelID,
-            ...(DISABLE_THINKING
-              ? { options: { chat_template_kwargs: { enable_thinking: false } } }
-              : {}),
+            options: REQUEST_OPTIONS,
             limit: { context: CONTEXT_LIMIT, output: OUTPUT_LIMIT },
             cost: { input: 0, output: 0 },
           },
