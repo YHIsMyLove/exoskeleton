@@ -44,6 +44,9 @@ const SYNONYMS: Array<{ triggers: string[]; targets: string[] }> = [
   { triggers: ["放大", "拉近", "靠近"], targets: ["zoom_in", "拉近", "放大"] },
   { triggers: ["缩小", "拉远", "看全"], targets: ["zoom_out", "拉远"] },
   { triggers: ["定位", "飞到", "飞往", "去"], targets: ["fly_to", "飞行", "定位"] },
+  // 2026-11-26：环绕飞行上线后补；缺这条时「帮我环绕 …」整句检索为空，
+  // 危险闸门会退化成只读全集，mutation 直接被 NOT_ALLOWED 拦掉。
+  { triggers: ["环绕", "绕圈", "转一圈", "围着", "四周看看", "转着看"], targets: ["orbit", "环绕", "飞行"] },
   {
     triggers: ["相机", "视角", "复位", "初始", "俯视", "正射", "朝北"],
     targets: ["camera", "相机"],
