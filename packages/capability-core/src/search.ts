@@ -47,6 +47,10 @@ const SYNONYMS: Array<{ triggers: string[]; targets: string[] }> = [
   // 2026-11-26：环绕飞行上线后补；缺这条时「帮我环绕 …」整句检索为空，
   // 危险闸门会退化成只读全集，mutation 直接被 NOT_ALLOWED 拦掉。
   { triggers: ["环绕", "绕圈", "转一圈", "围着", "四周看看", "转着看"], targets: ["orbit", "环绕", "飞行"] },
+  // 2026-11-26：图层类口述补全；缺这些时「加载西峰区倾斜」整句检索为空
+  { triggers: ["加载", "载入", "勾选", "打开图层"], targets: ["load", "加载"] },
+  { triggers: ["卸载", "取消勾选", "移除图层"], targets: ["unload", "卸载"] },
+  { triggers: ["楼栋", "建筑", "倾斜", "模型", "gltf", "3dtiles", "白模"], targets: ["layer", "图层"] },
   {
     triggers: ["相机", "视角", "复位", "初始", "俯视", "正射", "朝北"],
     targets: ["camera", "相机"],

@@ -306,14 +306,20 @@ export function createToolRuntime(
       );
     }
 
-    const allowance = allowanceFor(index, userText || readTurnFile());
-    if (!allowance.ids.has(id)) {
-      return toolError(
-        "NOT_ALLOWED",
-        allowance.readonlyFallback
-          ? "本轮未检索到相关能力，仅允许只读操作。"
-          : `本轮用户原话只放行：${[...allowance.ids].join("、")}。`,
-      );
+    // 本轮检索闸门：默认按用户原话限定可调 id。
+    // EXO_TURN_GATE=off 时只保留「id 必须存在于索引」+ 危险确认，模糊指代交给模型
+    // （2026-11-26 真机：「加载西峰区倾斜」关键词检索为空，模型已正确 layer_tree→layer_load
+    //  却被只读兜底拦掉）。
+    if ((env.EXO_TURN_GATE ?? "search") !== "off") {
+      const allowance = allowanceFor(index, userText || readTurnFile());
+      if (!allowance.ids.has(id)) {
+        return toolError(
+          "NOT_ALLOWED",
+          allowance.readonlyFallback
+            ? "本轮未检索到相关能力，仅允许只读操作。"
+            : `本轮用户原话只放行：${[...allowance.ids].join("、")}。`,
+        );
+      }
     }
 
     const params = readParams(args.params);
