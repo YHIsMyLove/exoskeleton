@@ -1,7 +1,11 @@
 import { createExoApi, createMap } from "./exo-map.js";
 
-const WS_PORT = 8099;
-const WS_URL = `ws://localhost:${WS_PORT}`;
+/**
+ * 运行时配置：由页面根目录 config.js 提供，打包后可直接改，不用重新构建。
+ * 缺省值用当前访问的主机名，局域网打开也能直连；端口与后端 exo.config.json 一致。
+ */
+const runtime = (window as unknown as { __EXO_CONFIG__?: { mapWsUrl?: string } }).__EXO_CONFIG__;
+const WS_URL = runtime?.mapWsUrl ?? `ws://${window.location.hostname || "localhost"}:8099`;
 
 const statusEl = document.getElementById("status") as HTMLElement;
 const logEl = document.getElementById("log") as HTMLElement;

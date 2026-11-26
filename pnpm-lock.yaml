@@ -78,7 +78,7 @@ importers:
         version: 7.3.8(@types/node@22.20.5)(lightningcss@1.33.0)(tsx@4.23.15)
 
   apps/map-chat-server:
-    devDependencies:
+    dependencies:
       '@exoskeleton/capability-core':
         specifier: workspace:*
         version: link:../../packages/capability-core
@@ -91,6 +91,7 @@ importers:
       '@opencode-ai/sdk':
         specifier: 1.3.2
         version: 1.3.2
+    devDependencies:
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.5

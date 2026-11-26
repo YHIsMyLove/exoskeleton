@@ -1,0 +1,40 @@
+{
+  "server": {
+    "port": 4098,
+    "host": "127.0.0.1",
+    "corsOrigins": [
+      "http://localhost:5176",
+      "http://127.0.0.1:5176",
+      "http://localhost:5177",
+      "http://127.0.0.1:5177"
+    ]
+  },
+  "frontend": {
+    "mapPort": 5175,
+    "chatPort": 5176
+  },
+  "ws": {
+    "port": 8099
+  },
+  "capabilities": {
+    "specFile": "apps/map/capabilities.json",
+    "wikiDir": "apps/map-chat-server/.cap-wiki"
+  },
+  "opencode": {
+    "binDir": "",
+    "dataDir": "",
+    "configDir": "",
+    "model": {
+      "providerId": "qwen166",
+      "modelId": "qwen3.5-4b",
+      "displayName": "qwen166",
+      "baseURL": "http://192.168.3.166:8090/v1",
+      "apiKey": "none",
+      "enableThinking": false,
+      "contextLimit": 32768,
+      "outputLimit": 2048
+    },
+    "systemPrompt": "",
+    "systemPromptFile": "config/system-prompt.txt"
+  }
+}

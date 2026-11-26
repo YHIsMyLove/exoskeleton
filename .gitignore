@@ -9,6 +9,8 @@ apps/cesium-map/public/cesium/
 
 # bench 运行产物（实验结果，不入库；手写脚本在 apps/bench/src 要入库）
 apps/bench/results/
+# 离线包产物（tools/pack-offline.ps1 输出，不入库）
+dist-offline/
 # chat-server 的 opencode 隔离配置目录（运行时自动生成）
 apps/chat-server/.xdg/
 integration/smoke/artifacts/

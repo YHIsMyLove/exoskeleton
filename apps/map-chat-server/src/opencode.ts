@@ -12,17 +12,25 @@ import {
   type ToolRuntime,
 } from "@exoskeleton/capability-mcp";
 import { type Config, createOpencode, type OpencodeClient } from "@opencode-ai/sdk";
+import { loadAppConfig } from "./app-config.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
+/** 外置配置：exo.config.json + env 覆盖。详见包内《交付说明》。 */
+export const APP = loadAppConfig();
 /**
  * opencode v1.19.3 本体目录（旧 V2 CLI 在 PATH 前面，必须前置）。
- * 跨平台：默认不前置，靠 PATH 里的 opencode；Windows 演示机设
- * `EXO_OPENCODE_BIN_DIR=C:\Program Files\nodejs\node_modules\opencode-ai\bin`。
+ * 默认空 = 靠 PATH；离线包/演示机由 exo.config.json 指向包内 runtime。
  */
-const OPENCODE_BIN_DIR = process.env.EXO_OPENCODE_BIN_DIR ?? "";
+const OPENCODE_BIN_DIR = APP.opencode.binDir;
 /** 全局 opencode.json 的 V2 permissions 会让 v1.19.3 校验失败，用空 XDG 目录隔离。 */
 const XDG_DIR = path.join(ROOT, "apps/map-chat-server/.xdg");
+/**
+ * 数据目录也必须隔离：全局 v2 已把 SQLite 升级成新 schema，v1.19.3 读它会在
+ * Project.migrateProjectId 报 `no such column: project_id`，mcp.status 恒 500。
+ */
+const DATA_DIR = APP.opencode.dataDir || path.join(XDG_DIR, "data");
+const CONFIG_DIR = APP.opencode.configDir || XDG_DIR;
 /** 兜底：进程内托管不可用时，仍按老路子起 MCP 子进程，行为与改造前一致。 */
 const MCP_ENTRY = process.env.EXO_MCP_ENTRY ?? path.join(ROOT, "packages/capability-mcp/dist/index.js");
 /**
@@ -201,13 +209,15 @@ export async function startOpencode(): Promise<Opencode> {
     // 回落也必须可观测：日志里能看到走的是子进程，而不是静默降级
     process.stderr.write(`[map-chat-server] mcp=subprocess entry=${MCP_ENTRY}\n`);
   }
-  fs.mkdirSync(path.join(XDG_DIR, "opencode"), { recursive: true });
+  fs.mkdirSync(path.join(CONFIG_DIR, "opencode"), { recursive: true });
+  fs.mkdirSync(DATA_DIR, { recursive: true });
 
-  fs.writeFileSync(path.join(XDG_DIR, "opencode", "opencode.json"), "{}");
+  fs.writeFileSync(path.join(CONFIG_DIR, "opencode", "opencode.json"), "{}");
   if (OPENCODE_BIN_DIR) {
     process.env.PATH = [OPENCODE_BIN_DIR, process.env.PATH ?? ""].join(path.delimiter);
   }
-  process.env.XDG_CONFIG_HOME = XDG_DIR;
+  process.env.XDG_CONFIG_HOME = CONFIG_DIR;
+  process.env.XDG_DATA_HOME = DATA_DIR;
 
   const config: Config = {
     model: `${MODEL.providerID}/${MODEL.modelID}`,    small_model: `${MODEL.providerID}/${MODEL.modelID}`,
