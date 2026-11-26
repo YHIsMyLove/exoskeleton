@@ -87,7 +87,7 @@ function rememberConfirm(sessionID: string, output: string): void {
   if (confirmOwners.size > MAX_TOKENS && oldest !== undefined) confirmOwners.delete(oldest);
 }
 
-type WireToolPart = { type?: string; sessionID?: string; state?: { output?: string } };
+type WireToolPart = { type?: string; sessionID?: string; state?: { output?: string; error?: string } };
 
 /** 旁路订阅事件流，只为登记 token；不转发、不改 SSE 的既有输出。 */
 async function tapConfirms(): Promise<void> {
@@ -99,7 +99,10 @@ async function tapConfirms(): Promise<void> {
     };
     const part = event.properties?.part;
     if (part?.type !== "tool" || !part.sessionID) continue;
-    if (typeof part.state?.output === "string") rememberConfirm(part.sessionID, part.state.output);
+    // MCP 的 isError 在 state.error 里；只读 output 会让 NEEDS_CONFIRM 的 token 登记不上，
+    // 前端拿真 token 去 /api/confirm 必然 404（2026-11-26 真机）。
+    const output = part.state?.output ?? part.state?.error;
+    if (typeof output === "string") rememberConfirm(part.sessionID, output);
   }
 }
 
