@@ -31,6 +31,9 @@ function describeError(error: unknown): string {
 export function createHub(client: OpencodeClient): Hub {
   const clients = new Map<string, Set<ServerResponse>>();
   const history = new Map<string, { seq: number; raw: string }[]>();
+  /** partID → part.type：opencode 对 reasoning 也发 field:"text"，只能按 part 类型过滤 */
+  const partTypes = new Map<string, string>();
+  const MAX_PARTS = 5000;
   let seq = 0;
 
   function publish(sessionID: string, payload: Out): void {
@@ -54,17 +57,26 @@ export function createHub(client: OpencodeClient): Hub {
 
     switch (type) {
       case "message.part.delta": {
-        // 只转发正文增量；field 可能是 reasoning，混进气泡就变成"思考过程泄漏"。
-        const { messageID, delta } = props;
-        if (props.field === "text" && messageID && delta) {
+        // 只转发正文增量。opencode 1.19 对 reasoning 也发 field:"text"（只是 partID 指向
+        // 一个 type=reasoning 的 part），所以单看 field 会把模型的英文思考漏进气泡。
+        const { messageID, delta, partID } = props;
+        const kind = partID ? partTypes.get(partID) : undefined;
+        if (props.field === "text" && messageID && delta && kind !== "reasoning") {
           publish(sessionID, { type: "delta", messageID, delta });
         }
         return;
       }
-      case "message.part.updated":
+      case "message.part.updated": {
+        const part = props.part;
+        if (part?.id && part.type) {
+          partTypes.set(part.id, part.type);
+          const oldest = partTypes.keys().next().value;
+          if (partTypes.size > MAX_PARTS && oldest !== undefined) partTypes.delete(oldest);
+        }
         // 只转发工具段落；文本靠 delta 增量渲染，不再重复发整段快照。
-        if (props.part?.type === "tool") publish(sessionID, { type: "tool", part: props.part });
+        if (part?.type === "tool") publish(sessionID, { type: "tool", part: part as unknown as Record<string, unknown> });
         return;
+      }
       case "session.status":
         publish(sessionID, { type: "status", status: props.status?.type ?? "unknown" });
         return;
@@ -125,11 +137,12 @@ type WireEvent = { type?: string; properties?: WireProps };
 type WireProps = {
   sessionID?: string;
   messageID?: string;
+  partID?: string;
   delta?: string;
   field?: string;
   status?: { type?: string };
   error?: unknown;
-  part?: { type?: string; sessionID?: string };
+  part?: { id?: string; type?: string; sessionID?: string };
   info?: { id?: string; role?: string; sessionID?: string };
 };
 
