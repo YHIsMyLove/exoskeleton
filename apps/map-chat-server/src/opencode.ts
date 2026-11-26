@@ -39,7 +39,21 @@ export const TURN_CONTEXT_FILE = path.join(WIKI_DIR, ".turn-context.txt");
 /** 必须与被服务的前端（apps/map 或 apps/cesium-map）里的 WS_URL 一致。 */
 const WS_PORT = process.env.EXO_WS_PORT ?? "8099";
 
-export const MODEL = { providerID: "qwen166", modelID: "qwen3.5-4b" } as const;
+/**
+ * 模型配置：一律从环境变量读，代码里只留默认值（旧的 qwen166 本机模型）。
+ * 换模型 = 改 systemd 的 EnvironmentFile，不改代码、不重新打包。
+ */
+const PROVIDER_ID = process.env.EXO_PROVIDER_ID ?? "qwen166";
+const MODEL_ID = process.env.EXO_MODEL ?? "qwen3.5-4b";
+const PROVIDER_NAME = process.env.EXO_PROVIDER_NAME ?? PROVIDER_ID;
+const BASE_URL = process.env.EXO_BASE_URL ?? "http://192.168.3.166:8090/v1";
+const API_KEY = process.env.EXO_API_KEY ?? "none";
+const CONTEXT_LIMIT = Number(process.env.EXO_CONTEXT ?? 32768);
+const OUTPUT_LIMIT = Number(process.env.EXO_MAX_OUTPUT ?? 2048);
+/** qwen/llama.cpp 专属开关；非 reasoning 模型（如 deepseek）设 EXO_DISABLE_THINKING=0 去掉该字段 */
+const DISABLE_THINKING = process.env.EXO_DISABLE_THINKING !== "0";
+
+export const MODEL = { providerID: PROVIDER_ID, modelID: MODEL_ID } as const;
 
 /**
  * 一期 KR7 的坑：prompt 不写绝对路径 + 读序 + 准确工具名，模型就会臆造 id。
@@ -159,18 +173,20 @@ export async function startOpencode(): Promise<Opencode> {
     enabled_providers: [MODEL.providerID],
     provider: {
       [MODEL.providerID]: {
-        name: "qwen166",
+        name: PROVIDER_NAME,
         npm: "@ai-sdk/openai-compatible",
         options: {
-          baseURL: "http://192.168.3.166:8090/v1",
-          apiKey: "none",
-          chat_template_kwargs: { enable_thinking: false },
+          baseURL: BASE_URL,
+          apiKey: API_KEY,
+          ...(DISABLE_THINKING ? { chat_template_kwargs: { enable_thinking: false } } : {}),
         },
         models: {
           [MODEL.modelID]: {
             name: MODEL.modelID,
-            options: { chat_template_kwargs: { enable_thinking: false } },
-            limit: { context: 32768, output: 2048 },
+            ...(DISABLE_THINKING
+              ? { options: { chat_template_kwargs: { enable_thinking: false } } }
+              : {}),
+            limit: { context: CONTEXT_LIMIT, output: OUTPUT_LIMIT },
             cost: { input: 0, output: 0 },
           },
         },
