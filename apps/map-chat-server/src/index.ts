@@ -1,18 +1,13 @@
-import http from "node:http";
 import fs from "node:fs";
+import http from "node:http";
 import type { ToolRuntime } from "@exoskeleton/capability-mcp";
 import { createHub } from "./events.js";
-import { MODEL, SYSTEM_PROMPT, TURN_CONTEXT_FILE, startOpencode } from "./opencode.js";
+import { APP, MODEL, SYSTEM_PROMPT, startOpencode, TURN_CONTEXT_FILE } from "./opencode.js";
 
-const PORT = Number(process.env.EXO_SERVER_PORT ?? process.env.MAP_CHAT_PORT ?? 4098);
-/** 监听地址：默认只听本机；演示要局域网访问设 EXO_HOST=0.0.0.0（无鉴权，风险自负）。 */
-const HOST = process.env.EXO_HOST ?? "127.0.0.1";
-const ALLOWED_ORIGINS = new Set(
-  (
-    process.env.EXO_CORS_ORIGINS ??
-    "http://localhost:5176,http://127.0.0.1:5176,http://localhost:5177,http://127.0.0.1:5177"
-  ).split(","),
-);
+const PORT = APP.serverPort;
+/** 监听地址：默认只听本机；演示要局域网访问改 exo.config.json 的 server.host（无鉴权，风险自负）。 */
+const HOST = APP.host;
+const ALLOWED_ORIGINS = new Set(APP.corsOrigins);
 
 function json(res: http.ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
@@ -123,6 +118,7 @@ async function health() {
   return {
     ready: mcp["exo-cap"] === "connected",
     opencode: { url: opencode.url, model: `${MODEL.providerID}/${MODEL.modelID}` },
+    configFile: APP.configFile,
     mcp,
     mcpError,
     sseClients: hub.clientCount(),
