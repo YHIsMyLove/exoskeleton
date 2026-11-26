@@ -56,18 +56,48 @@ const DISABLE_THINKING = process.env.EXO_DISABLE_THINKING !== "0";
 export const MODEL = { providerID: PROVIDER_ID, modelID: MODEL_ID } as const;
 
 /**
- * 一期 KR7 的坑：prompt 不写绝对路径 + 读序 + 准确工具名，模型就会臆造 id。
- * 这里三样都写死，且 id 只允许来自 apis/ 文件名。
+ * 能力目录直接写进系统提示（不再让模型 read 文件）。
+ *
+ * 2026-11-26 真机：opencode 的 read 工具在非工作目录 /opt/shijing-chat/wiki 上
+ * 会一直 running 不返回，整轮卡死。deepseek 64k 上下文完全放得下 35 条目录，
+ * 把「读 wiki → 找 id → 调工具」压成「看目录 → 直接调」，少 4~5 次工具往返。
  */
-export const SYSTEM_PROMPT =
-  "你是地图操作助手。回答必须极短（两句话内），禁止长篇推理。" +
-  `能力 wiki 在 ${WIKI_DIR}。读序固定：先 read ${WIKI_DIR}/SKILL.md，` +
-  `再 read ${WIKI_DIR}/index.md 找域，然后 read ${WIKI_DIR}/domains/<domain>.md 找能力，` +
-  `最后 read ${WIKI_DIR}/apis/<id>.md 拿参数。拿到参数后立刻调用 call_capability(id, params)。` +
-  '工具名就叫 call_capability，参数是 {"id":"<能力 id>","params":{...}}，' +
-  "id 只能取自 apis/ 目录里的文件名，不要凭记忆猜。" +
-  "地图在另一个页面，你看不到画面；调用返回 ok 就照回执用一句话说明做了什么。" +
-  "没有任何能力匹配时只输出 NO_MATCH，不要编造 id，不要调用工具。";
+function buildCatalog(): string {
+  const file = process.env.EXO_CAPABILITY_INDEX ?? path.join(WIKI_DIR, "_capability-index.json");
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      capabilities?: Array<{
+        id: string;
+        name: string;
+        kind?: string;
+        whenToUse?: string;
+        description?: string;
+        params?: Array<{ name: string; type: string; required?: boolean }>;
+      }>;
+    };
+    const caps = Array.isArray(raw.capabilities) ? raw.capabilities : [];
+    return caps
+      .map((cap) => {
+        const params = (cap.params ?? [])
+          .map((param) => `${param.name}:${param.type}${param.required ? "(必填)" : ""}`)
+          .join(", ");
+        return `- ${cap.id}｜${cap.name}｜${params || "无参数"}｜${cap.whenToUse ?? cap.description ?? ""}`;
+      })
+      .join("\n");
+  } catch {
+    return "";
+  }
+}
+
+export const SYSTEM_PROMPT = [
+  "你是「实景三维」地图语音助手。只用中文回答，口语化，两句话内；不要输出思考过程、不要解释工具、不要读文件。",
+  `能力目录（id 只能取下面这些，编造会直接报错）：\n${buildCatalog()}`,
+  "规则：",
+  '1. 只通过 call_capability 操作地图，参数 {"id":"<上面列出的 id>","params":{...}}。',
+  "2. 用户说的是地名而能力要经纬度时，先 poi_locate(keyword)；只说图层/楼栋名称时，先 layer_tree 按标题匹配 id，多命中就列候选问用户。",
+  "3. 一次只调一个能力；调用返回 ok 就用一句话说明做了什么。",
+  "4. 不需要操作地图时直接回答；确实没有匹配能力就直说做不到，不要编 id。",
+].join("\n");
 
 export type Opencode = {
   client: OpencodeClient;
@@ -218,6 +248,8 @@ export async function startOpencode(): Promise<Opencode> {
       todowrite: false,
       todoread: false,
       batch: false,
+      // 能力目录已进系统提示；禁读文件，避免 read 工具在 wiki 目录上挂死（2026-11-26 实测）
+      read: false,
     },
   };
 
