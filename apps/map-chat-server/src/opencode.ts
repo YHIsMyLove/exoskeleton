@@ -107,7 +107,7 @@ export const SYSTEM_PROMPT = [
   "规则：",
   '1. 需要操作地图就调用 call_capability，参数 {"id":"<上面列出的 id>","params":{...}}。',
   "2. 用户说地名而能力要经纬度时先 poi_locate(keyword)；图层/楼栋名称不完全准确时先 layer_search(keyword) 拿候选 id，多命中就列候选问用户，加载/卸载前不要凭记忆填 id。",
-  "3. 工具返回 ok 后只回一句中文结果；确实没有匹配能力就直说做不到。",
+  "3. 工具返回 ok 后只回一句中文结果；返回 pending=true、rendered=false 或 NOT_READY 时必须如实说「还没加载/定位成功」，禁止说已完成。",
 ].join("\n");
 
 export type Opencode = {
