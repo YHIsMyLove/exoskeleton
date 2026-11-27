@@ -110,9 +110,10 @@ const rawText = (raw: RawData): string =>
  * 单活动页面语义（2026-11-26 真机修正）：登记所有页面，但请求只发给「活动页面」；
  * 旧实现是「最后连上的接管」，于是用户在后台标签上刷新一次，调用就全落到看不见的页面上，
  * AI 报成功而画面没反应。现在：
- *   - 连接即接管（老页面不发 hello，保持既有语义）；
- *   - hello 自带 `visible:false` 时把活动页还给可见的页面；
- *   - 活动页面断开时自动回落到最近活跃的存活页面，只有全都没了才报「页面未连接」。
+ *   - 活动页必须自报可见（`hello.visible !== false`）；新连接不抢已自报可见的活动页；
+ *   - hello 自带 `visible:false` 时把活动页还给可见的页面，一个可见的都没有就清空；
+ *   - 活动页面断开时自动回落到最近活跃的可见页面；没有可见页时 call() 直接返回 NO_PAGE，
+ *     而不是静默打到隐藏标签上。
  */
 export async function startBridge(
   port: number,
@@ -151,7 +152,8 @@ export async function startBridge(
    */
   const pickPage = (): PageEntry | undefined => {
     const current = active === undefined ? undefined : pages.get(active);
-    if (current && alive(current.socket)) return current;
+    // 已知可见性的页面必须自报可见；不发 hello 的老页面只在它自己是 active 时才收请求
+    if (current && alive(current.socket) && (current.info.legacy || current.visible)) return current;
     let newest: PageEntry | undefined;
     for (const entry of pages.values()) {
       if (!alive(entry.socket) || !entry.visible) continue;
@@ -172,7 +174,8 @@ export async function startBridge(
   };
 
   wss.on("connection", (socket) => {
-    // 连接即接管（老页面不发 hello，保持既有语义）；hello 里带 visible:false 会还回去
+    // 新连接不抢已自报可见的活动页（后台标签连上/刷新不该把调用从用户正在看的页面抢走）；
+    // 老页面不发 hello，保持「最后连上的接管」的旧语义。
     const entry: PageEntry = {
       socket,
       info: { app: undefined, legacy: true, capabilities: new Map() },
@@ -181,7 +184,10 @@ export async function startBridge(
       lastSeen: Date.now(),
     };
     pages.set(socket, entry);
-    active = socket;
+    const currentActive = active === undefined ? undefined : pages.get(active);
+    const activeUsable =
+      currentActive !== undefined && alive(currentActive.socket) && currentActive.visible;
+    if (!activeUsable) active = socket;
     socket.on("message", (raw) => {
       let message: Record<string, unknown>;
       try {
@@ -215,11 +221,10 @@ export async function startBridge(
           // 前台标签直接认领（页面切回可见时会重发 hello）
           active = socket;
         } else if (active === socket) {
-          // 后台标签刚连上就自报不可见：把活动页还给可见的那个
-          const visibleOne = [...pages.values()].find(
+          // 后台标签自报不可见：把活动页还给可见的那个；一个可见的都没有就清空，调用改报 NO_PAGE
+          active = [...pages.values()].find(
             (page) => page !== entry && page.visible && alive(page.socket),
-          );
-          if (visibleOne) active = visibleOne.socket;
+          )?.socket;
         }
         socket.send(
           JSON.stringify({
