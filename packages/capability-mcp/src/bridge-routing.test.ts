@@ -122,4 +122,57 @@ describe("bridge 可见性路由", () => {
 
     expect((await bridge.call("camera_zoom_in", {})).result).toEqual({ from: "legacy" });
   });
+
+  it("活动页被 hello:false 顶掉后，能回落到另一个可见页", async () => {
+    const bridge = await startBridge(0, 5000);
+    cleanups.push(() => bridge.close());
+
+    const hitsA: string[] = [];
+    const pageA = await connectPage(bridge.port, (raw) => {
+      const req = raw as { id: string; name?: string };
+      if (typeof req.name !== "string") return;
+      hitsA.push(req.name);
+      pageA.send(JSON.stringify({ id: req.id, ok: true, result: { from: "A" } }));
+    });
+    cleanups.push(() => pageA.terminate());
+    hello(pageA, true);
+    await tick();
+
+    const pageB = await connectPage(bridge.port, (raw) => {
+      const req = raw as { id: string; name?: string };
+      if (typeof req.name !== "string") return;
+      pageB.send(JSON.stringify({ id: req.id, ok: true, result: { from: "B" } }));
+    });
+    cleanups.push(() => pageB.terminate());
+    hello(pageB, true);
+    await tick();
+    expect((await bridge.call("camera_zoom_in", {})).result).toEqual({ from: "B" });
+
+    // B 切后台：应回落到可见的 A，而不是清空活动页变成 NO_PAGE
+    hello(pageB, false);
+    await tick();
+    expect((await bridge.call("camera_zoom_in", {})).result).toEqual({ from: "A" });
+    expect(hitsA).toEqual(["camera_zoom_in"]);
+  });
+
+  it("legacy 活动页被新页 hello:false 顶掉后，调用仍能路由到 legacy", async () => {
+    const bridge = await startBridge(0, 5000);
+    cleanups.push(() => bridge.close());
+
+    const legacy = await connectPage(bridge.port, (raw) => {
+      const req = raw as { id: string; name?: string };
+      if (typeof req.name !== "string") return;
+      legacy.send(JSON.stringify({ id: req.id, ok: true, result: { from: "legacy" } }));
+    });
+    cleanups.push(() => legacy.terminate());
+    await tick();
+
+    // 新页面连上并自报不可见：旧实现会把活动页抢走后清空，跌成 NO_PAGE
+    const pageB = await connectPage(bridge.port, () => {});
+    cleanups.push(() => pageB.terminate());
+    hello(pageB, false);
+    await tick();
+
+    expect((await bridge.call("camera_zoom_in", {})).result).toEqual({ from: "legacy" });
+  });
 });

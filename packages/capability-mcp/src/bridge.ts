@@ -110,10 +110,10 @@ const rawText = (raw: RawData): string =>
  * 单活动页面语义（2026-11-26 真机修正）：登记所有页面，但请求只发给「活动页面」；
  * 旧实现是「最后连上的接管」，于是用户在后台标签上刷新一次，调用就全落到看不见的页面上，
  * AI 报成功而画面没反应。现在：
- *   - 活动页必须自报可见（`hello.visible !== false`）；新连接不抢已自报可见的活动页；
- *   - hello 自带 `visible:false` 时把活动页还给可见的页面，一个可见的都没有就清空；
+ *   - 活动页要能接请求：存活，且老页面（可见性未知）或自报可见；新连接只让「已知可见」的活动页拦住；
+ *   - hello 自带 `visible:false` 时把活动页还给另一个可用页（含 legacy）；一个可用的都没有就清空；
  *   - 活动页面断开时自动回落到最近活跃的可见页面；没有可见页时 call() 直接返回 NO_PAGE，
- *     而不是静默打到隐藏标签上。
+ *     而不是静默打到隐藏标签上（老页面只在它自己就是活动页时才收请求）。
  */
 export async function startBridge(
   port: number,
@@ -147,13 +147,18 @@ export async function startBridge(
 
   const alive = (socket: WebSocket): boolean => socket.readyState === WebSocket.OPEN;
   /**
-   * 回落到「自报可见」的页面。不发 hello 的老页面 visible=false（未知即不可信），
-   * 只在它自己就是活动页面时才会收到请求——否则又会出现「调用落在看不见的标签上，AI 报完成但画面没动」。
+   * 能接请求的页面：存活，且（老页面可见性未知 → 按可用处理）或自报可见。
+   * legacy 活动页必须算可用：否则新连接把它抢走后、新页又自报不可见，就会跌到 NO_PAGE。
+   */
+  const usable = (entry: PageEntry | undefined): entry is PageEntry =>
+    entry !== undefined && alive(entry.socket) && (entry.info.legacy || entry.visible);
+  /**
+   * 回落到「自报可见」的页面。不发 hello 的老页面可见性未知（不可信），回落时不选它——
+   * 否则又会出现「调用落在看不见的标签上，AI 报完成但画面没动」。
    */
   const pickPage = (): PageEntry | undefined => {
     const current = active === undefined ? undefined : pages.get(active);
-    // 已知可见性的页面必须自报可见；不发 hello 的老页面只在它自己是 active 时才收请求
-    if (current && alive(current.socket) && (current.info.legacy || current.visible)) return current;
+    if (usable(current)) return current;
     let newest: PageEntry | undefined;
     for (const entry of pages.values()) {
       if (!alive(entry.socket) || !entry.visible) continue;
@@ -185,9 +190,10 @@ export async function startBridge(
     };
     pages.set(socket, entry);
     const currentActive = active === undefined ? undefined : pages.get(active);
-    const activeUsable =
+    // 只有「已知可见」的活动页才拦住新连接；老页面可见性未知，保持「最后连上的接管」旧语义
+    const activeBlocksTakeover =
       currentActive !== undefined && alive(currentActive.socket) && currentActive.visible;
-    if (!activeUsable) active = socket;
+    if (!activeBlocksTakeover) active = socket;
     socket.on("message", (raw) => {
       let message: Record<string, unknown>;
       try {
@@ -221,10 +227,8 @@ export async function startBridge(
           // 前台标签直接认领（页面切回可见时会重发 hello）
           active = socket;
         } else if (active === socket) {
-          // 后台标签自报不可见：把活动页还给可见的那个；一个可见的都没有就清空，调用改报 NO_PAGE
-          active = [...pages.values()].find(
-            (page) => page !== entry && page.visible && alive(page.socket),
-          )?.socket;
+          // 后台标签自报不可见：把活动页还给另一个可用页（含 legacy）；一个都没有就清空，调用改报 NO_PAGE
+          active = [...pages.values()].find((page) => page !== entry && usable(page))?.socket;
         }
         socket.send(
           JSON.stringify({
