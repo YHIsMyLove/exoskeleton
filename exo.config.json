@@ -23,18 +23,6 @@
   "opencode": {
     "binDir": "",
     "dataDir": "",
-    "configDir": "",
-    "model": {
-      "providerId": "local-qwen",
-      "modelId": "qwen3.5-4b",
-      "displayName": "local-qwen",
-      "baseURL": "http://127.0.0.1:8090/v1",
-      "apiKey": "none",
-      "enableThinking": false,
-      "contextLimit": 32768,
-      "outputLimit": 2048
-    },
-    "systemPrompt": "",
-    "systemPromptFile": "config/system-prompt.txt"
+    "configDir": ""
   }
 }
