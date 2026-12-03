@@ -1,6 +1,9 @@
-import re, sys
+import os, re, sys
 
-path = r"C:\Program Files\nodejs\node_modules\opencode-ai\bin\opencode.exe"
+bin_dir = os.environ.get("OPENCODE_BIN")
+if not bin_dir:
+    sys.exit("请设置 OPENCODE_BIN 指向 opencode v1.19.3 的 bin 目录")
+path = os.path.join(bin_dir, "opencode.exe")
 data = open(path, "rb").read()
 
 pats = sys.argv[1:] or ["chat_template_kwargs", "extraBody", "openai-compatible"]

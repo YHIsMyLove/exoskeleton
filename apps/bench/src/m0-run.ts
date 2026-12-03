@@ -13,7 +13,7 @@
  *   --out-prefix=m0-a-v2  结果目录名前缀
  *   --base-url / --model / --out-root / --max-runs 同原环境变量
  * 环境变量：
- *   M0_BASE_URL  默认 http://192.168.3.166:8090/v1
+ *   M0_BASE_URL  默认 http://127.0.0.1:8090/v1
  *   M0_MODEL     默认 qwen3.5-4b
  *   M0_TREE      导航文档树根目录
  *   M0_OUT       结果输出根目录，默认 apps/bench/results
@@ -22,6 +22,7 @@
  */
 
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,9 +49,9 @@ const flag = (name: string, fallbackEnv?: string): string | undefined => {
   return direct && direct.length > 0 ? direct : fallbackEnv ? env(fallbackEnv) : undefined;
 };
 
-const BASE_URL = (flag("base-url", "M0_BASE_URL") ?? "http://192.168.3.166:8090/v1").replace(/\/+$/, "");
+const BASE_URL = (flag("base-url", "M0_BASE_URL") ?? "http://127.0.0.1:8090/v1").replace(/\/+$/, "");
 const MODEL = flag("model", "M0_MODEL") ?? "qwen3.5-4b";
-const TREE_DIR = flag("wiki-root", "M0_TREE") ?? "C:\\Users\\lenovo\\AppData\\Local\\Temp\\exo-nav-kr3";
+const TREE_DIR = flag("wiki-root", "M0_TREE") ?? path.join(os.tmpdir(), "exo-nav-kr3");
 const OUT_ROOT = flag("out-root", "M0_OUT") ?? path.join(APP_DIR, "results");
 const OUT_PREFIX = flag("out-prefix") ?? "m0";
 

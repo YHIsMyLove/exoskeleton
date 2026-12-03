@@ -1,11 +1,15 @@
 // 负向测试：直接按 MCP 协议打真实 dist（非 shim），验证缺 pathParams 时不发请求
 import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const proc = spawn("node", ["D:/0-projects/exoskeleton/packages/mcp/dist/index.js"], {
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+
+const proc = spawn("node", [path.join(ROOT, "packages/mcp/dist/index.js")], {
   env: {
     ...process.env,
     EXO_BASE_URL: "http://127.0.0.1:18081",
-    EXO_WIKI_DIR: "D:/0-projects/exoskeleton/integration/smoke/artifacts/flat",
+    EXO_WIKI_DIR: path.join(ROOT, "integration/smoke/artifacts/flat"),
   },
   stdio: ["pipe", "pipe", "pipe"],
 });

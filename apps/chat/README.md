@@ -1,6 +1,6 @@
 # chat · 对话操作 newapi 的前端
 
-Vite + 原生 TS + DOM，零框架，和 `apps/voice` 同一风格。消费 `chat-server` 的 SSE，演示「中文提问 → 模型读 wiki → `call_api` → 133 真实数据」。
+Vite + 原生 TS + DOM，零框架，和 `apps/voice` 同一风格。消费 `chat-server` 的 SSE，演示「中文提问 → 模型读 wiki → `call_api` → newapi 真实数据」。
 
 ## 启动
 

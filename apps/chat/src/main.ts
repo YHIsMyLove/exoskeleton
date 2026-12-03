@@ -3,7 +3,7 @@ import "./style.css";
 const API_BASE = "http://127.0.0.1:4097";
 const SUGGESTIONS = ["查看系统状态", "有什么公告", "列出定价信息"];
 const WELCOME =
-  "你好，我是 API 助手。可以帮你查 newapi（133）的只读信息，比如系统状态、公告、定价。每次查询我都会调用 call_api，右侧能看到调用轨迹。";
+  "你好，我是 API 助手。可以帮你查 newapi 的只读信息，比如系统状态、公告、定价。每次查询我都会调用 call_api，右侧能看到调用轨迹。";
 
 type ToolState = {
   status: "pending" | "running" | "completed" | "error";

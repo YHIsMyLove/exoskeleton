@@ -1,11 +1,15 @@
-// 真实 dist + gen-auto wiki + 真实 133 的端到端协议探针
+// 真实 dist + gen-auto wiki + 真实 newapi 的端到端协议探针
 import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const proc = spawn("node", ["D:/0-projects/exoskeleton/packages/mcp/dist/index.js"], {
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+
+const proc = spawn("node", [path.join(ROOT, "packages/mcp/dist/index.js")], {
   env: {
     ...process.env,
-    EXO_BASE_URL: "http://192.168.3.133:9000",
-    EXO_WIKI_DIR: "D:/0-projects/exoskeleton/integration/fixtures/gen-auto",
+    EXO_BASE_URL: process.env.NEWAPI_BASE_URL ?? "http://127.0.0.1:9000",
+    EXO_WIKI_DIR: path.join(ROOT, "integration/fixtures/gen-auto"),
     EXO_AUTH_TYPE: "none",
   },
   stdio: ["pipe", "pipe", "pipe"],

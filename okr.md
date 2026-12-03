@@ -36,7 +36,7 @@
 - 2026-11-17 立项。宿主定 opencode。
 - 2026-11-17 KR1 交付：骨架建成，`pnpm install` / `-r build` / `-r test`(55 passed) / `-r typecheck` / `lint` 全绿；4 模块逐字节比对 IDENTICAL，`auth-binder.ts` 仅改 1 行（AuthType 内联）。小沈审核中。
 - 2026-11-17 宿主开销实测：opencode 固定注入 7,160 token（模板 2,133 / 环境 85 / AGENTS.md 2,068 / 30 skill 描述 2,874 / 工具 ≥510）；Mastra(gaea) 约 6,456，但框架自身附加为 0。结论：**opencode 固有仅 2.7k，其余 4.5k 来自本地全局配置，M0 必须用精简 profile**。
-- 2026-11-17 本机推理环境：llama.cpp(Vulkan 无 CUDA) 已装、RTX 3050 8GB、无任何 gguf 权重、ollama 未装。opencode.json 已有 `qwen166` provider → `http://192.168.3.166:8090/v1`，模型 `qwen3.5-4b`，context 32768。
+- 2026-11-17 本机推理环境：llama.cpp(Vulkan 无 CUDA) 已装、RTX 3050 8GB、无任何 gguf 权重、ollama 未装。opencode.json 已有 `qwen166` provider → `http://<your-qwen-host>:8090/v1`，模型 `qwen3.5-4b`，context 32768。
 - 2026-11-17 KR1 小沈审核：**放行**。8 文件字节级一致，允许差异仅 `auth-binder.ts:1` 一处。发现 1 条 `[继承]` P0 + 6 条 P1 + 6 条 P2，全部登记转入本节「KR3 前置必修」。
 - 2026-11-17 KR2 终审通过（小沈三审闭环）：index 按字节分页，真实 spec 732B，最坏 5 页 ≤2048B（2007B）；`MAX_GROUPS` 断崖已删除。commit `744571b`，107 tests 绿。遗留 3 条 P2（真实 spec 用例不断言字节、slice 按 UTF-16 切、128 常量无断言锁）。
 - 2026-11-17 **M0 样本局限（重要）**：标注 gold 时发现该 spec 只有「提交识别任务（按类型）」+「按 task_id 通用查询」+「智能报表」三类能力，**无按域检索任务列表、无文件上传、无模型纳管、无审计/错误日志**。导致 20 条 query 中 6 条只能落到同一个通用接口 `ImageTaskResultQuery`，top-1 区分度被稀释。处置：不换 spec 先跑完，但结论须预先声明该局限；若 A/B 拉不开差距，第一怀疑对象是样本区分度而非机制。
@@ -81,7 +81,7 @@
 - **不碰已验收的 `packages/core`**（104 tests / 三轮复审）；能力 wiki 生成器新建 `packages/capability-core`（数据源不同，避免污染）。
 - 桥接方式：**WebSocket / postMessage 桥**（用户拍板）；页面启 WS 客户端连本地 server，MCP 经 WS 调页面函数。
 - 注册形态：**自定义 JSON 标准 + MCP**（用户拍板）；标准借鉴 WebMCP 字段（name/description/inputSchema/whenToUse），极简版不被草案绑定。
-- 模型：166 的 qwen3.5-4b；对话页复用 `apps/chat` + `apps/chat-server`（换配置）。
+- 模型：本机模型服务的 qwen3.5-4b；对话页复用 `apps/chat` + `apps/chat-server`（换配置）。
 - 地图能力 6~8 个典型操作；页面侧栏带操作日志（可视化验证 AI 的操作）。
 
 ## 第二期 KR

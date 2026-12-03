@@ -1,7 +1,7 @@
 # 变体实验：判断 arguments={} 是模型问题还是 schema 结构问题（llama.cpp grammar 约束）
-import json, urllib.request, copy
+import json, os, urllib.request, copy
 
-BASE = "http://192.168.3.166:8090/v1/chat/completions"
+BASE = os.environ.get("QWEN_BASE_URL", "http://127.0.0.1:8090/v1") + "/chat/completions"
 INDEX = """- [proxy_tasks_operation_ImageTaskStatusQuery] GET /gaeaAI/AI/tasks/operation/ImageTaskStatusQuery/{task_id} — 影像图像任务进度查询 — 必填：task_id
 - [proxy_tasks_operation_ImageTaskCancel] POST /gaeaAI/AI/tasks/operation/ImageTaskCancel/{task_id} — 影像图像任务取消 — 必填：task_id
 """

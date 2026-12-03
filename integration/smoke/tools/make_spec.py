@@ -1,8 +1,10 @@
 # 从旧 _api-index.json 反推一份最小 OpenAPI 3.0 spec（operationId=id），
 # 用于复跑生成器、验证 pathParams 新字段；不改 packages/**，只写 smoke 目录。
-import json, os, collections
+import json, os, collections, sys
 
-src = r"C:\Users\lenovo\AppData\Local\Temp\exo-auto-20261117\_api-index.json"
+src = os.environ.get("EXO_API_INDEX")
+if not src:
+    sys.exit("请设置 EXO_API_INDEX 指向旧的 _api-index.json（含 apis[].requiredParams）")
 out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "artifacts")
 os.makedirs(out_dir, exist_ok=True)
 

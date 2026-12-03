@@ -27,7 +27,7 @@
 | `opencode.json` | 项目级配置：只挂 `qwen166` 与 `exo` MCP，只开 `read` + `call_api` |
 | `.xdg/` | 空目录，用 `XDG_CONFIG_HOME` 顶掉用户全局配置（3 provider / 30 skill 全部不加载） |
 | `mock/server.mjs` | 18081，2 个端点 + 请求落 `logs/mock-requests.jsonl` |
-| `proxy/server.mjs` | 18090 → 166:8090，抓真实请求体/响应体，用于判断模型发了什么 |
+| `proxy/server.mjs` | 18090 → `<your-qwen-host>:8090`（`UPSTREAM` 可覆盖），抓真实请求体/响应体，用于判断模型发了什么 |
 | `shim/server.mjs` | 复用 `packages/mcp/dist` 的 handler，只把 schema 换成扁平版（不改 packages/**） |
 | `smoke-shim/` | 指向 shim 的同一套配置，落地跑通的那一轮 |
 

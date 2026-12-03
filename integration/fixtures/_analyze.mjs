@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const dir = 'D:/0-projects/exoskeleton/integration/fixtures';
+const dir = path.dirname(fileURLToPath(import.meta.url));
 const files = ['newapi-api.json', 'newapi-relay.json'];
 const METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
 // 疑似真实密钥：sk- 后跟 16+ 位；JWT eyJ...；长 hex/base64 token 32+

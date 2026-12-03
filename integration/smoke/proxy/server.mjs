@@ -1,11 +1,11 @@
-// 观察用反向代理：把 opencode 的模型请求原样转发到 166，并把请求体落到 jsonl
+// 观察用反向代理：把 opencode 的模型请求原样转发到 UPSTREAM（默认本机 8090），并把请求体落到 jsonl
 // 目的：确认 opencode 到底有没有把 chat_template_kwargs / tools 发出去
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 
 const PORT = 18090;
-const UPSTREAM = process.env.UPSTREAM ?? "http://192.168.3.166:8090";
+const UPSTREAM = process.env.UPSTREAM ?? "http://127.0.0.1:8090";
 const LOG = path.join(import.meta.dirname, "..", "logs", "model-requests.jsonl");
 const LOG_RESP = path.join(import.meta.dirname, "..", "logs", "model-responses.jsonl");
 const LOG_FULL = path.join(import.meta.dirname, "..", "logs", "tools-schema.jsonl");

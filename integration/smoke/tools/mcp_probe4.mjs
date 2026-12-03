@@ -1,15 +1,18 @@
 // 终验：候选 id 文案 + 耗时 + 向后兼容（真实 dist，非 shim）
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const MOCK_LOG = "D:/0-projects/exoskeleton/integration/smoke/logs/mock-requests.jsonl";
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const MOCK_LOG = path.join(ROOT, "integration/smoke/logs/mock-requests.jsonl");
 const count = () => (fs.existsSync(MOCK_LOG) ? fs.readFileSync(MOCK_LOG, "utf8").trim().split("\n").filter(Boolean).length : 0);
 
-const proc = spawn("node", ["D:/0-projects/exoskeleton/packages/mcp/dist/index.js"], {
+const proc = spawn("node", [path.join(ROOT, "packages/mcp/dist/index.js")], {
   env: {
     ...process.env,
     EXO_BASE_URL: "http://127.0.0.1:18081",
-    EXO_WIKI_DIR: "D:/0-projects/exoskeleton/integration/smoke/artifacts/flat",
+    EXO_WIKI_DIR: path.join(ROOT, "integration/smoke/artifacts/flat"),
   },
   stdio: ["pipe", "pipe", "pipe"],
 });

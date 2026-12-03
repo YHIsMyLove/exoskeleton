@@ -6,8 +6,30 @@ import { type Config, createOpencode, type OpencodeClient } from "@opencode-ai/s
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
-/** 旧 V2 CLI 在 PATH 前面，必须前置 v1.19.3 本体目录（sdk-probe 实测）。 */
-const OPENCODE_BIN_DIR = "C:/Program Files/nodejs/node_modules/opencode-ai/bin";
+/** 读仓库根的 .env.local / .env（可选）；已存在的环境变量优先，文件缺失静默跳过。 */
+function loadLocalEnv(): void {
+  for (const name of [".env.local", ".env"]) {
+    try {
+      process.loadEnvFile(path.join(ROOT, name));
+    } catch {
+      // 没有这个文件是常态：部署环境直接注入环境变量。
+    }
+  }
+}
+
+/** 地址没有内网默认值：缺了直接报可读错误，避免悄悄连本地端口空转。 */
+function requiredEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`请设置 ${name}（见 .env.example，可复制为 .env.local）`);
+  return value;
+}
+
+/** 旧 V2 CLI 在 PATH 前面，必须前置 v1.19.3 本体目录（sdk-probe 实测）；缺失时直接报可读错误。 */
+function opencodeBinDir(): string {
+  const dir = process.env.OPENCODE_BIN?.trim();
+  if (!dir) throw new Error("请设置 OPENCODE_BIN 指向 opencode v1.19.3 的 bin 目录（见 .env.example）");
+  return dir;
+}
 /** 全局 opencode.json 的 V2 permissions 会让 v1.19.3 校验失败，用空 XDG 目录隔离。 */
 const XDG_DIR = path.join(ROOT, "apps/chat-server/.xdg");
 const MCP_ENTRY = path.join(ROOT, "packages/mcp/dist/index.js");
@@ -39,9 +61,10 @@ function freePort(): Promise<number> {
 
 /** 起一个进程级共享的 opencode server；配置经 OPENCODE_CONFIG_CONTENT 注入，不改全局文件。 */
 export async function startOpencode(): Promise<Opencode> {
+  loadLocalEnv();
   fs.mkdirSync(path.join(XDG_DIR, "opencode"), { recursive: true });
   fs.writeFileSync(path.join(XDG_DIR, "opencode", "opencode.json"), "{}");
-  process.env.PATH = `${OPENCODE_BIN_DIR};${process.env.PATH ?? ""}`;
+  process.env.PATH = [opencodeBinDir(), process.env.PATH ?? ""].join(path.delimiter);
   process.env.XDG_CONFIG_HOME = XDG_DIR;
 
   const config: Config = {
@@ -53,7 +76,7 @@ export async function startOpencode(): Promise<Opencode> {
         name: "qwen166",
         npm: "@ai-sdk/openai-compatible",
         options: {
-          baseURL: "http://192.168.3.166:8090/v1",
+          baseURL: requiredEnv("QWEN_BASE_URL"),
           apiKey: "none",
           chat_template_kwargs: { enable_thinking: false },
         },
@@ -71,7 +94,7 @@ export async function startOpencode(): Promise<Opencode> {
       exo: {
         type: "local",
         command: [process.execPath, MCP_ENTRY],
-        environment: { EXO_BASE_URL: "http://192.168.3.133:9000", EXO_WIKI_DIR: WIKI_DIR },
+        environment: { EXO_BASE_URL: requiredEnv("NEWAPI_BASE_URL"), EXO_WIKI_DIR: WIKI_DIR },
         enabled: true,
       },
     },

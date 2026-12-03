@@ -1,17 +1,23 @@
 // 只用于 smoke 验证的 MCP shim：handler 完全复用 packages/mcp/dist，
 // 仅把 call_api 的 inputSchema 换成 llama.cpp grammar 友好的扁平版（去掉 anyOf 与 type 数组）。
 // 不改动 packages/** 一行代码。
-import { StdioServerTransport } from "file:///D:/0-projects/exoskeleton/packages/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js";
-import { Server } from "file:///D:/0-projects/exoskeleton/packages/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js";
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from "file:///D:/0-projects/exoskeleton/packages/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const DIST = "file:///D:/0-projects/exoskeleton/packages/mcp/dist/";
-const { loadConfig } = await import(DIST + "config.js");
-const { readApiIndex } = await import(DIST + "api-index.js");
-const { runCallApi } = await import(DIST + "tool.js");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const sdk = (file) =>
+  pathToFileURL(
+    path.join(ROOT, "packages/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm", file),
+  ).href;
+const { StdioServerTransport } = await import(sdk("server/stdio.js"));
+const { Server } = await import(sdk("server/index.js"));
+const { CallToolRequestSchema, ListToolsRequestSchema } = await import(sdk("types.js"));
+
+const loadDist = (file) =>
+  import(pathToFileURL(path.join(ROOT, "packages/mcp/dist", file)).href);
+const { loadConfig } = await loadDist("config.js");
+const { readApiIndex } = await loadDist("api-index.js");
+const { runCallApi } = await loadDist("tool.js");
 
 const config = loadConfig();
 const wikiDir = process.env.EXO_WIKI_DIR?.trim() || undefined;

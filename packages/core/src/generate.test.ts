@@ -1,15 +1,11 @@
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { generate, resolveMode } from "./generate.js";
 
-/** 本机现成的 OpenAPI 3.x spec，优先用第一份存在的。 */
-const REAL_SPECS = [
-  "D:/0-projects/gaea-ai/gaea-ai/docs/动态接口服务_Apifox导入.json",
-  "D:/0-projects/gaea-ai/gaea-ai/docs/openapi-task.apifox.json",
-];
+// 可选：指向本机真实 OpenAPI spec，没有就走内联兜底
+const REAL_SPEC = process.env.EXOSKELETON_SPEC;
 
 /** 本机找不到 spec 时的最小兜底：3 个域 6 个接口。 */
 const INLINE_SPEC = JSON.stringify({
@@ -60,7 +56,7 @@ const INLINE_SPEC = JSON.stringify({
 });
 
 async function pickSpec(dir: string): Promise<string> {
-  const found = process.env.EXOSKELETON_SPEC ?? REAL_SPECS.find((path) => existsSync(path));
+  const found = REAL_SPEC;
   if (found) return found;
   const file = join(dir, "inline-openapi.json");
   await writeFile(file, INLINE_SPEC, "utf8");

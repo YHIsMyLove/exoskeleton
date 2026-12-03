@@ -2,10 +2,9 @@ import json, os, shutil
 
 base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 cfg = json.load(open(os.path.join(base, "opencode.json"), encoding="utf-8"))
-cfg["mcp"]["exo"]["command"] = [
-    "node",
-    "D:/0-projects/exoskeleton/integration/smoke/shim/server.mjs",
-]
+# 相对 integration/smoke 运行；生成物不含本机绝对路径
+cfg["mcp"]["exo"]["command"] = ["node", "shim/server.mjs"]
+cfg["mcp"]["exo"]["environment"]["EXO_WIKI_DIR"] = "smoke-shim"
 out = os.path.join(base, "smoke-shim")
 os.makedirs(out, exist_ok=True)
 json.dump(cfg, open(os.path.join(out, "opencode.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)

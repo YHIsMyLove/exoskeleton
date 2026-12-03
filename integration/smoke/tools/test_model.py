@@ -1,7 +1,7 @@
-# 直接对 166 的模型做对照实验：同一套 call_api schema，thinking on/off 各跑一次
-import json, urllib.request, sys
+# 直接对模型服务做对照实验：同一套 call_api schema，thinking on/off 各跑一次
+import json, os, urllib.request, sys
 
-BASE = "http://192.168.3.166:8090/v1/chat/completions"
+BASE = os.environ.get("QWEN_BASE_URL", "http://127.0.0.1:8090/v1") + "/chat/completions"
 
 TOOL = {
     "type": "function",

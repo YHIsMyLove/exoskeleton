@@ -1,19 +1,29 @@
 // SDK 协议实测：验证 createOpencode 配置注入 + SSE 事件结构 + MCP 调用
-// 只写本目录，不改全局配置 / packages/**，不装包。
-import { createOpencode } from 'file:///C:/Users/lenovo/.config/opencode/node_modules/@opencode-ai/sdk/dist/index.js';
-import net from 'node:net';
+// 只写临时目录，不改全局配置 / packages/**，不装包。
+// 依赖 chat-server 的 @opencode-ai/sdk；OPENCODE_BIN 指向 opencode v1.19.3 的 bin 目录。
 import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const { createOpencode } = await import(
+  pathToFileURL(path.join(ROOT, 'apps/chat-server/node_modules/@opencode-ai/sdk/dist/index.js')).href
+);
 
 // 关键绕行（不改全局 opencode.json）：
-// 1) spawn("opencode") 会命中 PATH 前部的旧 V2 CLI，必须前置 v1.19.3 本体目录；
+// 1) spawn("opencode") 会命中 PATH 前部的旧 V2 CLI，必须用 OPENCODE_BIN 前置 v1.19.3 本体目录；
 // 2) V1 本体仍会校验 ~/.config/opencode/opencode.json（V2 的 permissions 会报错），
 //    用 XDG_CONFIG_HOME 指向空目录让它读不到该文件；注入配置走 OPENCODE_CONFIG_CONTENT。
-const OPENCODE_BIN_DIR = 'C:/Program Files/nodejs/node_modules/opencode-ai/bin';
-process.env.PATH = OPENCODE_BIN_DIR + ';' + (process.env.PATH ?? '');
-const EMPTY_CFG = 'C:/Users/lenovo/AppData/Local/Temp/opencode/probe-emptycfg/opencode';
+const OPENCODE_BIN = process.env.OPENCODE_BIN?.trim();
+if (!OPENCODE_BIN) throw new Error('请设置 OPENCODE_BIN 指向 opencode v1.19.3 的 bin 目录');
+process.env.PATH = [OPENCODE_BIN, process.env.PATH ?? ''].join(path.delimiter);
+const EMPTY_XDG = path.join(os.tmpdir(), 'opencode', 'probe-emptycfg');
+const EMPTY_CFG = path.join(EMPTY_XDG, 'opencode');
 fs.mkdirSync(EMPTY_CFG, { recursive: true });
-fs.writeFileSync(EMPTY_CFG + '/opencode.json', '{}');
-process.env.XDG_CONFIG_HOME = 'C:/Users/lenovo/AppData/Local/Temp/opencode/probe-emptycfg';
+fs.writeFileSync(path.join(EMPTY_CFG, 'opencode.json'), '{}');
+process.env.XDG_CONFIG_HOME = EMPTY_XDG;
 
 const TAG = '[probe]';
 const log = (...a) => console.log(TAG, ...a);
@@ -31,8 +41,10 @@ function freePort() {
 }
 
 const PORT = await freePort();
-const WIKI_DIR = 'D:/0-projects/exoskeleton/integration/fixtures/gen-auto';
-const MCP_INDEX = 'D:/0-projects/exoskeleton/packages/mcp/dist/index.js';
+const WIKI_DIR = path.join(ROOT, 'integration/fixtures/gen-auto');
+const MCP_INDEX = path.join(ROOT, 'packages/mcp/dist/index.js');
+const QWEN_BASE_URL = process.env.QWEN_BASE_URL ?? 'http://127.0.0.1:8090/v1';
+const NEWAPI_BASE_URL = process.env.NEWAPI_BASE_URL ?? 'http://127.0.0.1:9000';
 
 // 注入配置：只开 qwen166 + read + 我们的 MCP；thinking 双保险（provider options + system prompt）
 const config = {
@@ -44,7 +56,7 @@ const config = {
       name: 'qwen166',
       npm: '@ai-sdk/openai-compatible',
       options: {
-        baseURL: 'http://192.168.3.166:8090/v1',
+        baseURL: QWEN_BASE_URL,
         apiKey: 'none',
         chat_template_kwargs: { enable_thinking: false },
       },
@@ -63,7 +75,7 @@ const config = {
       type: 'local',
       command: [process.execPath, MCP_INDEX],
       environment: {
-        EXO_BASE_URL: 'http://192.168.3.133:9000',
+        EXO_BASE_URL: NEWAPI_BASE_URL,
         EXO_WIKI_DIR: WIKI_DIR,
       },
       enabled: true,

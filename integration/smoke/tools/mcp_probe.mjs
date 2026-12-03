@@ -1,11 +1,15 @@
 // 不经模型，直接按 MCP 协议打 dist/index.js，验证 id 校验与 path 模板行为
 import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const proc = spawn("node", ["D:/0-projects/exoskeleton/packages/mcp/dist/index.js"], {
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+
+const proc = spawn("node", [path.join(ROOT, "packages/mcp/dist/index.js")], {
   env: {
     ...process.env,
     EXO_BASE_URL: "http://127.0.0.1:18081",
-    EXO_WIKI_DIR: "C:/Users/lenovo/AppData/Local/Temp/exo-auto-20261117",
+    EXO_WIKI_DIR: process.env.EXO_WIKI_DIR ?? path.join(ROOT, "integration/fixtures/gen-auto"),
   },
   stdio: ["pipe", "pipe", "pipe"],
 });

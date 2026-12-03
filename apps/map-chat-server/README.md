@@ -1,6 +1,6 @@
 # map-chat-server · 对话操作地图的后端
 
-单进程持有一个共享的 opencode server，把事件流转成浏览器 SSE。模型走 166 的 `qwen166/qwen3.5-4b`，
+单进程持有一个共享的 opencode server，把事件流转成浏览器 SSE。模型走本地 Qwen 服务的 `qwen166/qwen3.5-4b`，
 工具只有一个经 MCP 注入的 `exo-cap`（`call_capability`）。与一期的 `chat-server` 只差配置：
 MCP 换成 `packages/capability-mcp`、wiki 换成能力 wiki、SYSTEM_PROMPT 换读序与工具名。
 
@@ -21,8 +21,11 @@ pnpm --filter @exoskeleton/map-chat-server dev     # http://127.0.0.1:4098
 | WIKI_DIR | `apps/map-chat-server/.cap-wiki`（`EXO_WIKI_DIR`） |
 | SYSTEM_PROMPT | 写明 wiki 绝对路径 + 读序 SKILL→index→domains→apis + 工具名 `call_capability` |
 | provider | `qwen166/qwen3.5-4b`，`chat_template_kwargs.enable_thinking=false` |
+| 模型地址 | `EXO_BASE_URL`，默认 `http://127.0.0.1:8090/v1` |
 | 监听 / CORS | `EXO_HOST`（默认 `127.0.0.1`）、`EXO_SERVER_PORT`（默认 4098）/ `EXO_CORS_ORIGINS`（默认 5176 + 5177 的 localhost 与 127.0.0.1 四个） |
-| opencode bin | `EXO_OPENCODE_BIN_DIR`，默认**空**（靠 PATH）；Windows 演示机设为 `C:\Program Files\nodejs\node_modules\opencode-ai\bin` |
+| opencode bin | `EXO_OPENCODE_BIN_DIR`，默认**空**（靠 PATH）；Windows 演示机设为 opencode v1.19.3 的 `bin` 目录（`…/opencode-ai/bin`） |
+
+> 地址也可以写进仓库根（离线包为包根）的 `.env.local`，进程启动时自动读取；该文件已 gitignore，模板见根目录 `.env.example`。
 
 > `EXO_HOST=0.0.0.0` 才能局域网访问，但本服务**无鉴权**，任何能连上的人都能调 `/api/chat` 与 `/api/confirm`，只在封闭演示网段用。
 

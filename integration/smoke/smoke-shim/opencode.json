@@ -38,11 +38,11 @@
       "type": "local",
       "command": [
         "node",
-        "D:/0-projects/exoskeleton/integration/smoke/shim/server.mjs"
+        "shim/server.mjs"
       ],
       "environment": {
         "EXO_BASE_URL": "http://127.0.0.1:18081",
-        "EXO_WIKI_DIR": "C:/Users/lenovo/AppData/Local/Temp/exo-auto-20261117"
+        "EXO_WIKI_DIR": "smoke-shim"
       },
       "enabled": true
     }
