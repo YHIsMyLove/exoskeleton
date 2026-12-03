@@ -4,7 +4,7 @@ param(
   [switch]$SkipBuild,
   [string]$OutRoot = "dist-offline",
   [string]$OpenCodeSrc = "$env:TEMP\oc1193\node_modules\opencode-ai\bin",
-  [string]$NodeExe = "C:\Program Files\nodejs\node.exe"
+  [string]$NodeExe = (Join-Path $env:ProgramFiles "nodejs\node.exe")
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,7 +28,7 @@ if (-not $SkipBuild) {
 }
 
 Write-Host "[2/8] 复制代码与页面"
-Copy-Item exo.config.json, config, tools, start.bat $Out -Recurse -Force
+Copy-Item exo.config.json, .env.example, tools, start.bat $Out -Recurse -Force
 Copy-Item "$Root\交付说明.md" $Out -Force
 New-Item -ItemType Directory -Force "$Out\apps\map-chat-server", "$Out\apps\map", "$Out\web\map", "$Out\web\chat", "$Out\packages" | Out-Null
 Copy-Item apps\map-chat-server\dist "$Out\apps\map-chat-server\dist" -Recurse -Force

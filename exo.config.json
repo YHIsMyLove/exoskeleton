@@ -23,18 +23,6 @@
   "opencode": {
     "binDir": "",
     "dataDir": "",
-    "configDir": "",
-    "model": {
-      "providerId": "qwen166",
-      "modelId": "qwen3.5-4b",
-      "displayName": "qwen166",
-      "baseURL": "http://192.168.3.166:8090/v1",
-      "apiKey": "none",
-      "enableThinking": false,
-      "contextLimit": 32768,
-      "outputLimit": 2048
-    },
-    "systemPrompt": "",
-    "systemPromptFile": "config/system-prompt.txt"
+    "configDir": ""
   }
 }

@@ -19,7 +19,6 @@ const serverPort = Number(config.server?.port ?? 4098);
 const host = config.server?.host ?? "127.0.0.1";
 const mapPort = Number(config.frontend?.mapPort ?? 5175);
 const chatPort = Number(config.frontend?.chatPort ?? 5176);
-const model = config.opencode?.model ?? {};
 
 /** 开发树用 apps 下的 dist，离线包用 web 目录；两处都探测，显式 env 最优先。 */
 const pick = (envName, packed, source) => {
@@ -81,7 +80,6 @@ async function main() {
       `  地图页   ${mapSrv.url}`,
       `  对话页   ${chatSrv.url}`,
       `  后端     http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${serverPort}  (WS ${config.ws?.port ?? 8099})`,
-      `  模型     ${model.providerId ?? "qwen166"}/${model.modelId ?? "qwen3.5-4b"} ← ${model.baseURL ?? "(未配置)"}`,
       `  配置     ${configFile}`,
       "",
       "  Ctrl+C 停止全部进程。",
