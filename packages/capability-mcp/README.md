@@ -56,10 +56,10 @@ CLI 在 stdin 关闭 / SIGTERM 时立即关 WS 并 `exit(0)`，2s 兜底强退�
   "mcp": {
     "exoskeleton-capability": {
       "type": "local",
-      "command": ["node", "D:/0-projects/exoskeleton/packages/capability-mcp/dist/index.js"],
+      "command": ["node", "<仓库根>/packages/capability-mcp/dist/index.js"],
       "enabled": true,
       "environment": {
-        "EXO_CAPABILITY_INDEX": "D:/0-projects/exoskeleton/<wiki 目录>/_capability-index.json"
+        "EXO_CAPABILITY_INDEX": "<仓库根>/<wiki 目录>/_capability-index.json"
       }
     }
   }

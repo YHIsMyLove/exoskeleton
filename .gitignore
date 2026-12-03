@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.tsbuildinfo
+__pycache__/
 # opencode 隔离配置目录与能力 wiki 产物（运行时生成，任意 app 都可能出现）
 .xdg/
 .cap-wiki/
@@ -17,4 +18,5 @@ integration/smoke/artifacts/
 integration/smoke/logs/
 integration/smoke/proxy/*.log
 .env*
+!.env.example
 .DS_Store

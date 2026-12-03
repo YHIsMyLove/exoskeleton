@@ -27,7 +27,7 @@ EXO_BASE_URL=http://127.0.0.1:8080 node packages/mcp/dist/index.js
   "mcp": {
     "exoskeleton": {
       "type": "local",
-      "command": ["node", "D:/0-projects/exoskeleton/packages/mcp/dist/index.js"],
+      "command": ["node", "<仓库根>/packages/mcp/dist/index.js"],
       "enabled": true,
       "environment": {
         "EXO_BASE_URL": "http://127.0.0.1:8080",
