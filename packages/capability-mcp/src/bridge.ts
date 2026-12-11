@@ -1,6 +1,6 @@
 import { type RawData, WebSocket, WebSocketServer } from "ws";
 import type { CapabilityIndex } from "./capability-index.js";
-import { type KindTimeouts, DEFAULT_KIND_TIMEOUTS, DEFAULT_MAX_CALL_TIMEOUT_MS } from "./config.js";
+import { DEFAULT_KIND_TIMEOUTS, DEFAULT_MAX_CALL_TIMEOUT_MS, type KindTimeouts } from "./config.js";
 
 /** 页面回执：apps/map 的 `{id, ok, result, message}`；新版页面可带标准错误码。 */
 export interface PageReply {
@@ -265,7 +265,8 @@ export async function startBridge(
     timeoutFor: (name) => resolveTimeout(name, pickPage()?.info, policy),
     call: async (name, params) => {
       const target = pickPage();
-      if (!target || target.socket.readyState !== WebSocket.OPEN) return { ok: false, message: NO_PAGE };
+      if (!target || target.socket.readyState !== WebSocket.OPEN)
+        return { ok: false, message: NO_PAGE };
       const msgId = `c${++seq}`;
       const budget = resolveTimeout(name, target.info, policy);
       return new Promise<PageReply>((resolve) => {
