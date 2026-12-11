@@ -10,7 +10,8 @@
     "prestart": "pnpm gen",
     "start": "node dist/index.js",
     "build": "tsc -b",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@exoskeleton/capability-core": "workspace:*",
