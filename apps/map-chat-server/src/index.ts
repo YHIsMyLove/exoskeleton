@@ -82,7 +82,11 @@ function rememberConfirm(sessionID: string, output: string): void {
   if (confirmOwners.size > MAX_TOKENS && oldest !== undefined) confirmOwners.delete(oldest);
 }
 
-type WireToolPart = { type?: string; sessionID?: string; state?: { output?: string; error?: string } };
+type WireToolPart = {
+  type?: string;
+  sessionID?: string;
+  state?: { output?: string; error?: string };
+};
 
 /** 旁路订阅事件流，只为登记 token；不转发、不改 SSE 的既有输出。 */
 async function tapConfirms(): Promise<void> {
