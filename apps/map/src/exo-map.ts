@@ -22,6 +22,7 @@ export interface ExoResult {
 /** 每个能力只接受一个具名参数对象，与 capabilities.json 的 params 一一对应。 */
 export type ExoFn = (args?: Record<string, unknown>) => ExoResult;
 
+/** 键必须与 apps/map/capabilities.json 的 id 一致；pnpm check:capabilities 校验。 */
 export interface ExoApi {
   zoom_in: ExoFn;
   zoom_out: ExoFn;

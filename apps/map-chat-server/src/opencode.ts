@@ -83,8 +83,9 @@ export const MODEL = { providerID: PROVIDER_ID, modelID: MODEL_ID } as const;
  * 会一直 running 不返回，整轮卡死。deepseek 64k 上下文完全放得下 35 条目录，
  * 把「读 wiki → 找 id → 调工具」压成「看目录 → 直接调」，少 4~5 次工具往返。
  */
-function buildCatalog(): string {
-  const file = process.env.EXO_CAPABILITY_INDEX ?? path.join(WIKI_DIR, "_capability-index.json");
+export function buildCatalog(
+  file = process.env.EXO_CAPABILITY_INDEX ?? path.join(WIKI_DIR, "_capability-index.json"),
+): string {
   try {
     const raw = JSON.parse(fs.readFileSync(file, "utf8")) as {
       capabilities?: Array<{

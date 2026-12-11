@@ -26,6 +26,12 @@ Cesium 渲染器的**能力适配位**：这里只放能力声明，不写页面
 - 参数 `type` 只允许 `string | number | boolean`；对象/数组结构写进 `description`。
 - `id` 与上游一字不差，便于和实现侧一一对应。
 
+## 与 apps/map 的边界
+
+- 本目录是**独立的第二份真源**，不被 `map-chat-server` 加载；`apps/map/capabilities.json` 才是当前对话后端的真源。
+- 两份不能合并：能力集与页面实现不同（OpenLayers 8 条 vs Cesium 29 条）。
+- `pnpm check:capabilities`（仓库根）会校验本目录真源 ↔ 生成的 wiki ↔ `ExoCesium*` 接口注册；声明了但未实现的 14 条必须留在 `apps/map-chat-server/src/check-capabilities.ts` 的 `CESIUM_PENDING`，实现后从清单删除。
+
 ## 生成自己的 wiki
 
 `pnpm gen`（在 `apps/cesium-map` 下）→ 读 `./capabilities.json`，写到 `./.cap-wiki`（与 `apps/map` 的 wiki 互不覆盖；可用 `EXO_SPEC` / `EXO_WIKI_OUT` 覆盖默认路径）。

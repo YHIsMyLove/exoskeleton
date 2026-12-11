@@ -15,6 +15,8 @@ pnpm --filter @exoskeleton/map dev   # http://localhost:5175
 
 `zoom_in` `zoom_out` `add_layer` `remove_layer` `draw_start` `draw_clear` `locate` `switch_basemap`
 
+`pnpm check:capabilities`（仓库根）会校验这里的键、`capabilities.json`、生成的 wiki 与 system prompt 能力目录是否一致；漏项或改名残留直接失败。
+
 每个函数签名 `(params?: Record<string, unknown>) => { ok, result?, message }`，参数名与 `params` 一致（如 `zoom_in({ delta: 2 })`）。
 
 ## WS 桥协议
