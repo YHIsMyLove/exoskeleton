@@ -35,7 +35,9 @@ pnpm check:capabilities   # 仓库根；已接入 pnpm test
 
 > 地址也可以写进仓库根（离线包为包根）的 `.env.local`，进程启动时自动读取；该文件已 gitignore，模板见根目录 `.env.example`。
 
-> `EXO_HOST=0.0.0.0` 才能局域网访问，但本服务**无鉴权**，任何能连上的人都能调 `/api/chat` 与 `/api/confirm`，只在封闭演示网段用。
+> `EXO_HOST=0.0.0.0` 才能局域网访问。此时必须配置 `EXO_SERVER_API_KEY`（或回落 `EXO_API_KEY`），
+> 否则进程拒绝启动；所有 `/api/*` 请求需带 `X-API-Key: <密钥>`。本机 `127.0.0.1` 行为不变、无需密钥。
+> 浏览器前端不内置密钥，局域网演示请走反向代理或调用方显式加头。
 
 ## HTTP API
 
