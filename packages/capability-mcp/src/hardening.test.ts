@@ -11,8 +11,7 @@ interface ToolReply {
   content: Array<{ type: string; text?: string }>;
 }
 
-const textOf = (reply: ToolReply): string =>
-  reply.content.map((item) => item.text ?? "").join("");
+const textOf = (reply: ToolReply): string => reply.content.map((item) => item.text ?? "").join("");
 
 function indexOf(entries: CapabilityIndexEntry[]): CapabilityIndex {
   return { ids: entries.map((entry) => entry.id), byId: new Map(entries.map((e) => [e.id, e])) };
@@ -77,9 +76,7 @@ describe("call_capability 安全收口", () => {
   it("危险能力未确认拒绝：只回 NEEDS_CONFIRM，审计记错误码，页面零调用", async () => {
     const dir = mkdtempSync(join(tmpdir(), "exo-audit-"));
     const logFile = join(dir, "audit.log");
-    const index = indexOf([
-      { id: "draw_clear", name: "清空绘制", params: [], danger: true },
-    ]);
+    const index = indexOf([{ id: "draw_clear", name: "清空绘制", params: [], danger: true }]);
     const bridge = recordingBridge();
     const runtime = createToolRuntime(bridge, index, {
       EXO_TURN_GATE: "off",
@@ -104,9 +101,7 @@ describe("call_capability 安全收口", () => {
 
   it("限流触发：同会话超限拒绝，换会话仍可调用", async () => {
     const dir = mkdtempSync(join(tmpdir(), "exo-audit-"));
-    const index = indexOf([
-      { id: "zoom_in", name: "放大地图", params: [], kind: "readonly" },
-    ]);
+    const index = indexOf([{ id: "zoom_in", name: "放大地图", params: [], kind: "readonly" }]);
     const bridge = recordingBridge();
     const runtime = createToolRuntime(bridge, index, {
       EXO_TURN_GATE: "off",

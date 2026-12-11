@@ -4,7 +4,10 @@ import { timingSafeEqual } from "node:crypto";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
 
 export function isLoopbackHost(host: string): boolean {
-  const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  const normalized = host
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "");
   return LOOPBACK_HOSTS.has(normalized) || normalized.startsWith("127.");
 }
 
@@ -26,10 +29,7 @@ export interface AuthPolicy {
  * 非本机监听必须带密钥启动，否则直接拒绝（fail-closed）。
  * 优先 EXO_SERVER_API_KEY：EXO_API_KEY 同时是模型服务密钥，能用独立密钥就别复用。
  */
-export function resolveAuthPolicy(
-  host: string,
-  env: NodeJS.ProcessEnv = process.env,
-): AuthPolicy {
+export function resolveAuthPolicy(host: string, env: NodeJS.ProcessEnv = process.env): AuthPolicy {
   const required = !isLoopbackHost(host);
   const key = env.EXO_SERVER_API_KEY?.trim() || env.EXO_API_KEY?.trim() || undefined;
   if (required && !key) {
