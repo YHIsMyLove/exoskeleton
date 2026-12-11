@@ -23,6 +23,8 @@ describe("监听地址鉴权", () => {
     expect(() => resolveAuthPolicy("192.168.3.32", { EXO_API_KEY: "  " })).toThrow(
       /必须配置 EXO_SERVER_API_KEY/,
     );
+    // 本地模型占位值 "none" 不是有效密钥
+    expect(() => resolveAuthPolicy("0.0.0.0", { EXO_API_KEY: "none" })).toThrow(AuthConfigError);
     // 即使有人绕过启动检查，空密钥也必须拒绝
     expect(isAuthorized({ required: true, key: undefined }, "anything")).toBe(false);
   });

@@ -28,10 +28,12 @@ export interface AuthPolicy {
 /**
  * 非本机监听必须带密钥启动，否则直接拒绝（fail-closed）。
  * 优先 EXO_SERVER_API_KEY：EXO_API_KEY 同时是模型服务密钥，能用独立密钥就别复用。
+ * `EXO_API_KEY=none` 是本地模型占位值，对外监听时不算有效密钥。
  */
 export function resolveAuthPolicy(host: string, env: NodeJS.ProcessEnv = process.env): AuthPolicy {
   const required = !isLoopbackHost(host);
-  const key = env.EXO_SERVER_API_KEY?.trim() || env.EXO_API_KEY?.trim() || undefined;
+  const candidate = env.EXO_SERVER_API_KEY?.trim() || env.EXO_API_KEY?.trim() || "";
+  const key = candidate.toLowerCase() === "none" ? undefined : candidate || undefined;
   if (required && !key) {
     throw new AuthConfigError(
       `监听地址 ${host} 不是本机回环地址，必须配置 EXO_SERVER_API_KEY（或 EXO_API_KEY）才能启动`,
