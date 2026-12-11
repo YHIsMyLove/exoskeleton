@@ -101,4 +101,34 @@ describe("call_capability 安全收口", () => {
     expect(record.ok).toBe(false);
     expect(record.error).toBe("NEEDS_CONFIRM");
   });
+
+  it("限流触发：同会话超限拒绝，换会话仍可调用", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "exo-audit-"));
+    const index = indexOf([
+      { id: "zoom_in", name: "放大地图", params: [], kind: "readonly" },
+    ]);
+    const bridge = recordingBridge();
+    const runtime = createToolRuntime(bridge, index, {
+      EXO_TURN_GATE: "off",
+      EXO_RATE_LIMIT_PER_MINUTE: "2",
+      EXO_AUDIT_LOG: join(dir, "audit.log"),
+    });
+
+    runtime.setSession("sess-a");
+    expect((await runtime.call({ id: "zoom_in" })).isError).toBeUndefined();
+    expect((await runtime.call({ id: "zoom_in" })).isError).toBeUndefined();
+
+    const blocked = (await runtime.call({ id: "zoom_in" })) as ToolReply;
+    expect(blocked.isError).toBe(true);
+    expect(textOf(blocked)).toContain("RATE_LIMITED");
+    expect(textOf(blocked)).toContain("每分钟最多 2 次");
+    // 超限的那次不进 bridge
+    expect(bridge.calls).toHaveLength(2);
+
+    // 限流按会话分组：换个会话立刻可用
+    runtime.setSession("sess-b");
+    expect((await runtime.call({ id: "zoom_in" })).isError).toBeUndefined();
+    expect(bridge.calls).toHaveLength(3);
+    runtime.close();
+  });
 });
