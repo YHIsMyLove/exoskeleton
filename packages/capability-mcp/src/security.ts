@@ -7,7 +7,8 @@ const SENSITIVE_KEY =
 /** 单条参数摘要上限：够排查，又不把日志撑爆。 */
 const MAX_SUMMARY_CHARS = 500;
 
-export interface AuditRecord {  time: string;
+export interface AuditRecord {
+  time: string;
   /** 会话 id；拿不到时 "-"（子进程 stdio 模式没有会话上下文）。 */
   session: string;
   /** 入口：mcp（工具调用）/ confirm（用户确认后执行）。 */
@@ -46,9 +47,7 @@ export function summarizeParams(params: Record<string, unknown>): string {
 /** 工具回执里的错误码：纯文本前缀或 NEEDS_CONFIRM 的 JSON code。 */
 export function errorCodeOf(result: CallToolResult): string | undefined {
   if (result.isError !== true) return undefined;
-  const text = result.content
-    .map((part) => (part.type === "text" ? part.text : ""))
-    .join("\n");
+  const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
   return (
     /^([A-Z][A-Z_]+):/.exec(text)?.[1] ?? /"code"\s*:\s*"([A-Z][A-Z_]+)"/.exec(text)?.[1] ?? "ERROR"
   );

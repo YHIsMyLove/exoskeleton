@@ -256,9 +256,7 @@ export async function startOpencode(): Promise<Opencode> {
               EXO_WS_PORT: WS_PORT,
               EXO_TURN_CONTEXT_FILE: TURN_CONTEXT_FILE,
               // 审计/限流是运维旋钮：子进程模式也要与主进程用同一套配置
-              ...(process.env.EXO_AUDIT_LOG
-                ? { EXO_AUDIT_LOG: process.env.EXO_AUDIT_LOG }
-                : {}),
+              ...(process.env.EXO_AUDIT_LOG ? { EXO_AUDIT_LOG: process.env.EXO_AUDIT_LOG } : {}),
               ...(process.env.EXO_RATE_LIMIT_PER_MINUTE
                 ? { EXO_RATE_LIMIT_PER_MINUTE: process.env.EXO_RATE_LIMIT_PER_MINUTE }
                 : {}),
