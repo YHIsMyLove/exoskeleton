@@ -1,5 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
 import { searchCapabilities } from "@exoskeleton/capability-core";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { Bridge } from "./bridge.js";
@@ -158,7 +158,8 @@ const hashParams = (params: Record<string, unknown>): string =>
 /** 没注入 bridge 也能构造，但任何调用都明确失败，绝不放行。 */
 export const NO_BRIDGE: Bridge = {
   port: 0,
-  call: () => Promise.resolve({ ok: false, code: "INTERNAL", message: "未注入 bridge，无法下发页面" }),
+  call: () =>
+    Promise.resolve({ ok: false, code: "INTERNAL", message: "未注入 bridge，无法下发页面" }),
   close: () => Promise.resolve(),
 };
 

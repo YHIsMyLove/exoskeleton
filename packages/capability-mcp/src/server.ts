@@ -7,7 +7,13 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import type { Bridge } from "./bridge.js";
 import type { CapabilityIndex } from "./capability-index.js";
-import { CALL_CAPABILITY_TOOL, bindDefaultRuntime, createToolRuntime, NO_BRIDGE, type ToolRuntime } from "./tool.js";
+import {
+  bindDefaultRuntime,
+  CALL_CAPABILITY_TOOL,
+  createToolRuntime,
+  NO_BRIDGE,
+  type ToolRuntime,
+} from "./tool.js";
 
 export const SERVER_INFO = { name: "exoskeleton-capability-mcp", version: "0.0.0" } as const;
 
