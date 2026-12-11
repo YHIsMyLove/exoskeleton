@@ -60,22 +60,72 @@ type Answer =
 const PREFIXES = ["proxy_tasks_operation_", "proxy_tasks_raster_", "proxy_tasks_image_"];
 
 const GOLDS: Gold[] = [
-  { queryId: 1, primary: "ImageTaskResultQuery", acceptable: ["StatusQuery", "WaterConservancySeepageDetectionTask"], verdict: "PARTIAL" },
-  { queryId: 2, primary: "WaterConservancySeepageDetectionTask", acceptable: ["WaterConservancyGushingDetectionTask", "ImageTaskResultQuery"], verdict: "OK" },
+  {
+    queryId: 1,
+    primary: "ImageTaskResultQuery",
+    acceptable: ["StatusQuery", "WaterConservancySeepageDetectionTask"],
+    verdict: "PARTIAL",
+  },
+  {
+    queryId: 2,
+    primary: "WaterConservancySeepageDetectionTask",
+    acceptable: ["WaterConservancyGushingDetectionTask", "ImageTaskResultQuery"],
+    verdict: "OK",
+  },
   { queryId: 3, primary: "WaterConservancyGushingDetectionTask", acceptable: [], verdict: "OK" },
-  { queryId: 4, primary: "ImageTaskResultQuery", acceptable: ["StatusQuery", "RiverIllegalDumpingDetectionTask"], verdict: "OK" },
-  { queryId: 5, primary: "ImageTaskStatusQuery", acceptable: ["ImageTaskResultQuery", "RiverOtherIssuesDetectionTask"], verdict: "PARTIAL" },
-  { queryId: 6, primary: "RiverIllegalMiningDetectionTask", acceptable: ["RiverIllegalDumpingDetectionTask"], verdict: "OK" },
-  { queryId: 7, primary: "ImageTaskResultQuery", acceptable: ["UrbanWasteDetectionTask", "IllegalConstructionDetectionTask"], verdict: "PARTIAL" },
-  { queryId: 8, primary: "UrbanWasteDetectionTask", acceptable: ["SmartReporting"], verdict: "PARTIAL" },
-  { queryId: 9, primary: "ImageTaskResultQuery", acceptable: ["FireSmokeImageDetectionTask", "ImageTaskStatusQuery"], verdict: "PARTIAL" },
+  {
+    queryId: 4,
+    primary: "ImageTaskResultQuery",
+    acceptable: ["StatusQuery", "RiverIllegalDumpingDetectionTask"],
+    verdict: "OK",
+  },
+  {
+    queryId: 5,
+    primary: "ImageTaskStatusQuery",
+    acceptable: ["ImageTaskResultQuery", "RiverOtherIssuesDetectionTask"],
+    verdict: "PARTIAL",
+  },
+  {
+    queryId: 6,
+    primary: "RiverIllegalMiningDetectionTask",
+    acceptable: ["RiverIllegalDumpingDetectionTask"],
+    verdict: "OK",
+  },
+  {
+    queryId: 7,
+    primary: "ImageTaskResultQuery",
+    acceptable: ["UrbanWasteDetectionTask", "IllegalConstructionDetectionTask"],
+    verdict: "PARTIAL",
+  },
+  {
+    queryId: 8,
+    primary: "UrbanWasteDetectionTask",
+    acceptable: ["SmartReporting"],
+    verdict: "PARTIAL",
+  },
+  {
+    queryId: 9,
+    primary: "ImageTaskResultQuery",
+    acceptable: ["FireSmokeImageDetectionTask", "ImageTaskStatusQuery"],
+    verdict: "PARTIAL",
+  },
   { queryId: 10, primary: "NO_MATCH", acceptable: [], verdict: "NO_MATCH" },
-  { queryId: 11, primary: "ImageTaskResultQuery", acceptable: ["NonAgriculturalDetectionTask"], verdict: "PARTIAL" },
+  {
+    queryId: 11,
+    primary: "ImageTaskResultQuery",
+    acceptable: ["NonAgriculturalDetectionTask"],
+    verdict: "PARTIAL",
+  },
   { queryId: 12, primary: "NonAgriculturalDetectionTask", acceptable: [], verdict: "OK" },
   { queryId: 13, primary: "NO_MATCH", acceptable: [], verdict: "NO_MATCH" },
   { queryId: 14, primary: "NO_MATCH", acceptable: ["ImageTaskResultQuery"], verdict: "NO_MATCH" },
   { queryId: 15, primary: "NO_MATCH", acceptable: ["ObjectDetectionSubmit"], verdict: "NO_MATCH" },
-  { queryId: 16, primary: "ImageTaskStatusQuery", acceptable: ["ImageTaskResultQuery"], verdict: "OK" },
+  {
+    queryId: 16,
+    primary: "ImageTaskStatusQuery",
+    acceptable: ["ImageTaskResultQuery"],
+    verdict: "OK",
+  },
   { queryId: 17, primary: "NO_MATCH", acceptable: [], verdict: "NO_MATCH" },
   { queryId: 18, primary: "NO_MATCH", acceptable: [], verdict: "NO_MATCH" },
   { queryId: 19, primary: "NO_MATCH", acceptable: [], verdict: "NO_MATCH" },
@@ -185,8 +235,7 @@ function tally(records: RunRecord[], maxRounds: number): Tally {
 const pct = (value: number, total: number): string =>
   total === 0 ? "—" : `${((value / total) * 100).toFixed(1)}%`;
 
-const ratio = (value: number, total: number): string =>
-  `${value}/${total} (${pct(value, total)})`;
+const ratio = (value: number, total: number): string => `${value}/${total} (${pct(value, total)})`;
 
 const mean = (sum: number, count: number): number => (count === 0 ? 0 : Math.round(sum / count));
 
@@ -251,7 +300,9 @@ async function main(): Promise<void> {
   const runArg = flags.get("run");
   const runDir = runArg ? path.resolve(APP_DIR, runArg) : await latestRunDir("m0-a-v2-");
   const baselineArg = flags.get("baseline");
-  const baselineDir = baselineArg ? path.resolve(APP_DIR, baselineArg) : path.join(RESULTS_DIR, "m0-20261117-1314");
+  const baselineDir = baselineArg
+    ? path.resolve(APP_DIR, baselineArg)
+    : path.join(RESULTS_DIR, "m0-20261117-1314");
 
   const runRecords = await readRecords(runDir);
   const runMaxRounds = await readMaxRounds(runDir);
@@ -259,7 +310,9 @@ async function main(): Promise<void> {
   const baseMaxRounds = await readMaxRounds(baselineDir);
 
   if (path.resolve(runDir) === path.resolve(baselineDir)) {
-    throw new Error("--run 不能指向基线目录：判分会覆盖基线原始 summary.md。只对基线开 --dry-run 查看。");
+    throw new Error(
+      "--run 不能指向基线目录：判分会覆盖基线原始 summary.md。只对基线开 --dry-run 查看。",
+    );
   }
 
   const aNow = runRecords.filter((record) => record.group === "A");
@@ -312,19 +365,33 @@ async function main(): Promise<void> {
   lines.push("");
   lines.push("| 指标 | A 首轮 | A 本轮 | B 组（1 轮全量） |");
   lines.push("| --- | --- | --- | --- |");
-  lines.push(`| 严格 top-1 | ${ratio(before.strict, before.evaluatedRuns)} | ${ratio(now.strict, now.evaluatedRuns)} | ${ratio(bGroup.strict, bGroup.evaluatedRuns)} |`);
-  lines.push(`| 宽松 top-3 | ${ratio(before.loose, before.evaluatedRuns)} | ${ratio(now.loose, now.evaluatedRuns)} | ${ratio(bGroup.loose, bGroup.evaluatedRuns)} |`);
-  lines.push(`| 无答案(跑满轮次) | ${ratio(before.noAnswer, before.runs)} | ${ratio(now.noAnswer, now.runs)} | ${ratio(bGroup.noAnswer, bGroup.runs)} |`);
-  lines.push(`| 未解析格式 | ${ratio(before.unparsed, before.runs)} | ${ratio(now.unparsed, now.runs)} | ${ratio(bGroup.unparsed, bGroup.runs)} |`);
-  lines.push(`| 请求失败 | ${ratio(before.errors, before.runs)} | ${ratio(now.errors, now.runs)} | ${ratio(bGroup.errors, bGroup.runs)} |`);
-  lines.push(`| 幻觉(应 NO_MATCH 却给 id) | ${hallucinationPrefix(before)} | ${hallucinationPrefix(now)} | ${hallucinationPrefix(bGroup)} |`);
+  lines.push(
+    `| 严格 top-1 | ${ratio(before.strict, before.evaluatedRuns)} | ${ratio(now.strict, now.evaluatedRuns)} | ${ratio(bGroup.strict, bGroup.evaluatedRuns)} |`,
+  );
+  lines.push(
+    `| 宽松 top-3 | ${ratio(before.loose, before.evaluatedRuns)} | ${ratio(now.loose, now.evaluatedRuns)} | ${ratio(bGroup.loose, bGroup.evaluatedRuns)} |`,
+  );
+  lines.push(
+    `| 无答案(跑满轮次) | ${ratio(before.noAnswer, before.runs)} | ${ratio(now.noAnswer, now.runs)} | ${ratio(bGroup.noAnswer, bGroup.runs)} |`,
+  );
+  lines.push(
+    `| 未解析格式 | ${ratio(before.unparsed, before.runs)} | ${ratio(now.unparsed, now.runs)} | ${ratio(bGroup.unparsed, bGroup.runs)} |`,
+  );
+  lines.push(
+    `| 请求失败 | ${ratio(before.errors, before.runs)} | ${ratio(now.errors, now.runs)} | ${ratio(bGroup.errors, bGroup.runs)} |`,
+  );
+  lines.push(
+    `| 幻觉(应 NO_MATCH 却给 id) | ${hallucinationPrefix(before)} | ${hallucinationPrefix(now)} | ${hallucinationPrefix(bGroup)} |`,
+  );
   lines.push(
     `| 平均 prompt | ${fmt(mean(before.promptSum, before.runs))} | ${fmt(mean(now.promptSum, now.runs))} | ${fmt(
       mean(bGroup.promptSum, bGroup.runs),
     )} |`,
   );
   lines.push("");
-  lines.push(`- 严格/宽松分母 = 非 PARTIAL 条目 ${now.evaluatedRuns} 次运行；PARTIAL 条目（1/5/7/8/9/11）见逐条表的「PARTIAL｜」行。`);
+  lines.push(
+    `- 严格/宽松分母 = 非 PARTIAL 条目 ${now.evaluatedRuns} 次运行；PARTIAL 条目（1/5/7/8/9/11）见逐条表的「PARTIAL｜」行。`,
+  );
   lines.push("- A 组平均 prompt 为多轮累加值，B 组为单轮值，口径不可直接相减。");
   lines.push("- 注：B 组 q13/q8 输出 `OPERATION: NO_MATCH`，已按 NO_MATCH 归一，不计入幻觉。");
 
