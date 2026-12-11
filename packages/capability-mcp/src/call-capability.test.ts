@@ -276,7 +276,9 @@ describe("call_capability", () => {
   });
 
   it("页面未连接：直接 isError，不挂起", async () => {
-    const index = indexOf([{ id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" }]);
+    const index = indexOf([
+      { id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" },
+    ]);
     const bridge = await startBridge(0, 5000);
     cleanups.push(() => bridge.close());
     const { client } = await startMcp(bridge, index);
@@ -292,7 +294,9 @@ describe("call_capability", () => {
   });
 
   it("超时：页面不回执时按 EXO_WS_TIMEOUT_MS 返回 isError", async () => {
-    const index = indexOf([{ id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" }]);
+    const index = indexOf([
+      { id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" },
+    ]);
     const bridge = await startBridge(0, 200);
     cleanups.push(() => bridge.close());
     const { client } = await startMcp(bridge, index);
@@ -312,7 +316,9 @@ describe("call_capability", () => {
   });
 
   it("新页面接管：c1 连接后 c2 连接，调用发给 c2；c2 断开后调用报未连接，不回退到 c1", async () => {
-    const index = indexOf([{ id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" }]);
+    const index = indexOf([
+      { id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" },
+    ]);
     const bridge = await startBridge(0, 5000);
     cleanups.push(() => bridge.close());
     const { client } = await startMcp(bridge, index);
@@ -503,7 +509,13 @@ describe("call_capability", () => {
 
   it("危险闸门：danger/destructive 返回一次性 token，runConfirmed 校验后才下发，重放即拒", async () => {
     const index = indexOf([
-      { id: "draw_clear", name: "清空绘制", params: [{ name: "level" }], kind: "mutation", danger: true },
+      {
+        id: "draw_clear",
+        name: "清空绘制",
+        params: [{ name: "level" }],
+        kind: "mutation",
+        danger: true,
+      },
       { id: "measure_clear", name: "清空量算", params: [], kind: "destructive" },
     ]);
     const bridge = await startBridge(0, 5000);
@@ -611,7 +623,13 @@ describe("call_capability", () => {
 
   it("危险优先级：camera_* 前缀不再豁免 danger:true", async () => {
     const index = indexOf([
-      { id: "camera_danger_demo", name: "危险相机演示", params: [], kind: "mutation", danger: true },
+      {
+        id: "camera_danger_demo",
+        name: "危险相机演示",
+        params: [],
+        kind: "mutation",
+        danger: true,
+      },
       { id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" },
     ]);
     const bridge = await startBridge(0, 5000);
