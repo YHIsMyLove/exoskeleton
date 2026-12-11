@@ -183,6 +183,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 400, { error: "params 必须是对象" });
       }
       // 参数必须与确认时一致：runtime 用 paramsHash 校验，不一致会返回 INVALID_TOKEN
+      runtime?.setSession(sessionID);
       const reply = await confirm(runtime, token, raw as Record<string, unknown> | undefined);
       // 一次性：执行完不论成败都作废，重放必须重新触发
       confirmOwners.delete(token);
@@ -207,6 +208,7 @@ const server = http.createServer(async (req, res) => {
       // 本轮原话先塞进**同一个 runtime** 的白名单上下文，必须在把消息交给模型之前。
       // 同时落盘一份：子进程 MCP 模式（EXO_MCP_INPROC=0）靠它拿到同一份原话。
       runtime?.setTurnContext(message);
+      runtime?.setSession(sessionId);
       fs.writeFileSync(TURN_CONTEXT_FILE, message, "utf8");
       const sent = await opencode.client.session.promptAsync({
         path: { id: sessionId },
