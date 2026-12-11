@@ -41,10 +41,10 @@
 
 | 命令 | 结果 |
 |---|---|
-| `pnpm -r test` | 242 passed（agent-server 41 / core 104 / mcp 32 / capability-mcp 28 / capability-core 24 / capability-spec 10 / map 3） |
+| `pnpm -r test` | 258 passed（8 个测试包：agent-server 41 / core 104 / mcp 32 / capability-mcp 31 / capability-core 24 / capability-spec 10 / map 3 / map-chat-server 13） |
 | `pnpm -r typecheck` | 14 个子项目全部通过 |
-| `pnpm lint` | 17 warnings / 0 error（130 文件） |
-| `git diff` | 0 个内容改动；92 个纯行尾噪声文件经 `git add` 刷新索引后 `git status` 干净 |
+| `pnpm lint` | 17 warnings / 0 error（139 文件） |
+| `git status` | 2026-12-12 实测干净（0 个未提交改动） |
 
 ## O
 
