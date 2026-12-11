@@ -7,10 +7,14 @@ import { loadConfig } from "./config.js";
 import { createMcpServer } from "./server.js";
 import { createToolRuntime } from "./tool.js";
 
+export type { Bridge, LiveBridge, PageInfo, PageReply } from "./bridge.js";
 // 供 in-process 托管（方案 A）直接 import：本文件被 import 时不得有任何副作用
 export { startBridge } from "./bridge.js";
-export type { Bridge, LiveBridge, PageInfo, PageReply } from "./bridge.js";
-export { type CapabilityIndex, type CapabilityIndexEntry, readCapabilityIndex } from "./capability-index.js";
+export {
+  type CapabilityIndex,
+  type CapabilityIndexEntry,
+  readCapabilityIndex,
+} from "./capability-index.js";
 export { type CapabilityConfig, ConfigError, type KindTimeouts, loadConfig } from "./config.js";
 export { createMcpServer, createServer, type McpServerOptions, SERVER_INFO } from "./server.js";
 export {
