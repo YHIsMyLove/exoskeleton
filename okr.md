@@ -1,7 +1,50 @@
 # OKR 台账：exoskeleton
 
-> 更新：2026-11-17｜房间：小周主会话｜状态：**已收工**（第一期 KR1~KR6 + 第二期 S1~S4 全部达标，均经独立复验；工作区干净，未推远端）
-> 最终提交：`85a804b`（S4 对话页）→ `e0625f5`（S1~S3 能力标准+生成器+MCP+地图页）→ `27b88a4`（台账收工）。第二期 S1~S4 全部达标。
+> 更新：2026-12-12｜状态：第一期 KR1~KR6 + 第二期 S1~S4 已达标；仓库仍在迭代，未推远端。
+> 历史里程碑：`85a804b`（S4 对话页）→ `e0625f5`（S1~S3 能力标准+生成器+MCP+地图页）→ `27b88a4`（台账收工）。第二期 S1~S4 全部达标。
+
+## 当前仓库状态（2026-12-12 实测）
+
+> 本节由整理轮实测填写；下方历史 OKR 保留不动。
+
+### 模块分工
+
+| 层 | 模块 | 定位 |
+|---|---|---|
+| 一期 REST | `packages/core`、`packages/mcp`、`apps/chat`、`apps/chat-server`、`apps/voice`、`apps/bench` | OpenAPI → 分层 wiki → `call_api`；对话/语音 demo 与 M0 实验基准 |
+| 二期前端能力 | `packages/capability-spec`、`packages/capability-core`、`packages/capability-mcp`、`apps/map`、`apps/cesium-map`、`apps/map-chat`、`apps/map-chat-server` | `capabilities.json` → 能力 wiki → `call_capability` → WS → 页面函数 |
+| 公共层 | `packages/agent-server` | 两个 chat-server 共用的 SSE Hub 与 opencode v1/v2 事件翻译 |
+
+- `packages/core` / `packages/mcp` 没有 TS import，但 `apps/chat-server` 运行时仍按 `packages/mcp/dist/index.js` 拉起 MCP，属一期 REST 主线，**未归档**。
+- 历史实验材料保留在 `integration/`（fixtures / smoke），不在运行时可执行路径。
+
+### 端口
+
+| 端口 | 用途 |
+|---|---|
+| 5173 | `apps/voice`（vite 默认） |
+| 5174 | `apps/chat` 开发页 |
+| 5175 | `apps/map` 开发页 / 离线包地图页 |
+| 5176 | `apps/map-chat` 开发页 / 离线包对话页（与 `apps/cesium-map` 开发端口相同，二者不要同时起） |
+| 4097 | `apps/chat-server`（`CHAT_PORT` 可覆盖） |
+| 4098 | `apps/map-chat-server`（`EXO_SERVER_PORT` / `exo.config.json`） |
+| 8099 | 能力桥 WebSocket（`EXO_WS_PORT` / `exo.config.json`） |
+
+### 配置、真源、离线包与安全
+
+- 配置优先级：环境变量 > `.env.local` > `exo.config.json` > 内置默认；模型仅从环境变量读取。
+- 能力真源：`apps/map/capabilities.json`；生成的 `apps/map-chat-server/.cap-wiki/_capability-index.json` 是工具层白名单。
+- 离线包：`tools/pack-offline.ps1` 产出 `dist-offline/`，`start.bat` → `tools/start.mjs`，只含 OpenLayers 三件套。
+- 安全：后端默认只监听 `127.0.0.1` 且无鉴权；模型只暴露 `call_capability`，`read`/`bash`/`write`/`edit` 等显式禁用；id 白名单 fail-closed；危险能力一次性确认 token；密钥只走环境变量 / `.env.local`。
+
+### 验证（2026-12-12 本机实测）
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm -r test` | 242 passed（agent-server 41 / core 104 / mcp 32 / capability-mcp 28 / capability-core 24 / capability-spec 10 / map 3） |
+| `pnpm -r typecheck` | 14 个子项目全部通过 |
+| `pnpm lint` | 17 warnings / 0 error（130 文件） |
+| `git diff` | 0 个内容改动；92 个纯行尾噪声文件经 `git add` 刷新索引后 `git status` 干净 |
 
 ## O
 
@@ -62,7 +105,7 @@
 
 ## 假设清单
 
-- 假设 1：`D:\0-projects\exoskeleton` 为仓库根，本地 git init 不推远端。
+- 假设 1：仓库根本地检出（路径因人而异），本地 git init 不推远端。
 - 假设 2：Node 24 + pnpm（版本对齐本机实际）。
 - 假设 3：M0 用一个真实中文业务 spec，不用 petstore。
 - 假设 4：语音页只做 demo 级，Chrome 限定（Web Speech API）。
@@ -77,11 +120,11 @@
 
 ## 第二期已定约束
 
-- 写在当前仓库 `D:\0-projects\exoskeleton` 的 `apps/` + `packages/`，**不新建仓库**。
+- 写在当前仓库根的 `apps/` + `packages/`，**不新建仓库**。
 - **不碰已验收的 `packages/core`**（104 tests / 三轮复审）；能力 wiki 生成器新建 `packages/capability-core`（数据源不同，避免污染）。
 - 桥接方式：**WebSocket / postMessage 桥**（用户拍板）；页面启 WS 客户端连本地 server，MCP 经 WS 调页面函数。
 - 注册形态：**自定义 JSON 标准 + MCP**（用户拍板）；标准借鉴 WebMCP 字段（name/description/inputSchema/whenToUse），极简版不被草案绑定。
-- 模型：本机模型服务的 qwen3.5-4b；对话页复用 `apps/chat` + `apps/chat-server`（换配置）。
+- 模型：本机模型服务的 qwen3.5-4b；对话页复用一期 `apps/chat` + `apps/chat-server` 的形态，实际落地为 `apps/map-chat` + `apps/map-chat-server`。
 - 地图能力 6~8 个典型操作；页面侧栏带操作日志（可视化验证 AI 的操作）。
 
 ## 第二期 KR
@@ -99,3 +142,4 @@
 - 2026-11-17 复用分析：生成器解析+渲染层硬绑 OpenAPI method/path，需改 3 文件；分页/字节/40条/400字门与数据结构无关可原样留；对话页基本通用；最大改造是执行后端（HTTP→WS→页面函数）。
 - 2026-11-17 用户拍板：写当前仓库 apps/、WS 桥、自定义标准+MCP、6~8 能力够用、侧栏日志可选（采用）。
 - 2026-11-17 复验修复：WS 页面抢占——原「第一个连接独占」导致旧标签页占着 8099 时，新页面调用被派发到旧页面（"调了没反应"）。改为**最后连接者接管**（`page = socket`），旧连接断开不影响当前目标，当前目标断开才清空，不回退到旧页面；补 1 条回归测试（8 测试绿）。
+- 2026-12-12 仓库整理：抽出 `packages/agent-server` 公共层，`apps/chat-server` 与 `apps/map-chat-server` 的 SSE 事件翻译统一走它；核对 `.gitignore`（`dist/`、`*.tsbuildinfo`、`.env*` 已覆盖，无需新增）；盘点未发现可安全归档的旧模块（`packages/core` / `packages/mcp` 仍被 `chat-server` 动态加载）。实测 242 tests / 14 子项目 typecheck / 17 lint warnings、0 error。
