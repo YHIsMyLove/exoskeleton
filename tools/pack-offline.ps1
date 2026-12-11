@@ -36,7 +36,7 @@ Copy-Item apps\map-chat-server\package.json "$Out\apps\map-chat-server\"
 Copy-Item apps\map\capabilities.json "$Out\apps\map\"
 Copy-Item apps\map\dist\* "$Out\web\map\" -Recurse -Force
 Copy-Item apps\map-chat\dist\* "$Out\web\chat\" -Recurse -Force
-foreach ($p in @("capability-core", "capability-mcp", "capability-spec")) {
+foreach ($p in @("capability-core", "capability-mcp", "capability-spec", "agent-server")) {
   New-Item -ItemType Directory -Force "$Out\packages\$p" | Out-Null
   Copy-Item "packages\$p\package.json" "$Out\packages\$p\"
   Copy-Item "packages\$p\dist" "$Out\packages\$p\dist" -Recurse -Force
@@ -65,7 +65,7 @@ pnpm install --prod --node-linker=hoisted --ignore-scripts
 if ($LASTEXITCODE -ne 0) { throw "依赖安装失败" }
 Pop-Location
 New-Item -ItemType Directory -Force "$Out\node_modules\@exoskeleton" | Out-Null
-foreach ($p in @("capability-core", "capability-mcp", "capability-spec")) {
+foreach ($p in @("capability-core", "capability-mcp", "capability-spec", "agent-server")) {
   Copy-Item "$Out\packages\$p" "$Out\node_modules\@exoskeleton\$p" -Recurse -Force
 }
 
