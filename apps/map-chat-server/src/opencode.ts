@@ -32,7 +32,8 @@ const XDG_DIR = path.join(ROOT, "apps/map-chat-server/.xdg");
 const DATA_DIR = APP.opencode.dataDir || path.join(XDG_DIR, "data");
 const CONFIG_DIR = APP.opencode.configDir || XDG_DIR;
 /** 兜底：进程内托管不可用时，仍按老路子起 MCP 子进程，行为与改造前一致。 */
-const MCP_ENTRY = process.env.EXO_MCP_ENTRY ?? path.join(ROOT, "packages/capability-mcp/dist/index.js");
+const MCP_ENTRY =
+  process.env.EXO_MCP_ENTRY ?? path.join(ROOT, "packages/capability-mcp/dist/index.js");
 /**
  * 进程内托管 MCP：能力执行（bridge）与工具状态（runtime）都搬进本进程，
  * 这样 setTurnContext / runConfirmed 才是同一份状态，不会跨会话串号。
@@ -40,7 +41,8 @@ const MCP_ENTRY = process.env.EXO_MCP_ENTRY ?? path.join(ROOT, "packages/capabil
  */
 const INPROC_MCP = process.env.EXO_MCP_INPROC !== "0";
 /** S2 产物：capability-core 生成的 wiki。predev/prestart 会先跑 gen 补齐。 */
-export const WIKI_DIR = process.env.EXO_WIKI_DIR ?? path.join(ROOT, "apps/map-chat-server/.cap-wiki");
+export const WIKI_DIR =
+  process.env.EXO_WIKI_DIR ?? path.join(ROOT, "apps/map-chat-server/.cap-wiki");
 const CAPABILITY_INDEX = path.join(WIKI_DIR, "_capability-index.json");
 /** 本轮用户原话的跨进程侧信道：子进程 MCP 读它算白名单（进程内模式用 runtime 内存值）。 */
 export const TURN_CONTEXT_FILE = path.join(WIKI_DIR, ".turn-context.txt");
@@ -220,7 +222,8 @@ export async function startOpencode(): Promise<Opencode> {
   process.env.XDG_DATA_HOME = DATA_DIR;
 
   const config: Config = {
-    model: `${MODEL.providerID}/${MODEL.modelID}`,    small_model: `${MODEL.providerID}/${MODEL.modelID}`,
+    model: `${MODEL.providerID}/${MODEL.modelID}`,
+    small_model: `${MODEL.providerID}/${MODEL.modelID}`,
     enabled_providers: [MODEL.providerID],
     provider: {
       [MODEL.providerID]: {
