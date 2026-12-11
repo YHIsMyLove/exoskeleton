@@ -3,11 +3,14 @@ import http from "node:http";
 import type { ToolRuntime } from "@exoskeleton/capability-mcp";
 import { createHub } from "./events.js";
 import { APP, MODEL, SYSTEM_PROMPT, startOpencode, TURN_CONTEXT_FILE } from "./opencode.js";
+import { isAuthorized, readApiKeyHeader, resolveAuthPolicy } from "./security.js";
 
 const PORT = APP.serverPort;
-/** 监听地址：默认只听本机；演示要局域网访问改 exo.config.json 的 server.host（无鉴权，风险自负）。 */
+/** 监听地址：默认只听本机；非本机地址必须带密钥，否则 resolveAuthPolicy 直接抛错拒绝启动。 */
 const HOST = APP.host;
 const ALLOWED_ORIGINS = new Set(APP.corsOrigins);
+/** 鉴权策略在监听前解析：非本机且没有密钥时进程起不来（fail-closed）。 */
+const AUTH = resolveAuthPolicy(HOST);
 
 function json(res: http.ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
@@ -18,7 +21,7 @@ function json(res: http.ServerResponse, status: number, body: unknown): void {
 function cors(res: http.ServerResponse, origin: string | undefined): void {
   if (origin && ALLOWED_ORIGINS.has(origin)) {
     res.setHeader("access-control-allow-origin", origin);
-    res.setHeader("access-control-allow-headers", "content-type,x-confirm-session");
+    res.setHeader("access-control-allow-headers", "content-type,x-confirm-session,x-api-key");
     res.setHeader("access-control-allow-methods", "GET,POST,OPTIONS");
     res.setHeader("vary", "origin");
   }
@@ -136,6 +139,11 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") {
     res.writeHead(204).end();
     return;
+  }
+
+  // 本机监听永远放行；对外监听所有 /api/* 都必须带 X-API-Key，401 不回显密钥。
+  if (!isAuthorized(AUTH, readApiKeyHeader(req.headers["x-api-key"]))) {
+    return json(res, 401, { error: "未授权：缺少或错误的 X-API-Key" });
   }
 
   try {
