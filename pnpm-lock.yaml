@@ -92,6 +92,9 @@ importers:
       '@exoskeleton/capability-mcp':
         specifier: workspace:*
         version: link:../../packages/capability-mcp
+      '@exoskeleton/capability-spec':
+        specifier: workspace:*
+        version: link:../../packages/capability-spec
       '@modelcontextprotocol/sdk':
         specifier: 1.29.0
         version: 1.29.0(zod@4.6.7)
@@ -105,6 +108,9 @@ importers:
       tsx:
         specifier: ^4.20.6
         version: 4.23.15
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.12(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.15))
 
   apps/voice:
     devDependencies:
