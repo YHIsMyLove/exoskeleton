@@ -51,22 +51,27 @@ const WS_PORT = process.env.EXO_WS_PORT ?? "8099";
  * 模型配置：一律从环境变量读，代码里只留默认值（旧的 qwen166 本机模型）。
  * 换模型 = 改 systemd 的 EnvironmentFile，不改代码、不重新打包。
  */
-const PROVIDER_ID = process.env.EXO_PROVIDER_ID ?? "qwen166";
-const MODEL_ID = process.env.EXO_MODEL ?? "qwen3.5-4b";
+// KR207A：默认接 133:9000 的 newapi（hy4-flash），不再用本机 qwen/opencode。
+// 一律从环境变量读，代码里只留默认值；换模型改 systemd EnvironmentFile，不改代码。
+const PROVIDER_ID = process.env.EXO_PROVIDER_ID ?? "newapi";
+const MODEL_ID = process.env.EXO_MODEL ?? "hy4-flash";
 const PROVIDER_NAME = process.env.EXO_PROVIDER_NAME ?? PROVIDER_ID;
-const BASE_URL = process.env.EXO_BASE_URL ?? "http://127.0.0.1:8090/v1";
-const API_KEY = process.env.EXO_API_KEY ?? "none";
+const BASE_URL = process.env.EXO_BASE_URL ?? "http://192.168.3.133:9000/v1";
+// KR207A：密钥只从环境变量读，缺省为空，绝不硬编码；缺密钥时启动 warn（下方）。
+const API_KEY = process.env.EXO_API_KEY ?? "";
+if (!API_KEY) {
+  console.warn("[opencode] 警告：EXO_API_KEY 未设置，newapi 请求将鉴权失败；请用 EnvironmentFile 注入。");
+}
 const CONTEXT_LIMIT = Number(process.env.EXO_CONTEXT ?? 32768);
 const OUTPUT_LIMIT = Number(process.env.EXO_MAX_OUTPUT ?? 2048);
-/** qwen/llama.cpp 专属开关；非 reasoning 模型（如 deepseek）设 EXO_DISABLE_THINKING=0 去掉该字段 */
-const DISABLE_THINKING = process.env.EXO_DISABLE_THINKING !== "0";
 /**
- * deepseek 等模型默认开思考，reasoning_content 会被 opencode 当成正文流进气泡
- * （真机表现为英文计划泄漏）。reasoning_effort="none" 实测可关，且不影响工具调用。
+ * KR207A：关思考统一走 newapi 的 reasoning_effort='none'（实测唯一有效）。
+ * EXO_DISABLE_THINKING 默认 0：不再发 qwen 的 chat_template_kwargs.enable_thinking（newapi 无效）。
  */
+const DISABLE_THINKING = process.env.EXO_DISABLE_THINKING === "1"; // 仅显式 1 才发 enable_thinking（兼容旧机）
 const REASONING_EFFORT = process.env.EXO_REASONING_EFFORT ?? "none";
 
-/** provider / model 两级共用的请求选项：qwen 的 enable_thinking 与 deepseek 的 reasoning_effort 互不冲突 */
+/** provider / model 两级共用的请求选项：newapi 用 reasoning_effort 关思考，不发 enable_thinking/thinking */
 const REQUEST_OPTIONS = {
   ...(DISABLE_THINKING ? { chat_template_kwargs: { enable_thinking: false } } : {}),
   ...(REASONING_EFFORT ? { reasoning_effort: REASONING_EFFORT } : {}),
