@@ -4,6 +4,18 @@
  * 空 query 回退默认集、k 截断；去掉 capabilities.json 导入与「已实现域」过滤。
  */
 
+/**
+ * 目录模式阈值：≤80 条全量平铺进 prompt，>80 条只注入 top-k 召回。
+ * 阈值来自 M0/KR4 实测与竞品路线；改阈值只动这一处。
+ */
+export const FLAT_DIRECTORY_MAX = 80;
+
+export type DirectoryMode = "flat" | "top-k";
+
+export function directoryMode(count: number): DirectoryMode {
+  return count <= FLAT_DIRECTORY_MAX ? "flat" : "top-k";
+}
+
 /** 检索只看这些字段；_capability-index.json 只带前几项，缺字段按「不命中」处理。 */
 export interface SearchEntry {
   id: string;
@@ -12,7 +24,7 @@ export interface SearchEntry {
   description?: string;
   whenToUse?: string;
   kind?: string;
-  params?: Array<{ name: string }>;
+  params?: Array<{ name: string; type?: string; required?: boolean }>;
 }
 
 export interface CapabilityHit {

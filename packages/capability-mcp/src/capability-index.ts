@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { ConfigError } from "./config.js";
 
-/** 只取调用需要的字段；type 不参与校验。 */
+/** 只取调用需要的字段；type 只给 prompt 目录渲染用，不参与校验。 */
 export interface CapabilityIndexEntry {
   id: string;
   name: string;
-  params: Array<{ name: string; required?: boolean }>;
+  params: Array<{ name: string; required?: boolean; type?: string }>;
   /** 检索用：search.ts 按 description/whenToUse 打分，缺了就只剩 id/name 命中。 */
   description?: string;
   whenToUse?: string;
@@ -32,11 +32,15 @@ function toEntry(value: unknown): CapabilityIndexEntry | undefined {
     id,
     name: typeof name === "string" ? name : id,
     params: list
-      .filter((param): param is { name: string; required?: boolean } => {
+      .filter((param): param is { name: string; required?: boolean; type?: string } => {
         const candidate = param as { name?: unknown } | null;
         return typeof candidate?.name === "string";
       })
-      .map((param) => ({ name: param.name, required: param.required === true })),
+      .map((param) => ({
+        name: param.name,
+        required: param.required === true,
+        ...(typeof param.type === "string" && param.type !== "" ? { type: param.type } : {}),
+      })),
   };
   // 畸形策略字段直接忽略：协议字段只影响调度，不该让整条能力失效
   if (typeof kind === "string" && kind !== "") entry.kind = kind;

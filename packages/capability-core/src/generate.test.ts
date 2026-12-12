@@ -92,4 +92,40 @@ describe("generate（真实 apps/map/capabilities.json 端到端）", () => {
       /校验失败|无法读取/,
     );
   });
+
+  it("目录切换：≤80 平铺 index，>80 保留域表", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "capability-core-mode-"));
+    const makeSpec = (count: number) => ({
+      name: "mode-demo",
+      version: "1.0",
+      capabilities: Array.from({ length: count }, (_, i) => ({
+        id: `cap_${i}`,
+        name: `能力${i}`,
+        domain: "misc",
+        description: `第 ${i} 个能力`,
+        whenToUse: `用户想用第 ${i} 个能力时`,
+      })),
+    });
+    try {
+      const spec80 = join(dir, "spec80.json");
+      await writeFile(spec80, JSON.stringify(makeSpec(80)), "utf8");
+      const out80 = join(dir, "out80");
+      const r80 = await generate(spec80, out80);
+      expect(r80.mode).toBe("flat");
+      const index80 = await readFile(join(out80, "index.md"), "utf8");
+      expect(index80).toContain("- [cap_0]");
+      expect(index80).not.toContain("| 域 |");
+
+      const spec81 = join(dir, "spec81.json");
+      await writeFile(spec81, JSON.stringify(makeSpec(81)), "utf8");
+      const out81 = join(dir, "out81");
+      const r81 = await generate(spec81, out81);
+      expect(r81.mode).toBe("top-k");
+      const index81 = await readFile(join(out81, "index.md"), "utf8");
+      expect(index81).toContain("| 域 |");
+      expect(index81).not.toContain("- [cap_0]");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
