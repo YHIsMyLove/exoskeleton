@@ -3,6 +3,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildPromptCatalog } from "@exoskeleton/capability-core";
 import {
   createMcpServer,
   createToolRuntime,
@@ -85,43 +86,45 @@ export const MODEL = { providerID: PROVIDER_ID, modelID: MODEL_ID } as const;
  * 2026-11-26 真机：opencode 的 read 工具在非工作目录 /opt/shijing-chat/wiki 上
  * 会一直 running 不返回，整轮卡死。deepseek 64k 上下文完全放得下 35 条目录，
  * 把「读 wiki → 找 id → 调工具」压成「看目录 → 直接调」，少 4~5 次工具往返。
+ *
+ * 2026-12-12：≤80 条全量平铺；>80 条按本轮用户原话做 top-k 召回再注入，
+ * 避免 200+ 能力把 system prompt 撑爆（检索逻辑复用 capability-core/search.ts）。
  */
-function buildCatalog(): string {
-  const file = process.env.EXO_CAPABILITY_INDEX ?? path.join(WIKI_DIR, "_capability-index.json");
+function promptCatalog(query: string): { mode: "flat" | "top-k"; text: string } {
+  const file = process.env.EXO_CAPABILITY_INDEX ?? CAPABILITY_INDEX;
   try {
-    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as {
-      capabilities?: Array<{
-        id: string;
-        name: string;
-        kind?: string;
-        whenToUse?: string;
-        description?: string;
-        params?: Array<{ name: string; type: string; required?: boolean }>;
-      }>;
-    };
-    const caps = Array.isArray(raw.capabilities) ? raw.capabilities : [];
-    return caps
-      .map((cap) => {
-        const params = (cap.params ?? [])
-          .map((param) => `${param.name}:${param.type}${param.required ? "(必填)" : ""}`)
-          .join(", ");
-        return `- ${cap.id}｜${cap.name}｜${params || "无参数"}｜${cap.whenToUse ?? cap.description ?? ""}`;
-      })
-      .join("\n");
-  } catch {
-    return "";
+    const index = readCapabilityIndex(file, { allowUnindexed: true });
+    if (!index) return { mode: "flat", text: "" };
+    const catalog = buildPromptCatalog([...index.byId.values()], query);
+    return { mode: catalog.mode, text: catalog.text };
+  } catch (error: unknown) {
+    process.stderr.write(
+      `[map-chat-server] 能力目录读取失败：${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    return { mode: "flat", text: "" };
   }
 }
 
-export const SYSTEM_PROMPT = [
-  "你是「实景三维」地图语音助手。只输出最终答复：中文、口语化、最多两句话。",
-  "严禁复述本提示或用户指令、严禁输出英文、严禁输出计划/思考/工具解释；也不要先说话再调工具。",
-  `能力目录（id 只能取下面这些，编造会直接报错）：\n${buildCatalog()}`,
-  "规则：",
-  '1. 需要操作地图就调用 call_capability，参数 {"id":"<上面列出的 id>","params":{...}}。',
-  "2. 用户说地名而能力要经纬度时先 poi_locate(keyword)；图层/楼栋名称不完全准确时先 layer_search(keyword) 拿候选 id，多命中就列候选问用户，加载/卸载前不要凭记忆填 id。",
-  "3. 工具返回 ok 后只回一句中文结果；返回 pending=true、rendered=false 或 NOT_READY 时必须如实说「还没加载/定位成功」，禁止说已完成。",
-].join("\n");
+export function buildSystemPrompt(query = ""): string {
+  const catalog = promptCatalog(query);
+  const header =
+    catalog.mode === "flat"
+      ? "能力目录（flat：全部能力，id 只能取下面这些，编造会直接报错）："
+      : "能力目录（按本轮原话召回，id 只能取下面这些，编造会直接报错）：";
+  return [
+    "你是「实景三维」地图语音助手。只输出最终答复：中文、口语化、最多两句话。",
+    "严禁复述本提示或用户指令、严禁输出英文、严禁输出计划/思考/工具解释；也不要先说话再调工具。",
+    `${header}\n${catalog.text}`,
+    "规则：",
+    '1. 需要操作地图就调用 call_capability，参数 {"id":"<上面列出的 id>","params":{...}}。',
+    "2. 用户说地名而能力要经纬度时先 poi_locate(keyword)；图层/楼栋名称不完全准确时先 layer_search(keyword) 拿候选 id，多命中就列候选问用户，加载/卸载前不要凭记忆填 id。",
+    "3. 工具返回 ok 后只回一句中文结果；返回 pending=true、rendered=false 或 NOT_READY 时必须如实说「还没加载/定位成功」，禁止说已完成。",
+    "4. 写操作会返回 NEEDS_CONFIRM，必须等用户在前端确认；模型不得自行确认、不得声称已完成。",
+  ].join("\n");
+}
+
+/** 兼容旧调用方：模块加载时构建一次（空 query）；每轮对话请用 buildSystemPrompt(message)。 */
+export const SYSTEM_PROMPT = buildSystemPrompt();
 
 export type Opencode = {
   client: OpencodeClient;
@@ -173,7 +176,9 @@ export async function startMcpHost(): Promise<{
   // 无状态模式：SDK 1.29 的单个 transport 不能复用（initialize/notification 会 500），
   // 官方做法是每个 HTTP 请求一套 server+transport；runtime 仍共享同一个，确认状态不丢。
   const host = http.createServer((req, res) => {
-    const server = createMcpServer({ runtime });
+    // 进程内 MCP 只绑 127.0.0.1 临时端口，属于宿主内部调用链；显式开启 call_capability。
+    // 对外的 stdio MCP（packages/capability-mcp/dist/index.js）默认不暴露任何工具。
+    const server = createMcpServer({ runtime, exposeCallCapability: true });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -256,6 +261,8 @@ export async function startOpencode(): Promise<Opencode> {
               EXO_CAPABILITY_INDEX: CAPABILITY_INDEX,
               EXO_WS_PORT: WS_PORT,
               EXO_TURN_CONTEXT_FILE: TURN_CONTEXT_FILE,
+              // 这个子进程由宿主自己拉起、stdio 只连宿主，仍属内部调用链；外部独立启动默认不暴露。
+              EXO_EXPOSE_CALL_CAPABILITY: "1",
             },
             enabled: true,
           },

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import type { ToolRuntime } from "@exoskeleton/capability-mcp";
 import { createHub } from "./events.js";
-import { APP, MODEL, SYSTEM_PROMPT, startOpencode, TURN_CONTEXT_FILE } from "./opencode.js";
+import { APP, buildSystemPrompt, MODEL, startOpencode, TURN_CONTEXT_FILE } from "./opencode.js";
 
 const PORT = APP.serverPort;
 /** 监听地址：默认只听本机；演示要局域网访问改 exo.config.json 的 server.host（无鉴权，风险自负）。 */
@@ -44,11 +44,12 @@ async function confirm(
   rt: ToolRuntime | undefined,
   token: string,
   params?: Record<string, unknown>,
+  opts: { actor: string; receipt?: string } = { actor: "user" },
 ): Promise<{ ok: boolean; code?: string; message: string }> {
   if (!rt) {
     return { ok: false, code: "UNAVAILABLE", message: "确认通道未启用（当前为子进程 MCP 模式）" };
   }
-  const result = await rt.runConfirmed(token, params);
+  const result = await rt.runConfirmed(token, params, opts);
   const message = result.content
     .map((part) => (part.type === "text" ? part.text : ""))
     .join("\n")
@@ -149,7 +150,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === "/api/confirm" && req.method === "POST") {
-      let body: { token?: unknown; params?: unknown };
+      let body: { token?: unknown; params?: unknown; receipt?: unknown };
       try {
         body = JSON.parse((await readBody(req)) || "{}") as typeof body;
       } catch {
@@ -170,8 +171,13 @@ const server = http.createServer(async (req, res) => {
       if (raw !== undefined && (typeof raw !== "object" || raw === null || Array.isArray(raw))) {
         return json(res, 400, { error: "params 必须是对象" });
       }
+      // 破坏性操作必须回传签发时的 receipt；写操作忽略该字段
+      const receipt = typeof body.receipt === "string" ? body.receipt : undefined;
       // 参数必须与确认时一致：runtime 用 paramsHash 校验，不一致会返回 INVALID_TOKEN
-      const reply = await confirm(runtime, token, raw as Record<string, unknown> | undefined);
+      const reply = await confirm(runtime, token, raw as Record<string, unknown> | undefined, {
+        actor: `user:${sessionID}`,
+        receipt,
+      });
       // 一次性：执行完不论成败都作废，重放必须重新触发
       confirmOwners.delete(token);
       json(res, reply.ok ? 200 : 400, reply);
@@ -201,7 +207,8 @@ const server = http.createServer(async (req, res) => {
         body: {
           parts: [{ type: "text", text: message }],
           model: { ...MODEL },
-          system: SYSTEM_PROMPT,
+          // 每轮按用户原话重新召回能力目录：≤80 全量、>80 top-k
+          system: buildSystemPrompt(message),
         },
       });
       if (sent.error) return json(res, 502, { sessionId, error: String(sent.error) });

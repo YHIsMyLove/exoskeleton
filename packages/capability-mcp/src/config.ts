@@ -5,6 +5,11 @@ export interface CapabilityConfig {
   indexFile: string | undefined;
   /** EXO_ALLOW_UNINDEXED=1：允许无索引启动，但工具层拒绝一切能力调用（闸门不放开）。 */
   allowUnindexed: boolean;
+  /**
+   * EXO_EXPOSE_CALL_CAPABILITY=1 才把 call_capability 挂到 MCP 工具面。
+   * 默认 false：外部 MCP 面不暴露任何能力工具，只有宿主内部调用链显式开启。
+   */
+  exposeCallCapability: boolean;
   /** 0 = 由系统分配（仅测试用）。 */
   port: number;
   /** 旧全局超时（EXO_WS_TIMEOUT_MS）：未声明 kind 的能力仍按它兜底，老配置照旧生效。 */
@@ -66,6 +71,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CapabilityConf
   return {
     indexFile: env.EXO_CAPABILITY_INDEX?.trim() || undefined,
     allowUnindexed: env.EXO_ALLOW_UNINDEXED === "1",
+    exposeCallCapability: env.EXO_EXPOSE_CALL_CAPABILITY === "1",
     port: readPort(env.EXO_WS_PORT?.trim()),
     timeoutMs: readMs(env.EXO_WS_TIMEOUT_MS?.trim(), "EXO_WS_TIMEOUT_MS", DEFAULT_TIMEOUT_MS),
     kindTimeouts: Object.fromEntries(

@@ -1,7 +1,14 @@
 export type { GenerateResult } from "./generate.js";
 export { generate } from "./generate.js";
-export type { CapabilityHit, SearchEntry, SearchOptions } from "./search.js";
-export { searchCapabilities } from "./search.js";
+export type { CatalogOptions, PromptCatalog } from "./catalog.js";
+export { buildPromptCatalog, renderCatalogEntry } from "./catalog.js";
+export type {
+  CapabilityHit,
+  DirectoryMode,
+  SearchEntry,
+  SearchOptions,
+} from "./search.js";
+export { directoryMode, FLAT_DIRECTORY_MAX, searchCapabilities } from "./search.js";
 export type { CapabilityDomain, CapabilityIndexEntry, CapabilityIndexFile } from "./wiki.js";
 export {
   buildCapabilityIndex,
@@ -11,6 +18,7 @@ export {
   PAGE_SIZE,
   renderCapability,
   renderDomain,
+  renderFlatIndex,
   renderIndex,
   renderSkill,
 } from "./wiki.js";

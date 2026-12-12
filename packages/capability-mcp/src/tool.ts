@@ -2,15 +2,18 @@ import { readFileSync, statSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { searchCapabilities } from "@exoskeleton/capability-core";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { AuditRecord, AuditSink } from "./audit.js";
+import { createAuditSink } from "./audit.js";
 import type { Bridge } from "./bridge.js";
 import { type CapabilityIndex, type CapabilityIndexEntry, suggestIds } from "./capability-index.js";
+import { createRateLimiter, exposureLevel, type ExposureLevel } from "./policy.js";
 
 export const CALL_CAPABILITY_TOOL: Tool = {
   name: "call_capability",
   description:
-    "调用地图页面上的一个能力。id 取自能力 wiki（index.md → domains/<domain>.md → apis/<id>.md），params 是该能力的具名参数对象。" +
-    "可调用的 id 由服务端按用户本轮原话限定，模型无法改写；危险操作返回 NEEDS_CONFIRM + 一次性 confirmToken，" +
-    "只能由用户在前端确认后由服务端调用 runConfirmed 执行——模型永远无法自行完成确认。",
+    "【宿主内部工具，不对外暴露】调用地图页面上的一个能力。id 取自能力 wiki（index.md → domains/<domain>.md → apis/<id>.md），params 是该能力的具名参数对象。" +
+    "可调用的 id 由服务端按用户本轮原话限定，模型无法改写；读操作自动放行，写操作返回 NEEDS_CONFIRM + 一次性 confirmToken，" +
+    "破坏性操作额外要求原样回传 receipt；token 只能由用户在前端确认后由服务端调用 runConfirmed 执行——模型永远无法自行完成确认。",
   // llama.cpp 的 schema→grammar 编译器只认保守子集：不要 anyOf、不要 type 数组、required 整字段不写
   inputSchema: {
     type: "object",
@@ -32,7 +35,9 @@ export const TOOL_ERROR_TEXT = {
   NOT_ALLOWED: "不在本轮允许集内",
   NEEDS_CONFIRM: "需要用户确认后才能执行",
   INVALID_TOKEN: "确认 token 无效",
+  INVALID_RECEIPT: "破坏性操作回执无效",
   INVALID_PARAMS: "参数被拒绝",
+  RATE_LIMITED: "超过调用频率上限",
 } as const;
 
 export type ToolErrorCode = keyof typeof TOOL_ERROR_TEXT;
@@ -109,15 +114,21 @@ function readParams(value: unknown): Record<string, unknown> | undefined {
 /** NEEDS_CONFIRM 回执：前端卡片直接渲染；模型看得到 token，但没有任何入口能兑换它。 */
 export interface NeedsConfirmPayload {
   code: "NEEDS_CONFIRM";
+  /** write=普通写入；destructive=破坏性，执行时还必须回传 receipt。 */
+  level: "write" | "destructive";
   name: string;
   id: string;
   paramsHash: string;
   confirmToken: string;
   expiresAt: number;
+  /** 破坏性操作的人工确认回执；前端必须原样回传给 /api/confirm。 */
+  receipt?: string;
 }
 
 interface PendingConfirm {
   id: string;
+  level: "write" | "destructive";
+  receipt?: string;
   paramsHash: string;
   expiresAt: number;
   bridge: Bridge;
@@ -125,12 +136,22 @@ interface PendingConfirm {
 
 const DEFAULT_CONFIRM_TTL_MS = 8000; // 与 /app 的 8s 一致
 const DEFAULT_CONFIRM_SWEEP_MS = 30_000;
+/** 单能力每分钟默认配额；0 = 不限（测试/特殊部署可关）。 */
+const DEFAULT_RATE_LIMIT_PER_MIN = 120;
 
 /** 每次现读 env：TTL / 清理周期是运维/测试旋钮，进程起来后也允许改。 */
 function readPositiveMs(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const raw = env[name]?.trim();
   const value = raw === undefined || raw === "" ? fallback : Number(raw);
   return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+/** 限流配额允许 0（关闭限流），非法值回落到默认。 */
+function readNonNegativeInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name]?.trim();
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= 0 ? value : fallback;
 }
 
 const confirmTtlMs = (env: NodeJS.ProcessEnv): number =>
@@ -186,8 +207,23 @@ export function setTurnContext(userText: string): void {
 export function runConfirmed(
   token: string,
   params?: Record<string, unknown>,
+  opts?: ConfirmOptions,
 ): Promise<CallToolResult> {
-  return defaultRuntimeOrCreate().runConfirmed(token, params);
+  return defaultRuntimeOrCreate().runConfirmed(token, params, opts);
+}
+
+/** 人工确认时由宿主补充：决策人与破坏性回执。 */
+export interface ConfirmOptions {
+  /** 审计里的决策人，默认 "user"；HTTP 层应传 `user:<sessionId>`。 */
+  actor?: string;
+  /** destructive 必须原样回传签发时给出的 receipt。 */
+  receipt?: string;
+}
+
+/** 运行时构造选项：测试注入审计 sink / 限流时钟。 */
+export interface ToolRuntimeOptions {
+  audit?: AuditSink;
+  now?: () => number;
 }
 
 /**
@@ -197,9 +233,13 @@ export function runConfirmed(
 export interface ToolRuntime {
   /** 本轮用户原话。白名单唯一来源；模型只能填工具参数，写不到这里。 */
   setTurnContext(userText: string): void;
-  /** 用户确认后由服务端调用：存在、未过期、未使用、paramsHash 一致才下发页面。 */
-  runConfirmed(token: string, params?: Record<string, unknown>): Promise<CallToolResult>;
-  /** 唯一工具入口：存在性 → 本轮白名单 → 参数 → 危险闸门 → 转发 WS → 拼回执。 */
+  /** 用户确认后由服务端调用：存在、未过期、未使用、paramsHash 一致、破坏性回执一致才下发页面。 */
+  runConfirmed(
+    token: string,
+    params?: Record<string, unknown>,
+    opts?: ConfirmOptions,
+  ): Promise<CallToolResult>;
+  /** 唯一工具入口：存在性 → 本轮白名单 → 参数 → 限流 → 三级闸门 → 转发 WS → 拼回执。 */
   call(args: Record<string, unknown>): Promise<CallToolResult>;
   /** 清掉周期清理定时器与 pending 表；宿主关闭时调用，多实例不泄漏。 */
   close(): void;
@@ -222,13 +262,30 @@ async function dispatch(
   return { content: [{ type: "text", text: `ok: ${id}${body}` }] };
 }
 
+/** bridge 自身抛错也要变成可审计的回执，不能让调用路径静默中断。 */
+async function safeDispatch(
+  bridge: Bridge,
+  id: string,
+  params: Record<string, unknown>,
+): Promise<CallToolResult> {
+  try {
+    return await dispatch(bridge, id, params);
+  } catch (error: unknown) {
+    return errorResult(`INTERNAL: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 export function createToolRuntime(
   bridge: Bridge,
   index: CapabilityIndex | undefined,
   env: NodeJS.ProcessEnv = process.env,
+  options: ToolRuntimeOptions = {},
 ): ToolRuntime {
   let userText = "";
   const pending = new Map<string, PendingConfirm>();
+  const audit = options.audit ?? createAuditSink(env.EXO_AUDIT_LOG?.trim() || undefined);
+  const rateLimit = readNonNegativeInt(env, "EXO_RATE_LIMIT_PER_MIN", DEFAULT_RATE_LIMIT_PER_MIN);
+  const limiter = createRateLimiter(rateLimit, 60_000, options.now ?? Date.now);
   // 子进程 MCP 模式下没有共享内存：chat server 把本轮原话写到这个文件，这里按 mtime 增量读。
   // 进程内模式照常走 setTurnContext，内存值优先——文件只是跨进程兜底。
   let fileMtimeMs = 0;
@@ -254,24 +311,86 @@ export function createToolRuntime(
   }, confirmSweepMs(env));
   sweeper.unref();
 
+  const auditRecord = (entry: Omit<AuditRecord, "at">): void => {
+    try {
+      audit({ at: new Date().toISOString(), ...entry });
+    } catch {
+      // 审计后端故障不能反向影响能力调用
+    }
+  };
+
+  const detailOf = (reply: CallToolResult): string =>
+    reply.content
+      .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
+      .join(" ")
+      .slice(0, 500);
+
+  const deny = (
+    operation: string,
+    input: unknown,
+    level: ExposureLevel,
+    code: string,
+    detail: string,
+    reply: CallToolResult,
+  ): CallToolResult => {
+    auditRecord({ actor: "policy", operation, input, level, result: "denied", code, detail });
+    return reply;
+  };
+
+  const auditReply = (
+    actor: string,
+    operation: string,
+    input: unknown,
+    level: ExposureLevel,
+    reply: CallToolResult,
+  ): void => {
+    auditRecord({
+      actor,
+      operation,
+      input,
+      level,
+      result: reply.isError === true ? "failed" : "allowed",
+      detail: detailOf(reply),
+    });
+  };
+
+  /** destructive 回执：前端必须原样回传，证明用户看到的是「不可撤销」的同一份操作。 */
+  const receiptFor = (entry: CapabilityIndexEntry, params: Record<string, unknown>): string =>
+    `${entry.name}（${entry.id}）不可撤销，参数：${stableJson(params)}`;
+
   const issueConfirm = (
     entry: CapabilityIndexEntry,
     params: Record<string, unknown>,
+    level: "write" | "destructive",
   ): CallToolResult => {
     const now = Date.now();
+    const receipt = level === "destructive" ? receiptFor(entry, params) : undefined;
     const payload: NeedsConfirmPayload = {
       code: "NEEDS_CONFIRM",
+      level,
       name: entry.name,
       id: entry.id,
       paramsHash: hashParams(params),
       confirmToken: randomBytes(24).toString("base64url"),
       expiresAt: now + confirmTtlMs(env),
+      ...(receipt === undefined ? {} : { receipt }),
     };
     pending.set(payload.confirmToken, {
       id: entry.id,
+      level,
+      ...(receipt === undefined ? {} : { receipt }),
       paramsHash: payload.paramsHash,
       expiresAt: payload.expiresAt,
       bridge,
+    });
+    auditRecord({
+      actor: "policy",
+      operation: entry.id,
+      input: params,
+      level,
+      result: "pending",
+      code: "NEEDS_CONFIRM",
+      detail: receipt,
     });
     return errorResult(JSON.stringify(payload));
   };
@@ -279,71 +398,151 @@ export function createToolRuntime(
   const runConfirmed = async (
     token: string,
     params: Record<string, unknown> = {},
+    opts: ConfirmOptions = {},
   ): Promise<CallToolResult> => {
-    const record = pending.get(token);
+    const actor = opts.actor ?? "user";
+    const found = pending.get(token);
     // 一次性：先作废再校验，猜错 / 重放都不给第二次机会
-    if (record) pending.delete(token);
-    if (!record) return toolError("INVALID_TOKEN", "token 不存在、已使用或已过期。");
-    if (Date.now() > record.expiresAt) return toolError("INVALID_TOKEN", "token 已过期。");
-    if (hashParams(params) !== record.paramsHash) {
-      return toolError("INVALID_TOKEN", "参数与确认时不一致（paramsHash 不符）。");
+    if (found) pending.delete(token);
+    const operation = found?.id ?? "";
+    const level: ExposureLevel = found?.level ?? "write";
+    const rejected = (code: ToolErrorCode, detail: string): CallToolResult => {
+      auditRecord({ actor, operation, input: params, level, result: "denied", code, detail });
+      return toolError(code, detail);
+    };
+    if (!found) return rejected("INVALID_TOKEN", "token 不存在、已使用或已过期。");
+    if (Date.now() > found.expiresAt) return rejected("INVALID_TOKEN", "token 已过期。");
+    if (hashParams(params) !== found.paramsHash) {
+      return rejected("INVALID_TOKEN", "参数与确认时不一致（paramsHash 不符）。");
     }
-    return dispatch(record.bridge, record.id, params);
+    if (found.level === "destructive" && opts.receipt !== found.receipt) {
+      return rejected("INVALID_RECEIPT", "破坏性操作必须回传签发时的 receipt。");
+    }
+    const reply = await safeDispatch(found.bridge, found.id, params);
+    auditReply(actor, found.id, params, level, reply);
+    return reply;
   };
 
   const call = async (args: Record<string, unknown>): Promise<CallToolResult> => {
     const id = typeof args.id === "string" ? args.id.trim() : "";
-    if (id === "") return errorResult("缺少参数：id。请从能力 wiki 里取一个能力 id。");
+    const input = typeof args.params === "object" && args.params !== null ? args.params : {};
+    if (id === "") {
+      return deny(
+        "",
+        input,
+        "write",
+        "MISSING_ID",
+        "缺少参数：id",
+        errorResult("缺少参数：id。请从能力 wiki 里取一个能力 id。"),
+      );
+    }
     if (index === undefined) {
-      return toolError("NOT_ALLOWED", "未加载能力索引，拒绝一切能力调用。");
+      return deny(
+        id,
+        input,
+        "write",
+        "NOT_ALLOWED",
+        "未加载能力索引",
+        toolError("NOT_ALLOWED", "未加载能力索引，拒绝一切能力调用。"),
+      );
     }
 
     const entry = index.byId.get(id);
     if (!entry) {
       // 大小写写错是最常见的一种「假不存在」，顺手给出最多 3 个候选
-      return errorResult(
-        `能力 id 不存在：${id}。只能使用 wiki 中列出的 id（注意大小写）。候选：${suggestIds(index, id).join("、")}`,
+      return deny(
+        id,
+        input,
+        "write",
+        "NOT_FOUND",
+        `能力 id 不存在：${id}`,
+        errorResult(
+          `能力 id 不存在：${id}。只能使用 wiki 中列出的 id（注意大小写）。候选：${suggestIds(index, id).join("、")}`,
+        ),
       );
     }
+    const level = exposureLevel(entry);
 
     // 本轮检索闸门：默认按用户原话限定可调 id。
-    // EXO_TURN_GATE=off 时只保留「id 必须存在于索引」+ 危险确认，模糊指代交给模型
+    // EXO_TURN_GATE=off 时只保留「id 必须存在于索引」+ 三级闸门，模糊指代交给模型
     // （2026-11-26 真机：「加载西峰区倾斜」关键词检索为空，模型已正确 layer_tree→layer_load
     //  却被只读兜底拦掉）。
     if ((env.EXO_TURN_GATE ?? "search") !== "off") {
       const allowance = allowanceFor(index, userText || readTurnFile());
       if (!allowance.ids.has(id)) {
-        return toolError(
+        return deny(
+          id,
+          input,
+          level,
           "NOT_ALLOWED",
-          allowance.readonlyFallback
-            ? "本轮未检索到相关能力，仅允许只读操作。"
-            : `本轮用户原话只放行：${[...allowance.ids].join("、")}。`,
+          allowance.readonlyFallback ? "本轮仅允许只读操作" : "不在本轮允许集内",
+          toolError(
+            "NOT_ALLOWED",
+            allowance.readonlyFallback
+              ? "本轮未检索到相关能力，仅允许只读操作。"
+              : `本轮用户原话只放行：${[...allowance.ids].join("、")}。`,
+          ),
         );
       }
     }
 
     const params = readParams(args.params);
-    if (!params) return errorResult('params 必须是对象，例如 {"delta": 2}');
+    if (!params) {
+      return deny(
+        id,
+        input,
+        level,
+        "INVALID_PARAMS",
+        "params 必须是对象",
+        errorResult('params 必须是对象，例如 {"delta": 2}'),
+      );
+    }
 
     // params 白名单：未声明的键直接拒绝，页面不会收到「凭空多出来的已确认参数」
     const declared = new Set(entry.params.map((param) => param.name));
     const unknown = Object.keys(params).filter((key) => !declared.has(key));
     if (unknown.length > 0) {
-      return toolError(
+      return deny(
+        id,
+        params,
+        level,
         "INVALID_PARAMS",
-        `能力 ${id} 未声明的参数：${unknown.join("、")}；未下发页面。`,
+        `未声明的参数：${unknown.join("、")}`,
+        toolError("INVALID_PARAMS", `能力 ${id} 未声明的参数：${unknown.join("、")}；未下发页面。`),
       );
     }
 
     const missing = missingParams(index, id, params);
-    if (missing.length > 0) return errorResult(`缺少参数：${missing.join("、")}`);
-
-    // 危险闸门：显式 danger 优先，camera_* 前缀也不再豁免
-    if (entry.danger === true || entry.kind === "destructive") {
-      return issueConfirm(entry, params);
+    if (missing.length > 0) {
+      return deny(
+        id,
+        params,
+        level,
+        "INVALID_PARAMS",
+        `缺少参数：${missing.join("、")}`,
+        errorResult(`缺少参数：${missing.join("、")}`),
+      );
     }
 
-    return dispatch(bridge, id, params);
+    // 限流先于签发 token：写操作也不能靠刷请求堆 pending 表
+    if (!limiter.take(id)) {
+      return deny(
+        id,
+        params,
+        level,
+        "RATE_LIMITED",
+        `超过每分钟 ${rateLimit} 次`,
+        toolError("RATE_LIMITED", `能力 ${id} 每分钟最多 ${rateLimit} 次，请稍后再试。`),
+      );
+    }
+
+    // 只读自动放行；写操作签发确认 token；破坏性额外要求一次性回执
+    if (level === "read") {
+      const reply = await safeDispatch(bridge, id, params);
+      auditReply("policy", id, params, level, reply);
+      return reply;
+    }
+    return issueConfirm(entry, params, level);
   };
 
   return {
