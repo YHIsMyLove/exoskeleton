@@ -16,6 +16,7 @@
 | 公共层 | `packages/agent-server` | 两个 chat-server 共用的 SSE Hub 与 opencode v1/v2 事件翻译 |
 
 - `packages/core` / `packages/mcp` 没有 TS import，但 `apps/chat-server` 运行时仍按 `packages/mcp/dist/index.js` 拉起 MCP，属一期 REST 主线，**未归档**。
+- **决策（2026-12-12）：一期 chat 线与 `packages/core` / `packages/mcp` 保留、不下线。** 理由：`apps/chat-server` 运行时仍按 `packages/mcp/dist/index.js` 拉起 MCP，链路还有在用入口；下线只会少两处维护面，却会切断仍在运行的链路，风险不对等。二期能力链路与一期并行维护，不做合并。
 - 历史实验材料保留在 `integration/`（fixtures / smoke），不在运行时可执行路径。
 
 ### 端口
