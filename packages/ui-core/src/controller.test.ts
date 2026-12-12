@@ -1,0 +1,240 @@
+import type { BaseEvent, RunAgentInput } from "@ag-ui/core";
+import { Observable, type Subscriber } from "rxjs";
+import { describe, expect, it } from "vitest";
+import { type AguiAgent, createExoChat } from "./controller.js";
+
+type Script = (input: RunAgentInput, subscriber: Subscriber<BaseEvent>) => void;
+
+class FakeAgent implements AguiAgent {
+  readonly inputs: RunAgentInput[] = [];
+  private readonly scripts: Script[];
+
+  constructor(scripts: Script[]) {
+    this.scripts = [...scripts];
+  }
+
+  run(input: RunAgentInput): Observable<BaseEvent> {
+    this.inputs.push(input);
+    const script = this.scripts.shift() ?? ((_input, subscriber) => subscriber.complete());
+    return new Observable<BaseEvent>((subscriber) => {
+      script(input, subscriber);
+    });
+  }
+}
+
+const started = (input: RunAgentInput): BaseEvent =>
+  ({ type: "RUN_STARTED", threadId: input.threadId, runId: input.runId }) as BaseEvent;
+const finished = (input: RunAgentInput): BaseEvent =>
+  ({
+    type: "RUN_FINISHED",
+    threadId: input.threadId,
+    runId: input.runId,
+    outcome: { type: "success" },
+  }) as BaseEvent;
+const interrupted = (input: RunAgentInput): BaseEvent =>
+  ({
+    type: "RUN_FINISHED",
+    threadId: input.threadId,
+    runId: input.runId,
+    outcome: {
+      type: "interrupt",
+      interrupts: [
+        {
+          id: "token-1",
+          reason: "tool_approval",
+          message: "需要确认：放大",
+          toolCallId: "c1",
+          metadata: { operation: "zoom_in", level: "write" },
+        },
+      ],
+    },
+  }) as BaseEvent;
+
+const textRun =
+  (text: string): Script =>
+  (input, subscriber) => {
+    subscriber.next(started(input));
+    subscriber.next({
+      type: "TEXT_MESSAGE_START",
+      messageId: "m1",
+      role: "assistant",
+    } as BaseEvent);
+    subscriber.next({ type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: text } as BaseEvent);
+    subscriber.next({ type: "TEXT_MESSAGE_END", messageId: "m1" } as BaseEvent);
+    subscriber.next(finished(input));
+    subscriber.complete();
+  };
+
+const interruptRun: Script = (input, subscriber) => {
+  subscriber.next(started(input));
+  subscriber.next({
+    type: "TOOL_CALL_START",
+    toolCallId: "c1",
+    toolCallName: "call_capability",
+  } as BaseEvent);
+  subscriber.next(interrupted(input));
+  subscriber.complete();
+};
+
+let sequence = 0;
+const idFactory = (): string => `id-${++sequence}`;
+
+const create = (agent: AguiAgent, extra: { locale?: "zh-CN" | "en"; runTimeoutMs?: number } = {}) =>
+  createExoChat({ agent, threadId: "thread-1", idFactory, reconnect: { attempts: 0 }, ...extra });
+
+describe("ExoChat 控制器", () => {
+  it("send：乐观插入用户消息，事件流归并后回到 idle", async () => {
+    const agent = new FakeAgent([textRun("已放大")]);
+    const chat = create(agent);
+
+    await chat.send("  放大  ");
+
+    const state = chat.getState();
+    expect(state.messages.map((message) => [message.role, message.content])).toEqual([
+      ["user", "放大"],
+      ["assistant", "已放大"],
+    ]);
+    expect(state.status).toBe("idle");
+    expect(state.lastUserText).toBe("放大");
+    expect(agent.inputs[0]?.threadId).toBe("thread-1");
+    expect(agent.inputs[0]?.messages.at(-1)).toMatchObject({ role: "user", content: "放大" });
+  });
+
+  it("审批 interrupted → approve 提交 resume，执行成功才标 approved", async () => {
+    const agent = new FakeAgent([
+      interruptRun,
+      (input, subscriber) => {
+        subscriber.next(started(input));
+        subscriber.next({
+          type: "TOOL_CALL_RESULT",
+          messageId: "tool-result-c1",
+          toolCallId: "c1",
+          content: "ok: zoom_in",
+          role: "tool",
+        } as BaseEvent);
+        subscriber.next(finished(input));
+        subscriber.complete();
+      },
+    ]);
+    const chat = create(agent);
+    await chat.send("放大");
+    expect(chat.getState().status).toBe("awaiting-approval");
+    expect(chat.getState().approvals[0]?.status).toBe("pending");
+
+    await chat.approve("token-1");
+
+    const resumeInput = agent.inputs[1];
+    expect(resumeInput?.resume).toEqual([
+      { interruptId: "token-1", status: "resolved", payload: {} },
+    ]);
+    const state = chat.getState();
+    expect(state.approvals[0]?.status).toBe("approved");
+    expect(state.toolCalls[0]).toMatchObject({
+      id: "c1",
+      status: "completed",
+      result: "ok: zoom_in",
+    });
+    expect(state.status).toBe("idle");
+  });
+
+  it("reject：resume 标 cancelled，卡片标 rejected", async () => {
+    const agent = new FakeAgent([
+      interruptRun,
+      (input, subscriber) => {
+        subscriber.next(started(input));
+        subscriber.next(finished(input));
+        subscriber.complete();
+      },
+    ]);
+    const chat = create(agent);
+    await chat.send("放大");
+    await chat.reject("token-1");
+
+    expect(agent.inputs[1]?.resume).toEqual([{ interruptId: "token-1", status: "cancelled" }]);
+    expect(chat.getState().approvals[0]?.status).toBe("rejected");
+  });
+
+  it("首帧前断线按指数退避重连；已出事件则不重发", async () => {
+    const agent = new FakeAgent([
+      (_input, subscriber) => subscriber.error(new Error("fetch failed")),
+      textRun("重连成功"),
+    ]);
+    const chat = createExoChat({
+      agent,
+      threadId: "thread-1",
+      idFactory,
+      reconnect: { attempts: 1, baseDelayMs: 1 },
+    });
+
+    await chat.send("放大");
+
+    expect(agent.inputs).toHaveLength(2);
+    expect(chat.getState().status).toBe("idle");
+    expect(chat.getState().messages.at(-1)?.content).toBe("重连成功");
+  });
+
+  it("重连耗尽 → NETWORK 错误；retry 换新 runId 重发", async () => {
+    const agent = new FakeAgent([
+      (_input, subscriber) => subscriber.error(new Error("fetch failed")),
+      textRun("第二次成功"),
+    ]);
+    const chat = create(agent);
+    await chat.send("放大");
+    expect(chat.getState().status).toBe("error");
+    expect(chat.getState().error?.code).toBe("NETWORK");
+
+    await chat.retry();
+    expect(agent.inputs).toHaveLength(2);
+    expect(agent.inputs[1]?.runId).not.toBe(agent.inputs[0]?.runId);
+    expect(chat.getState().status).toBe("idle");
+  });
+
+  it("超时与未收到 RUN_FINISHED 都落到 error", async () => {
+    const slow = new FakeAgent([() => undefined]);
+    const timedOut = create(slow, { runTimeoutMs: 5 });
+    await timedOut.send("放大");
+    expect(timedOut.getState().error?.code).toBe("TIMEOUT");
+
+    const truncated = new FakeAgent([
+      (input, subscriber) => {
+        subscriber.next(started(input));
+        subscriber.complete();
+      },
+    ]);
+    const chat = create(truncated);
+    await chat.send("放大");
+    expect(chat.getState().error?.code).toBe("STREAM_INCOMPLETE");
+  });
+
+  it("有待审批时 send 不发起新 run；newThread 清空状态", async () => {
+    const agent = new FakeAgent([interruptRun]);
+    const chat = create(agent);
+    await chat.send("放大");
+    await chat.send("再放大");
+    expect(agent.inputs).toHaveLength(1);
+    expect(chat.getState().messages).toHaveLength(1);
+
+    chat.newThread();
+    expect(chat.getState().messages).toHaveLength(0);
+    expect(chat.getState().threadId).not.toBe("thread-1");
+  });
+
+  it("setLocale 重新本地化当前错误", async () => {
+    const agent = new FakeAgent([
+      (_input, subscriber) => {
+        subscriber.next({
+          type: "RUN_ERROR",
+          message: "boom",
+          code: "AGUI_RUN_FAILED",
+        } as BaseEvent);
+        subscriber.complete();
+      },
+    ]);
+    const chat = create(agent);
+    await chat.send("放大");
+    expect(chat.getState().error?.message).toContain("本轮对话失败");
+
+    chat.setLocale("en");
+    expect(chat.getState().error?.message).toBe("This turn failed");
+  });
+});

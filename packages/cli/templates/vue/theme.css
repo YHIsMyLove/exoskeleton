@@ -1,0 +1,27 @@
+/**
+ * 你的主题入口：换肤只改这里的 CSS 变量，不要改组件源码。
+ * 这些变量会覆盖 @exoskeleton/ui-vue 的默认值（同名变量后加载者生效）。
+ */
+.exo-chat {
+  --exo-font-family:
+    system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --exo-color-bg: #ffffff;
+  --exo-color-surface: #f7f8fa;
+  --exo-color-text: #111827;
+  --exo-color-muted: #6b7280;
+  --exo-color-primary: #2563eb;
+  --exo-color-primary-text: #ffffff;
+  --exo-color-border: #e5e7eb;
+  --exo-color-danger: #dc2626;
+  --exo-color-success: #15803d;
+  --exo-color-warning: #b45309;
+  --exo-bubble-user-bg: #2563eb;
+  --exo-bubble-user-text: #ffffff;
+  --exo-bubble-assistant-bg: #f3f4f6;
+  --exo-radius: 12px;
+  --exo-radius-sm: 8px;
+  --exo-gap: 10px;
+  --exo-padding: 14px;
+  --exo-max-width: 720px;
+  --exo-shadow: 0 10px 30px rgb(15 23 42 / 12%);
+}
