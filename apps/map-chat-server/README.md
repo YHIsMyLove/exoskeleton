@@ -38,6 +38,9 @@ pnpm check:capabilities   # 仓库根；已接入 pnpm test
 > `EXO_HOST=0.0.0.0` 才能局域网访问。此时必须配置 `EXO_SERVER_API_KEY`（或回落 `EXO_API_KEY`），
 > 否则进程拒绝启动；所有 `/api/*` 请求需带 `X-API-Key: <密钥>`。本机 `127.0.0.1` 行为不变、无需密钥。
 > 浏览器前端不内置密钥，局域网演示请走反向代理或调用方显式加头。
+>
+> 能力桥 WS 跟随 `EXO_HOST` 监听：非本机监听同样强制令牌（握手用 `?token=<密钥>`），并校验 Origin
+> （默认只放行本机回环来源，外部页面用 `EXO_WS_ORIGINS` 显式配置）；本机同源页面免令牌。
 
 ## HTTP API
 
