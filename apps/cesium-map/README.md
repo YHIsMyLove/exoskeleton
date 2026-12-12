@@ -9,6 +9,14 @@ Cesium 渲染器的**能力适配位**：这里只放能力声明，不写页面
 - 其余（measure 4 / draw 4 / query 3 / data 3）待接。
 - 域分布：camera 6 / layer 8 / poi 1 / measure 4 / draw 4 / query 3 / data 3。
 
+## 开发
+
+```bash
+pnpm --filter @exoskeleton/cesium-map dev   # http://localhost:5177
+```
+
+端口与 `apps/map-chat`（5176）分开，两个 dev server 可同时开。页面固定连 `ws://localhost:8099`（可用 `?ws=` 覆盖端口）。
+
 ## 新增 3 条 IO 能力（2026-11-25）
 
 | id | kind | 后端 | 说明 |

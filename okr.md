@@ -26,7 +26,8 @@
 | 5173 | `apps/voice`（vite 默认） |
 | 5174 | `apps/chat` 开发页 |
 | 5175 | `apps/map` 开发页 / 离线包地图页 |
-| 5176 | `apps/map-chat` 开发页 / 离线包对话页（与 `apps/cesium-map` 开发端口相同，二者不要同时起） |
+| 5176 | `apps/map-chat` 开发页 / 离线包对话页 |
+| 5177 | `apps/cesium-map` 开发页（与 5176 分开，两个 dev server 可同时起） |
 | 4097 | `apps/chat-server`（`CHAT_PORT` 可覆盖） |
 | 4098 | `apps/map-chat-server`（`EXO_SERVER_PORT` / `exo.config.json`） |
 | 8099 | 能力桥 WebSocket（`EXO_WS_PORT` / `exo.config.json`） |
