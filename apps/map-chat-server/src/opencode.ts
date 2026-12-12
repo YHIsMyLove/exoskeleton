@@ -1,7 +1,9 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
+import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { buildPromptCatalog, renderCatalogEntry } from "@exoskeleton/capability-core";
 import {
@@ -149,7 +151,72 @@ export type Opencode = {
   close: () => void;
   /** 进程内托管时的工具运行时；子进程模式下为 undefined（确认通道不可用）。 */
   runtime?: ToolRuntime;
+  /** 单端口 gateway 模式下：把 /bridge 的 upgrade 交给它；旧模式为 undefined。 */
+  handleUpgrade?: (req: http.IncomingMessage, socket: Duplex, head: Buffer) => void;
 };
+
+/** 数字段版本比较（忽略 v 前缀与预发布后缀）；a<b 返回 -1。 */
+export function compareVersion(a: string, b: string): number {
+  const parse = (value: string): number[] =>
+    value
+      .trim()
+      .replace(/^v/i, "")
+      .split("-")[0]
+      .split(".")
+      .map((part) => Number(part) || 0);
+  const left = parse(a);
+  const right = parse(b);
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    const diff = (left[i] ?? 0) - (right[i] ?? 0);
+    if (diff !== 0) return diff < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * 宿主预装 opencode 的版本闸门（不自动下载）：低于 EXO_OPENCODE_MIN_VERSION 拒绝启动。
+ * shortcut: 只校验数字版本，不探测 API 协议；v1/v2 适配由 agent-server adapter 负责。
+ */
+/**
+ * binDir 下的可执行文件名：Windows 上 Node spawn 不认无扩展名脚本，
+ * npm 装的 opencode 目录里同时有 opencode / opencode.exe，必须显式取 .exe。
+ */
+export function opencodeCommand(binDir: string): string {
+  if (!binDir) return "opencode";
+  if (process.platform === "win32") {
+    const exe = path.join(binDir, "opencode.exe");
+    if (fs.existsSync(exe)) return exe;
+  }
+  return path.join(binDir, "opencode");
+}
+
+export function assertOpencodeVersion(
+  env: NodeJS.ProcessEnv = process.env,
+  binDir = OPENCODE_BIN_DIR,
+): void {
+  const min = env.EXO_OPENCODE_MIN_VERSION ?? "1.19.3";
+  const cmd = opencodeCommand(binDir);
+  const result = spawnSync(cmd, ["--version"], { encoding: "utf8" });
+  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+  const version = /(\d+\.\d+\.\d+)/.exec(output)?.[1];
+  if (result.error || !version) {
+    throw new Error(
+      `找不到可用的 opencode（${cmd} --version 失败）。请预装 opencode ≥ ${min}，` +
+        "或用 exo.config.json 的 opencode.binDir / EXO_OPENCODE_BIN_DIR 指定目录。",
+    );
+  }
+  if (compareVersion(version, min) < 0) {
+    throw new Error(`opencode ${version} 低于最低要求 ${min}，请升级后再启动。`);
+  }
+  // SDK 锁 @opencode-ai/sdk 1.3.2：它只解析 1.x 的 server 启动日志（"opencode server listening"），
+  // v2 改成了 "server listening" + password 鉴权，继续启动只会 30s 超时。fail-fast 给出明确提示。
+  if (compareVersion(version, "2.0.0") >= 0) {
+    throw new Error(
+      `opencode ${version} 与当前 @opencode-ai/sdk 1.3.2 不兼容（需要 1.x）。` +
+        "请安装 opencode-ai@1.19.x，并用 opencode.binDir / EXO_OPENCODE_BIN_DIR 指向它。",
+    );
+  }
+}
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -165,15 +232,20 @@ function freePort(): Promise<number> {
 
 const MCP_HOST = "127.0.0.1";
 
+export type McpHost = {
+  url: string;
+  runtime: ToolRuntime;
+  close: () => Promise<void>;
+  handleUpgrade?: (req: http.IncomingMessage, socket: Duplex, head: Buffer) => void;
+};
+
 /**
  * 本进程托管 MCP：bridge + runtime + MCP server 三件套同进程，
  * runtime 显式传给 createMcpServer，HTTP 层与工具层共用同一个实例（不串号）。
  */
-export async function startMcpHost(): Promise<{
-  url: string;
-  runtime: ToolRuntime;
-  close: () => Promise<void>;
-} | null> {
+export async function startMcpHost(
+  options: { server?: http.Server } = {},
+): Promise<McpHost | null> {
   if (!INPROC_MCP) return null;
   // bridge 以前在子进程里由它自己起，现在搬到这里；env 契约与子进程完全一致
   process.env.EXO_CAPABILITY_INDEX ??= CAPABILITY_INDEX;
@@ -191,6 +263,8 @@ export async function startMcpHost(): Promise<{
     token: config.token,
     requireToken: config.requireToken,
     allowedOrigins: config.allowedOrigins,
+    // gateway 提供 http.Server 时，/bridge 与 HTTP 共用同一个监听端口
+    noServer: options.server !== undefined,
   });
   const runtime = createToolRuntime(bridge, index);
   const { StreamableHTTPServerTransport } = await import(
@@ -227,6 +301,7 @@ export async function startMcpHost(): Promise<{
   return {
     url: `http://${MCP_HOST}:${port}/mcp`,
     runtime,
+    ...(bridge.handleUpgrade ? { handleUpgrade: bridge.handleUpgrade } : {}),
     close: async () => {
       await new Promise<void>((resolve) => host.close(() => resolve()));
       await bridge.close();
@@ -235,9 +310,14 @@ export async function startMcpHost(): Promise<{
 }
 
 /** 起一个进程级共享的 opencode server；配置经 OPENCODE_CONFIG_CONTENT 注入，不改全局文件。 */
-export async function startOpencode(): Promise<Opencode> {
-  // 顺序要求：MCP 先就绪，opencode 启动时才连得上
-  const mcpHost = await startMcpHost();
+export async function startOpencode(
+  options: { server?: http.Server; mcpHost?: McpHost | null } = {},
+): Promise<Opencode> {
+  // 版本闸门在起子进程前：不满足直接拒绝启动，避免半启动后反复重试
+  assertOpencodeVersion();
+  // 顺序要求：MCP 先就绪，opencode 启动时才连得上。
+  // gateway 可以先起 MCP host 拿 /bridge，再单独承担 opencode 启动失败（桥不依赖模型进程）。
+  const mcpHost = options.mcpHost !== undefined ? options.mcpHost : await startMcpHost(options);
   if (!mcpHost) {
     // 回落也必须可观测：日志里能看到走的是子进程，而不是静默降级
     process.stderr.write(`[map-chat-server] mcp=subprocess entry=${MCP_ENTRY}\n`);
@@ -320,18 +400,25 @@ export async function startOpencode(): Promise<Opencode> {
     },
   };
 
-  const { client, server } = await createOpencode({
-    port: await freePort(),
-    timeout: 30000,
-    config,
-  });
-  return {
-    client,
-    url: server.url,
-    runtime: mcpHost?.runtime,
-    close: () => {
-      server.close();
-      if (mcpHost) void mcpHost.close();
-    },
-  };
+  try {
+    const { client, server } = await createOpencode({
+      port: await freePort(),
+      timeout: 30000,
+      config,
+    });
+    return {
+      client,
+      url: server.url,
+      runtime: mcpHost?.runtime,
+      ...(mcpHost?.handleUpgrade ? { handleUpgrade: mcpHost.handleUpgrade } : {}),
+      close: () => {
+        server.close();
+        if (mcpHost) void mcpHost.close();
+      },
+    };
+  } catch (error) {
+    // opencode 起不来时，已建好的 bridge + MCP host 必须回收（否则占着 loopback 端口与索引）
+    if (mcpHost) await mcpHost.close();
+    throw error;
+  }
 }

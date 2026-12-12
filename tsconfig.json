@@ -9,6 +9,7 @@
     { "path": "packages/mcp" },
     { "path": "apps/bench" },
     { "path": "apps/chat-server" },
-    { "path": "apps/map-chat-server" }
+    { "path": "apps/map-chat-server" },
+    { "path": "apps/gateway" }
   ]
 }

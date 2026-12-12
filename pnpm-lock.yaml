@@ -59,6 +59,22 @@ importers:
         specifier: ^4.20.6
         version: 4.23.15
 
+  apps/gateway:
+    dependencies:
+      '@exoskeleton/agent-server':
+        specifier: workspace:*
+        version: link:../../packages/agent-server
+      '@exoskeleton/map-chat-server':
+        specifier: workspace:*
+        version: link:../map-chat-server
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.5
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.12(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.15))
+
   apps/map:
     dependencies:
       ol:

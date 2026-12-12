@@ -1,4 +1,10 @@
 {
+  "gateway": {
+    "port": 4097,
+    "host": "127.0.0.1",
+    "webMapDir": "",
+    "webChatDir": ""
+  },
   "server": {
     "port": 4098,
     "host": "127.0.0.1",
