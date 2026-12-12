@@ -1,7 +1,7 @@
-export type { GenerateResult } from "./generate.js";
-export { generate } from "./generate.js";
 export type { CatalogOptions, PromptCatalog } from "./catalog.js";
 export { buildPromptCatalog, renderCatalogEntry } from "./catalog.js";
+export type { GenerateResult } from "./generate.js";
+export { generate } from "./generate.js";
 export type {
   CapabilityHit,
   DirectoryMode,

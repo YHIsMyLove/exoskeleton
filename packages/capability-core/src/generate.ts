@@ -1,6 +1,7 @@
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { loadSpec } from "@exoskeleton/capability-spec";
+import { type DirectoryMode, directoryMode } from "./search.js";
 import {
   buildCapabilityIndex,
   groupByDomain,
@@ -10,7 +11,6 @@ import {
   renderIndex,
   renderSkill,
 } from "./wiki.js";
-import { type DirectoryMode, directoryMode } from "./search.js";
 
 export interface GenerateResult {
   domainCount: number;
