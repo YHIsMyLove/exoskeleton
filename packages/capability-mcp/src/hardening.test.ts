@@ -14,7 +14,11 @@ interface ToolReply {
 const textOf = (reply: ToolReply): string => reply.content.map((item) => item.text ?? "").join("");
 
 function indexOf(entries: CapabilityIndexEntry[]): CapabilityIndex {
-  return { ids: entries.map((entry) => entry.id), byId: new Map(entries.map((e) => [e.id, e])) };
+  return {
+    ids: entries.map((entry) => entry.id),
+    byId: new Map(entries.map((e) => [e.id, e])),
+    aliases: new Map(),
+  };
 }
 
 /** 记录是否真的下发页面；这个测试里页面永远回成功。 */

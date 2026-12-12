@@ -1,4 +1,13 @@
-import type { Capability, CapabilityParam, CapabilitySpec } from "@exoskeleton/capability-spec";
+import type {
+  ApprovalMode,
+  Capability,
+  CapabilityParam,
+  CapabilitySpec,
+  CapabilityStatus,
+  RiskLevel,
+  SourceType,
+} from "@exoskeleton/capability-spec";
+import type { Registry, RegistryEntry } from "./registry.js";
 import type { DirectoryMode } from "./search.js";
 
 /** 每个域文档 / index 页最多列出的条数（照搬一期）。 */
@@ -229,12 +238,26 @@ export interface CapabilityIndexEntry {
   danger?: boolean;
   timeoutMs?: number;
   requires?: string[];
+  /** M2 注册表字段：来源与审批信息随索引一起下发，运行时不再二次读 descriptor。 */
+  source?: string;
+  sourceType?: SourceType;
+  risk?: RiskLevel;
+  approval?: ApprovalMode;
+  status?: CapabilityStatus;
+  version?: string;
+  aliasOf?: string;
+  deprecated?: boolean;
 }
 
 export interface CapabilityIndexFile {
   name: string;
   version: string;
   count: number;
+  /** registry = 多来源合并产物；legacy = 旧单 spec 产物。 */
+  mode?: "registry" | "legacy";
+  sources?: Registry["sources"];
+  /** 旧 key → 新 key；运行时解析别名用。 */
+  aliases?: Record<string, string>;
   capabilities: CapabilityIndexEntry[];
 }
 
@@ -269,5 +292,41 @@ export function buildCapabilityIndex(spec: CapabilitySpec): CapabilityIndexFile 
         requires,
       }),
     ),
+  };
+}
+
+/**
+ * registry 版索引：只落 active 条目（白名单），id 用对外 key。
+ * 来源与审批字段一并落盘，运行时不必再读 descriptor。
+ */
+export function buildRegistryIndex(registry: Registry): CapabilityIndexFile {
+  const entries: CapabilityIndexEntry[] = registry.active.map((entry: RegistryEntry) => ({
+    id: entry.key,
+    name: entry.name,
+    domain: entry.domain,
+    description: entry.description,
+    whenToUse: entry.whenToUse,
+    params: entry.params,
+    kind: entry.kind,
+    timeoutMs: entry.timeoutMs,
+    requires: entry.requires,
+    source: entry.source,
+    sourceType: entry.sourceType,
+    risk: entry.risk,
+    approval: entry.approval,
+    status: entry.status,
+    version: entry.version,
+    aliasOf: entry.aliasOf,
+    deprecated: entry.deprecated,
+  }));
+  // undefined 字段会被 JSON.stringify 丢掉，不会污染产物
+  return {
+    name: "Exoskeleton 能力注册表",
+    version: "1.0",
+    count: entries.length,
+    mode: "registry",
+    sources: registry.sources,
+    ...(registry.aliases.size === 0 ? {} : { aliases: Object.fromEntries(registry.aliases) }),
+    capabilities: entries,
   };
 }

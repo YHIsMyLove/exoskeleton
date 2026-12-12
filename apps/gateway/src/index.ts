@@ -11,13 +11,18 @@ import http from "node:http";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { createStaticHandler, type StaticHandler } from "@exoskeleton/agent-server";
+import { generateFromRegistry } from "@exoskeleton/capability-core";
 import { type ChatApp, createChatApp } from "@exoskeleton/map-chat-server/app";
 import {
   APP,
+  CAPABILITY_INDEX,
   type McpHost,
   startMcpHost,
   startOpencode,
+  WIKI_DIR,
 } from "@exoskeleton/map-chat-server/opencode";
+import { type LoadedRegistry, loadRegistry, registrySummary } from "./registry/load.js";
+import { handleRegistryRoute } from "./registry/routes.js";
 import { classifyPath } from "./routing.js";
 
 const TEXT = { "content-type": "text/plain; charset=utf-8" } as const;
@@ -37,6 +42,17 @@ function serveStatic(handler: StaticHandler, req: http.IncomingMessage, res: htt
 
 function pathnameOf(req: http.IncomingMessage): string {
   return new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+}
+
+/** 收尾统一入口：先关监听，再关受管子进程（opencode/MCP host），避免孤儿占端口。 */
+function installShutdown(server: http.Server, close?: () => void): void {
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => {
+      console.log(`[gateway] ${signal} 收到，关闭中`);
+      server.close(() => process.exit(0));
+      close?.();
+    });
+  }
 }
 
 async function main(): Promise<void> {
@@ -59,8 +75,46 @@ async function main(): Promise<void> {
   /** opencode 未就绪时的原因；/api/health 与其余 /api 返回 503，进程本身继续服务静态页。 */
   let startupError = "opencode 启动中";
 
+  /** 注册表当前状态：reload 路由与启动摘要都读它。 */
+  let loaded: LoadedRegistry | null = null;
+
+  /** 加载 → 校验 → 合并 → 生成索引/wiki；失败不覆盖最后一次成功产物（fail-closed）。 */
+  async function reloadRegistry(): Promise<LoadedRegistry> {
+    const next = loadRegistry({
+      mode: APP.registryMode,
+      files: APP.registryFiles,
+      dirs: APP.registryDirs,
+      legacySpec: APP.specFile,
+    });
+    if (next.ok && next.registry) {
+      const generated = await generateFromRegistry(next.registry, WIKI_DIR);
+      loaded = next;
+      console.log(
+        `[gateway] registry mode=${next.mode} sources=${next.registry.sources
+          .map((source) => source.id)
+          .join(
+            ",",
+          )} active=${generated.capabilityCount} catalog=${generated.mode} → ${CAPABILITY_INDEX}`,
+      );
+    } else {
+      console.error(`[gateway] registry 加载失败：${next.errors.join("；")}`);
+    }
+    return next;
+  }
+
+  const registryCtx = {
+    enabled: APP.registryReload,
+    current: () => loaded,
+    reload: reloadRegistry,
+  };
+
   const server = http.createServer((req, res) => {
-    switch (classifyPath(pathnameOf(req))) {
+    const pathname = pathnameOf(req);
+    if (pathname === "/api/registry" || pathname.startsWith("/api/registry/")) {
+      void handleRegistryRoute(req, res, registryCtx);
+      return;
+    }
+    switch (classifyPath(pathname)) {
       case "api":
         if (!app) {
           unavailable(res, startupError);
@@ -100,6 +154,16 @@ async function main(): Promise<void> {
   console.log(`[gateway] http://${shownHost}:${APP.gatewayPort}`);
   console.log(`[gateway] / 对话页 · /map/ 地图页 · /api/* 旧接口 · /bridge WS`);
 
+  // M2：registry 是唯一真源。加载失败时 /api 与 /bridge 都不启动（fail-closed），静态页仍可用。
+  const firstLoad = await reloadRegistry();
+  if (!firstLoad.ok) {
+    startupError = `registry 加载失败：${firstLoad.errors.join("；")}`;
+    console.error(`[gateway] ${startupError}`);
+    installShutdown(server);
+    return;
+  }
+  console.log(`[gateway] registry ${JSON.stringify(registrySummary(firstLoad))}`);
+
   // 先起 MCP host：/bridge 不依赖 opencode，模型进程挂了页面桥仍可用
   let mcpHost: McpHost | null = null;
   try {
@@ -110,25 +174,16 @@ async function main(): Promise<void> {
     app = createChatApp(opencode);
     console.log(`[gateway] opencode 就绪：${opencode.url}`);
 
-    for (const signal of ["SIGINT", "SIGTERM"] as const) {
-      process.on(signal, () => {
-        console.log(`[gateway] ${signal} 收到，关闭中`);
-        // opencode 子进程不关就会变成孤儿继续占端口，必须和 HTTP server 一起收。
-        server.close(() => process.exit(0));
-        opencode.close();
-      });
-    }
+    // opencode 子进程不关就会变成孤儿继续占端口，必须和 HTTP server 一起收。
+    installShutdown(server, () => opencode.close());
   } catch (error) {
     startupError = error instanceof Error ? error.message : String(error);
     console.error(
       `[gateway] opencode 未就绪，/api/* 返回 503（/bridge 与静态页不受影响）：${startupError}`,
     );
-    for (const signal of ["SIGINT", "SIGTERM"] as const) {
-      process.on(signal, () => {
-        server.close(() => process.exit(0));
-        if (mcpHost) void mcpHost.close();
-      });
-    }
+    installShutdown(server, () => {
+      if (mcpHost) void mcpHost.close();
+    });
   }
 }
 
