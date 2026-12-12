@@ -67,6 +67,9 @@ importers:
       '@exoskeleton/capability-core':
         specifier: workspace:*
         version: link:../../packages/capability-core
+      '@exoskeleton/capability-mcp':
+        specifier: workspace:*
+        version: link:../../packages/capability-mcp
       '@exoskeleton/capability-spec':
         specifier: workspace:*
         version: link:../../packages/capability-spec

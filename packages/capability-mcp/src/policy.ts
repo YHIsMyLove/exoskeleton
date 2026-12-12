@@ -5,15 +5,40 @@
 
 export type ExposureLevel = "read" | "write" | "destructive";
 
+/** v2 = M3 评审口径；legacy = 回滚开关 EXO_POLICY_MODE=legacy，退回 M0 行为。 */
+export type PolicyMode = "v2" | "legacy";
+
+export function policyMode(env: NodeJS.ProcessEnv = process.env): PolicyMode {
+  return env.EXO_POLICY_MODE === "legacy" ? "legacy" : "v2";
+}
+
+/** `approval: "deny"` 永远优先；legacy 模式不读 descriptor 的 approval。 */
+export function isDenied(entry: { approval?: string }, mode: PolicyMode = "v2"): boolean {
+  return mode === "v2" && entry.approval === "deny";
+}
+
 /**
- * 三级判定：
- * - destructive：显式 destructive，最强闸门（token + 一次性回执）。
- * - read：显式 readonly / long_running（现有 long_running 用于「进入量算/绘制模式」，不改页面数据）。
- * - write：mutation、danger:true、未知/缺失 kind（fail-closed，宁可多拦）。
+ * 三级判定（判定顺序：danger > 显式 risk > 旧 kind > 默认 write）：
+ * - danger:true → destructive（显式危险标记最高级）
+ * - risk:destructive → destructive；risk:write → write；risk:read → read
+ * - long_running → read（现有量算/绘制模式不改页面数据）
+ * - 未知/缺失 kind → write（fail-closed）
+ * legacy：忽略 danger/risk/approval，只按 kind（danger:true 不再升级）。
  */
-export function exposureLevel(entry: { kind?: string; danger?: boolean }): ExposureLevel {
+export function exposureLevel(
+  entry: { kind?: string; danger?: boolean; risk?: string; approval?: string },
+  mode: PolicyMode = "v2",
+): ExposureLevel {
+  if (mode === "legacy") {
+    if (entry.kind === "destructive") return "destructive";
+    if (entry.kind === "readonly" || entry.kind === "long_running") return "read";
+    return "write";
+  }
+  if (entry.danger === true) return "destructive";
+  if (entry.risk === "destructive") return "destructive";
+  if (entry.risk === "write") return "write";
+  if (entry.risk === "read") return "read";
   if (entry.kind === "destructive") return "destructive";
-  if (entry.danger === true) return "write";
   if (entry.kind === "readonly" || entry.kind === "long_running") return "read";
   return "write";
 }

@@ -611,11 +611,20 @@ describe("call_capability", () => {
     expect(textOf(mismatch)).toContain("INVALID_TOKEN");
     expect(textOf(mismatch)).toContain("paramsHash");
 
-    // 参数一致：执行一次；再重放：拒
-    const ok = await runtime.runConfirmed(payload.confirmToken, { level: 1 });
+    // v2 口径：danger:true 按破坏性处理，参数一致也必须带 receipt 才执行；重放即拒
+    expect(payload.level).toBe("destructive");
+    const ok = await runtime.runConfirmed(
+      payload.confirmToken,
+      { level: 1 },
+      { receipt: payload.receipt },
+    );
     expect(textOf(ok)).toContain("ok: draw_clear");
     expect(received).toEqual(["draw_clear"]);
-    const replay = await runtime.runConfirmed(payload.confirmToken, { level: 1 });
+    const replay = await runtime.runConfirmed(
+      payload.confirmToken,
+      { level: 1 },
+      { receipt: payload.receipt },
+    );
     expect(textOf(replay)).toContain("INVALID_TOKEN");
     expect(received).toEqual(["draw_clear"]);
 
@@ -899,21 +908,26 @@ describe("call_capability 暴露面与三级闸门", () => {
 
     expect(records.length).toBe(4);
     for (const record of records) {
+      expect(record.schemaVersion).toBe(1);
       expect(record.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-      expect(record.actor).toBe("policy");
+      expect(record.actor.kind).toBe("policy");
       expect(typeof record.operation).toBe("string");
       expect(record.input).toBeDefined();
-      expect(["allowed", "denied", "pending", "failed"]).toContain(record.result);
+      expect(["auto", "pending", "approved", "rejected", "denied", "expired"]).toContain(
+        record.decision,
+      );
       expect(["read", "write", "destructive"]).toContain(record.level);
+      expect(typeof record.result.durationMs).toBe("number");
     }
     const allowed = records.find((r) => r.operation === "camera_zoom_in");
-    expect(allowed?.result).toBe("allowed");
-    expect(allowed?.input).toEqual({ delta: 2 });
+    expect(allowed?.decision).toBe("auto");
+    expect(allowed?.result.ok).toBe(true);
+    expect(allowed?.input.params).toEqual({ delta: 2 });
     const denied = records.find((r) => r.operation === "layer_hide");
-    expect(denied?.result).toBe("denied");
-    expect(denied?.code).toBe("NOT_ALLOWED");
-    expect(records.some((r) => r.operation === "not_exist" && r.result === "denied")).toBe(true);
-    expect(records.some((r) => r.operation === "" && r.result === "denied")).toBe(true);
+    expect(denied?.decision).toBe("denied");
+    expect(denied?.result.code).toBe("NOT_ALLOWED");
+    expect(records.some((r) => r.operation === "not_exist" && r.decision === "denied")).toBe(true);
+    expect(records.some((r) => r.operation === "" && r.decision === "denied")).toBe(true);
   });
 
   it("审计：写操作签发 token 记 pending，确认执行后记 allowed 且决策人为 user:<session>", async () => {
@@ -930,14 +944,19 @@ describe("call_capability 暴露面与三级闸门", () => {
     const issued = JSON.parse(
       textOf(await runtime.call({ id: "layer_hide", params: {} })),
     ) as NeedsConfirmPayload;
-    expect(records.at(-1)?.result).toBe("pending");
-    expect(records.at(-1)?.code).toBe("NEEDS_CONFIRM");
+    expect(records.at(-1)?.decision).toBe("pending");
+    expect(records.at(-1)?.result.code).toBe("NEEDS_CONFIRM");
+    expect(records.at(-1)?.approvalId).toMatch(/^sha256:[0-9a-f]{64}$/);
 
     await runtime.runConfirmed(issued.confirmToken, {}, { actor: "user:session-1" });
     const executed = records.at(-1);
-    expect(executed?.result).toBe("allowed");
-    expect(executed?.actor).toBe("user:session-1");
+    expect(executed?.decision).toBe("approved");
+    expect(executed?.result.ok).toBe(true);
+    expect(executed?.actor).toEqual({ kind: "user", id: "user:session-1" });
     expect(executed?.operation).toBe("layer_hide");
+    // 两段式同 approvalId 关联；token 原文一个字符都不落审计
+    expect(executed?.approvalId).toBe(records.find((r) => r.decision === "pending")?.approvalId);
+    expect(JSON.stringify(records)).not.toContain(issued.confirmToken);
   });
 
   it("bridge 抛错：返回 INTERNAL 且审计记 failed，不漏记", async () => {
@@ -955,7 +974,8 @@ describe("call_capability 暴露面与三级闸门", () => {
 
     const reply = await runtime.call({ id: "camera_zoom_in", params: {} });
     expect(textOf(reply)).toContain("INTERNAL: boom");
-    expect(records.at(-1)?.result).toBe("failed");
+    expect(records.at(-1)?.result.ok).toBe(false);
+    expect(records.at(-1)?.result.code).toBe("INTERNAL");
     expect(records.at(-1)?.operation).toBe("camera_zoom_in");
   });
 
@@ -981,7 +1001,8 @@ describe("call_capability 暴露面与三级闸门", () => {
     expect((await runtime.call({ id: "camera_zoom_in", params: {} })).isError).toBeUndefined();
     const limited = await runtime.call({ id: "camera_zoom_in", params: {} });
     expect(textOf(limited)).toContain("RATE_LIMITED");
-    expect(records.at(-1)?.code).toBe("RATE_LIMITED");
+    expect(records.at(-1)?.decision).toBe("denied");
+    expect(records.at(-1)?.result.code).toBe("RATE_LIMITED");
   });
 });
 

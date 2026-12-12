@@ -7,6 +7,7 @@ import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { buildPromptCatalog, renderCatalogEntry } from "@exoskeleton/capability-core";
 import {
+  type AuditSink,
   createMcpServer,
   createToolRuntime,
   loadConfig,
@@ -244,7 +245,7 @@ export type McpHost = {
  * runtime 显式传给 createMcpServer，HTTP 层与工具层共用同一个实例（不串号）。
  */
 export async function startMcpHost(
-  options: { server?: http.Server } = {},
+  options: { server?: http.Server; audit?: AuditSink } = {},
 ): Promise<McpHost | null> {
   if (!INPROC_MCP) return null;
   // bridge 以前在子进程里由它自己起，现在搬到这里；env 契约与子进程完全一致
@@ -266,7 +267,12 @@ export async function startMcpHost(
     // gateway 提供 http.Server 时，/bridge 与 HTTP 共用同一个监听端口
     noServer: options.server !== undefined,
   });
-  const runtime = createToolRuntime(bridge, index);
+  const runtime = createToolRuntime(
+    bridge,
+    index,
+    process.env,
+    options.audit === undefined ? {} : { audit: options.audit },
+  );
   const { StreamableHTTPServerTransport } = await import(
     "@modelcontextprotocol/sdk/server/streamableHttp.js"
   );
