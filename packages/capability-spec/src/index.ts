@@ -2,7 +2,41 @@ import { readFileSync } from "node:fs";
 import type { CapabilitySpec } from "./types.js";
 import { type ValidationResult, validateSpec } from "./validate.js";
 
-export type { Capability, CapabilityParam, CapabilitySpec, ParamType } from "./types.js";
+export type {
+  ApprovalMode,
+  CapabilityDescriptor,
+  CapabilityStatus,
+  DescriptorCapability,
+  DescriptorLoadResult,
+  DescriptorSource,
+  NormalizeOptions,
+  RiskLevel,
+  SourceType,
+} from "./descriptor.js";
+export {
+  APPROVAL_MODES,
+  approvalOf,
+  CAPABILITY_STATUSES,
+  DESCRIPTOR_VERSION,
+  digestOfCapabilities,
+  isDescriptor,
+  kindOf,
+  loadDescriptor,
+  normalizeLegacySpec,
+  RISK_LEVELS,
+  riskOf,
+  SOURCE_ID_RE,
+  SOURCE_TYPES,
+  statusOf,
+  validateDescriptor,
+} from "./descriptor.js";
+export type {
+  Capability,
+  CapabilityKind,
+  CapabilityParam,
+  CapabilitySpec,
+  ParamType,
+} from "./types.js";
 export type { ValidationResult } from "./validate.js";
 export { validateSpec } from "./validate.js";
 

@@ -14,11 +14,22 @@ export interface CapabilityIndexEntry {
   danger?: boolean;
   timeoutMs?: number;
   requires?: string[];
+  /** M2 注册表字段：来源与审批信息；老 index 没有这些键。 */
+  source?: string;
+  sourceType?: string;
+  risk?: string;
+  approval?: string;
+  status?: string;
+  version?: string;
+  aliasOf?: string;
+  deprecated?: boolean;
 }
 
 export interface CapabilityIndex {
   ids: string[];
   byId: Map<string, CapabilityIndexEntry>;
+  /** 旧 id → 新 id；descriptor 的别名机制，调用时解析。 */
+  aliases: Map<string, string>;
 }
 
 /** 畸形条目不进索引：宁可判「id 不存在」，也不把不认识的 id 转发给页面。 */
@@ -26,6 +37,7 @@ function toEntry(value: unknown): CapabilityIndexEntry | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { id, name, params, description, whenToUse, kind, danger, timeoutMs, requires } =
     value as Record<string, unknown>;
+  const extra = value as Record<string, unknown>;
   if (typeof id !== "string" || id === "") return undefined;
   const list = Array.isArray(params) ? params : [];
   const entry: CapabilityIndexEntry = {
@@ -54,6 +66,20 @@ function toEntry(value: unknown): CapabilityIndexEntry | undefined {
     ? requires.filter((ref): ref is string => typeof ref === "string")
     : [];
   if (refs.length > 0) entry.requires = refs;
+  // 来源/审批字段逐个透传；畸形值忽略（与 kind/timeout 的处理一致）
+  for (const field of [
+    "source",
+    "sourceType",
+    "risk",
+    "approval",
+    "status",
+    "version",
+    "aliasOf",
+  ] as const) {
+    const rawValue = extra[field];
+    if (typeof rawValue === "string" && rawValue !== "") entry[field] = rawValue;
+  }
+  if (typeof extra.deprecated === "boolean") entry.deprecated = extra.deprecated;
   return entry;
 }
 
@@ -79,13 +105,35 @@ export function readCapabilityIndex(
     const reason = error instanceof Error ? error.message : String(error);
     throw new ConfigError(`读取能力索引失败：${file}（${reason}）`);
   }
-  const record = typeof raw === "object" && raw !== null ? (raw as { capabilities?: unknown }) : {};
+  const record =
+    typeof raw === "object" && raw !== null
+      ? (raw as { capabilities?: unknown; aliases?: unknown })
+      : {};
   const capabilities = Array.isArray(record.capabilities) ? record.capabilities : [];
   const entries = capabilities
     .map(toEntry)
     .filter((entry): entry is CapabilityIndexEntry => entry !== undefined);
   if (entries.length === 0) throw new ConfigError(`能力索引没有可用条目：${file}`);
-  return { ids: entries.map((entry) => entry.id), byId: new Map(entries.map((e) => [e.id, e])) };
+  const aliases =
+    typeof record.aliases === "object" && record.aliases !== null && !Array.isArray(record.aliases)
+      ? new Map(
+          Object.entries(record.aliases as Record<string, unknown>).filter(
+            (pair): pair is [string, string] => typeof pair[1] === "string" && pair[1] !== "",
+          ),
+        )
+      : new Map<string, string>();
+  return {
+    ids: entries.map((entry) => entry.id),
+    byId: new Map(entries.map((e) => [e.id, e])),
+    aliases,
+  };
+}
+
+/** 别名解析：旧 id → 新 id；目标不在索引里（draft/disabled）视为不可调用。 */
+export function resolveCapabilityId(index: CapabilityIndex, id: string): string | undefined {
+  if (index.byId.has(id)) return index.aliases.get(id) ?? id;
+  const target = index.aliases.get(id);
+  return target !== undefined && index.byId.has(target) ? target : undefined;
 }
 
 /** 拦截文案里的候选 id：关键词按小写子串匹配，最多 3 个；命中不足用索引前几个补足。 */

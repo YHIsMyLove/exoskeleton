@@ -70,7 +70,11 @@ async function connectPage(port: number, onRequest: (msg: unknown) => void): Pro
 
 /** 现场构造 index：白名单 / 闸门用例只需要 id、name、kind、danger。 */
 function indexOf(entries: CapabilityIndexEntry[]): CapabilityIndex {
-  return { ids: entries.map((entry) => entry.id), byId: new Map(entries.map((e) => [e.id, e])) };
+  return {
+    ids: entries.map((entry) => entry.id),
+    byId: new Map(entries.map((e) => [e.id, e])),
+    aliases: new Map(),
+  };
 }
 
 /** 让出两个 macrotask，确保「不该发的消息」有机会被页面收到。 */

@@ -67,7 +67,9 @@ const dispatch = async (
   name: string,
   params: Record<string, unknown>,
 ): Promise<CapabilityReply> => {
-  const fn = api[name as keyof ExoCesium];
+  // 多来源索引下工具面传 cesium__camera_fly_to；页面只认自己的裸函数键
+  const localName = name.startsWith("cesium__") ? name.slice("cesium__".length) : name;
+  const fn = api[localName as keyof ExoCesium];
   if (!fn) return { ok: false, code: "NOT_IMPLEMENTED", message: `未实现的能力: ${name}` };
   if (slowId === name) await new Promise((resolve) => setTimeout(resolve, 500));
   const reply = await fn(params);
@@ -80,6 +82,7 @@ console.info(`[cesium] 页面就绪，连接 ${WS_URL}`);
 connectBridge({
   url: WS_URL,
   app: "cesium",
+  source: "cesium",
   capabilities: helloCapabilities,
   dispatch,
   onStatus: setStatus,

@@ -1,4 +1,8 @@
+import spec from "../capabilities.json" with { type: "json" };
 import { createExoApi, createMap } from "./exo-map.js";
+
+/** M2：页面自报来源；多来源索引里能力 key 为 map__<id>。 */
+const SOURCE_ID = "map";
 
 /**
  * 运行时配置：由页面根目录 config.js 提供，打包后可直接改，不用重新构建。
@@ -31,7 +35,9 @@ const api = createExoApi(map);
 
 /** 所有能力调用都走这里：写日志 + 返回统一结果，WS 与手动点击共用。 */
 const invoke = (name: string, params?: Record<string, unknown>) => {
-  const fn = api[name as keyof typeof api];
+  // 多来源索引下工具面传 map__zoom_in；页面只认自己的裸函数键
+  const localName = name.startsWith(`${SOURCE_ID}__`) ? name.slice(SOURCE_ID.length + 2) : name;
+  const fn = api[localName as keyof typeof api];
   const result = fn ? fn(params) : { ok: false, message: `未知能力: ${name}` };
   const argText = params && Object.keys(params).length > 0 ? JSON.stringify(params) : "";
   log(`${name}(${argText}) → ${result.ok ? "ok" : "fail"} ${result.message}`);
@@ -56,7 +62,22 @@ interface WsRequest {
 
 const connect = () => {
   const ws = new WebSocket(WS_URL);
-  ws.onopen = () => setStatus(true);
+  ws.onopen = () => {
+    setStatus(true);
+    // M2：自报来源与已实现能力；bridge 用 hello ∩ index 过滤 accepted（老页面不发也兼容）
+    const kinds = new Map<string, string | undefined>(
+      spec.capabilities.map((cap) => [cap.id, (cap as { kind?: string }).kind]),
+    );
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        role: "page",
+        app: "map",
+        source: SOURCE_ID,
+        capabilities: Object.keys(api).map((id) => ({ id, kind: kinds.get(id) })),
+      }),
+    );
+  };
   ws.onclose = () => {
     setStatus(false);
     setTimeout(connect, 2000);

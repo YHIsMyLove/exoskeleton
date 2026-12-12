@@ -21,6 +21,8 @@ export interface HelloCapability {
 export interface BridgeClientOptions {
   url: string;
   app: string;
+  /** M2：页面来源 id（map / cesium）；多来源索引用它拼 source__id。 */
+  source?: string;
   /** 只报已实现的能力；bridge 用 hello ∩ index 过滤出 accepted。 */
   capabilities: HelloCapability[];
   dispatch: (name: string, params: Record<string, unknown>) => Promise<CapabilityReply>;
@@ -52,13 +54,21 @@ const parse = (data: unknown): WireMessage | undefined => {
 };
 
 export function connectBridge(options: BridgeClientOptions): void {
-  const { url, app, capabilities, dispatch, onStatus, onLog } = options;
+  const { url, app, source, capabilities, dispatch, onStatus, onLog } = options;
 
   const connect = (): void => {
     const ws = new WebSocket(url);
     ws.onopen = () => {
       onStatus?.(true);
-      ws.send(JSON.stringify({ type: "hello", role: "page", app, capabilities }));
+      ws.send(
+        JSON.stringify({
+          type: "hello",
+          role: "page",
+          app,
+          ...(source === undefined ? {} : { source }),
+          capabilities,
+        }),
+      );
     };
     ws.onclose = () => {
       onStatus?.(false);

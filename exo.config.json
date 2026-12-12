@@ -26,6 +26,12 @@
     "specFile": "apps/map/capabilities.json",
     "wikiDir": "apps/map-chat-server/.cap-wiki"
   },
+  "registry": {
+    "mode": "descriptor",
+    "files": ["apps/map/capabilities.json", "apps/cesium-map/capabilities.json"],
+    "dirs": [],
+    "reload": false
+  },
   "opencode": {
     "binDir": "",
     "dataDir": "",

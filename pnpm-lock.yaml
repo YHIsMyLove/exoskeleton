@@ -64,6 +64,12 @@ importers:
       '@exoskeleton/agent-server':
         specifier: workspace:*
         version: link:../../packages/agent-server
+      '@exoskeleton/capability-core':
+        specifier: workspace:*
+        version: link:../../packages/capability-core
+      '@exoskeleton/capability-spec':
+        specifier: workspace:*
+        version: link:../../packages/capability-spec
       '@exoskeleton/map-chat-server':
         specifier: workspace:*
         version: link:../map-chat-server

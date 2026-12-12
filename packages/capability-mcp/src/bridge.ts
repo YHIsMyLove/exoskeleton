@@ -22,6 +22,8 @@ export interface PageReply {
 /** 页面 hello 自报的信息；老页面不发 hello → legacy=true、capabilities 为空。 */
 export interface PageInfo {
   app: string | undefined;
+  /** M2：页面自报来源（map / cesium）；老页面没有该字段。 */
+  source?: string;
   legacy: boolean;
   /** id → kind（页面自报）；index 有该 id 时以 index 为准，这里只兜底。 */
   capabilities: Map<string, string>;
@@ -70,9 +72,10 @@ export type LiveBridge = Bridge & {
 
 const NO_PAGE = "地图页面未连接，请确认 apps/map 已打开";
 
-/** 页面 hello：`{type:"hello",role:"page",app?,capabilities:[{id,kind?}],visible?}`；不合格的帧按普通回执处理。 */
+/** 页面 hello：`{type:"hello",role:"page",app?,source?,capabilities:[{id,kind?}],visible?}`；不合格的帧按普通回执处理。 */
 interface PageHello {
   app: string | undefined;
+  source: string | undefined;
   capabilities: Array<{ id: string; kind: string | undefined }>;
   /** 页面是否可见（前台标签）；老页面不带该字段按可见处理 */
   visible: boolean;
@@ -93,9 +96,25 @@ function readHello(message: Record<string, unknown>): PageHello | undefined {
     .map((cap) => ({ id: cap.id, kind: typeof cap.kind === "string" ? cap.kind : undefined }));
   return {
     app: typeof message.app === "string" ? message.app : undefined,
+    source:
+      typeof message.source === "string" && message.source !== "" ? message.source : undefined,
     capabilities,
     visible: message.visible !== false,
   };
+}
+
+/**
+ * 页面自报的裸 id → 索引里的对外 key（多来源为 `source__id`）。
+ * 单来源/老索引没有 key 时保持裸 id，老页面不受影响。
+ */
+export function capabilityKey(
+  index: CapabilityIndex | undefined,
+  source: string | undefined,
+  id: string,
+): string {
+  if (index === undefined) return source === undefined ? id : `${source}__${id}`;
+  if (source !== undefined && index.byId.has(`${source}__${id}`)) return `${source}__${id}`;
+  return index.byId.has(id) ? id : source === undefined ? id : `${source}__${id}`;
 }
 
 interface TimeoutPolicy {
@@ -261,18 +280,24 @@ export async function startBridge(
         const kinds = new Map<string, string>();
         for (const cap of hello.capabilities) {
           if (cap.kind === undefined) continue;
-          const indexed = policy.index?.byId.get(cap.id);
+          const key = capabilityKey(policy.index, hello.source, cap.id);
+          const indexed = policy.index?.byId.get(key);
           if (indexed) {
             if (indexed.kind !== cap.kind) {
               process.stderr.write(
-                `[exo-cap-mcp] 能力 ${cap.id} 页面自报 kind=${cap.kind} 与 index kind=${indexed.kind ?? "(缺失)"} 冲突，以 index 为准\n`,
+                `[exo-cap-mcp] 能力 ${key} 页面自报 kind=${cap.kind} 与 index kind=${indexed.kind ?? "(缺失)"} 冲突，以 index 为准\n`,
               );
             }
             continue;
           }
-          kinds.set(cap.id, cap.kind);
+          kinds.set(key, cap.kind);
         }
-        entry.info = { app: hello.app, legacy: false, capabilities: kinds };
+        entry.info = {
+          app: hello.app,
+          ...(hello.source === undefined ? {} : { source: hello.source }),
+          legacy: false,
+          capabilities: kinds,
+        };
         if (hello.visible) {
           // 前台标签直接认领（页面切回可见时会重发 hello）
           active = socket;
@@ -284,9 +309,10 @@ export async function startBridge(
           JSON.stringify({
             type: "hello-ok",
             app: hello.app ?? "unknown",
+            ...(hello.source === undefined ? {} : { source: hello.source }),
             accepted: hello.capabilities
-              .map((cap) => cap.id)
-              .filter((id) => policy.index === undefined || policy.index.byId.has(id)),
+              .map((cap) => capabilityKey(policy.index, hello.source, cap.id))
+              .filter((key) => policy.index === undefined || policy.index.byId.has(key)),
             ts: Date.now(),
           }),
         );

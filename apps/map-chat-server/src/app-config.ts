@@ -26,6 +26,12 @@ export type AppConfig = {
   /** 单端口模式下两个静态页的根目录。 */
   webMapDir: string;
   webChatDir: string;
+  /** M2 注册表：descriptor=多来源合并；legacy=只读旧单 spec（回滚开关）。 */
+  registryMode: "descriptor" | "legacy";
+  registryFiles: string[];
+  registryDirs: string[];
+  /** 是否开放 POST /api/registry/reload（默认关闭，且只允许本机）。 */
+  registryReload: boolean;
   /** 后端监听地址；局域网访问改 0.0.0.0（无鉴权）。 */
   host: string;
   corsOrigins: string[];
@@ -57,6 +63,10 @@ const DEFAULTS = {
   legacyLaunch: false,
   webMapDir: "apps/map/dist",
   webChatDir: "apps/map-chat/dist",
+  registryMode: "descriptor",
+  registryFiles: ["apps/map/capabilities.json", "apps/cesium-map/capabilities.json"],
+  registryDirs: [],
+  registryReload: false,
   host: "127.0.0.1",
   corsOrigins: [
     "http://localhost:5176",
@@ -84,6 +94,12 @@ type RawConfig = {
     webMapDir?: unknown;
     webChatDir?: unknown;
   };
+  registry?: {
+    mode?: unknown;
+    files?: unknown;
+    dirs?: unknown;
+    reload?: unknown;
+  };
   frontend?: { mapPort?: unknown; chatPort?: unknown };
   ws?: { port?: unknown };
   capabilities?: { specFile?: unknown; wikiDir?: unknown };
@@ -101,6 +117,21 @@ function num(value: unknown, fallback: number): number {
 
 function str(value: unknown, fallback: string): string {
   return typeof value === "string" ? value : fallback;
+}
+
+/** 文件列表：env 用逗号分隔；配置里可以是字符串数组。 */
+function listFrom(value: unknown, fallback: string[]): string[] {
+  if (typeof value === "string") {
+    return value
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item !== "");
+  }
+  if (Array.isArray(value)) {
+    const items = value.filter((item): item is string => typeof item === "string" && item !== "");
+    if (items.length > 0) return items;
+  }
+  return fallback;
 }
 
 /** 读配置文件（env > exo.config.json > 内置默认）；文件不存在不报错，全用默认值。 */
@@ -132,6 +163,18 @@ export function loadAppConfig(): AppConfig {
       ).trim(),
     ),
     host: str(process.env.EXO_HOST ?? raw.gateway?.host ?? raw.server?.host, DEFAULTS.host),
+    registryMode: process.env.EXO_REGISTRY_MODE === "legacy" ? "legacy" : "descriptor",
+    registryFiles: listFrom(
+      process.env.EXO_REGISTRY_FILES ?? raw.registry?.files,
+      DEFAULTS.registryFiles,
+    ).map(resolveFromRoot),
+    registryDirs: listFrom(
+      process.env.EXO_REGISTRY_DIRS ?? raw.registry?.dirs,
+      DEFAULTS.registryDirs,
+    ).map(resolveFromRoot),
+    registryReload:
+      process.env.EXO_REGISTRY_RELOAD === "1" ||
+      (process.env.EXO_REGISTRY_RELOAD === undefined && raw.registry?.reload === true),
     corsOrigins: process.env.EXO_CORS_ORIGINS
       ? process.env.EXO_CORS_ORIGINS.split(",")
       : corsOrigins,
