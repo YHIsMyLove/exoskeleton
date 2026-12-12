@@ -238,12 +238,14 @@ export function runConfirmed(
   return defaultRuntimeOrCreate().runConfirmed(token, params, opts);
 }
 
-/** 人工确认时由宿主补充：决策人与破坏性回执。 */
+/** 人工确认时由宿主补充：决策人、破坏性回执与审计 threadId。 */
 export interface ConfirmOptions {
   /** 审计里的决策人，默认 "user"；HTTP 层应传 `user:<sessionId>`。 */
   actor?: string;
   /** destructive 必须原样回传签发时给出的 receipt。 */
   receipt?: string;
+  /** AG-UI 线程 id；审计按 threadId 检索时使用，MCP 直连可缺省。 */
+  threadId?: string;
 }
 
 /** 运行时构造选项：测试注入审计 sink / 限流时钟。 */
@@ -261,12 +263,16 @@ export interface ToolRuntime {
   setTurnContext(userText: string): void;
   /** 会话 id：只用于审计与会话级限流分组，不参与任何放行判定。 */
   setSession(sessionId: string): void;
+  /** AG-UI 线程 id：只用于审计（按 threadId 检索），不参与任何放行判定。 */
+  setThreadId(threadId: string): void;
   /** 用户确认后由服务端调用：存在、未过期、未使用、paramsHash 一致、破坏性回执一致才下发页面。 */
   runConfirmed(
     token: string,
     params?: Record<string, unknown>,
     opts?: ConfirmOptions,
   ): Promise<CallToolResult>;
+  /** 用户拒绝时由服务端调用：作废 token、不执行，只落一条 rejected/expired 审计。 */
+  rejectConfirmed(token: string, opts?: ConfirmOptions): boolean;
   /** 唯一工具入口：存在性 → 本轮白名单 → 参数 → 会话/能力限流 → 三级闸门 → 转发 WS → 拼回执。 */
   call(args: Record<string, unknown>): Promise<CallToolResult>;
   /** 清掉周期清理定时器与 pending 表；宿主关闭时调用，多实例不泄漏。 */
@@ -311,6 +317,8 @@ export function createToolRuntime(
 ): ToolRuntime {
   let userText = "";
   let sessionId = "";
+  /** AG-UI 线程 id：只进审计，不参与放行；由宿主在每轮 run 前设置。 */
+  let threadId = "";
   const pending = new Map<string, PendingConfirm>();
   // 两套限流并存：main 线按会话（EXO_RATE_LIMIT_PER_MINUTE，默认 60），
   // B 分支按能力 id（EXO_RATE_LIMIT_PER_MIN，默认 120）。两套契约各有测试覆盖。
@@ -371,8 +379,10 @@ export function createToolRuntime(
    * read 审计失败只告警；EXO_AUDIT_FAIL_OPEN=1 时所有等级都继续（紧急恢复用）。
    */
   const emitAudit = (fields: AuditRecordFields): boolean => {
+    const effectiveThread = fields.threadId ?? (threadId === "" ? undefined : threadId);
     const record = createAuditRecord({
       ...fields,
+      ...(effectiveThread === undefined ? {} : { threadId: effectiveThread }),
       source: fields.source ?? currentSource,
       result: { durationMs: elapsedMs(), ...fields.result },
     });
@@ -515,6 +525,7 @@ export function createToolRuntime(
         input: { params },
         result: { ok: false, code, summary: detail },
         ...(approvalId === undefined ? {} : { approvalId }),
+        ...(opts.threadId === undefined ? {} : { threadId: opts.threadId }),
       });
       return written ? toolError(code, detail) : auditUnavailable();
     };
@@ -535,6 +546,7 @@ export function createToolRuntime(
       input: { params },
       result: { ok: false, code: "EXECUTING", summary: "用户已确认，开始执行" },
       ...(approvalId === undefined ? {} : { approvalId }),
+      ...(opts.threadId === undefined ? {} : { threadId: opts.threadId }),
     });
     if (!approved) return auditUnavailable();
     const reply = await safeDispatch(found.bridge, found.id, params);
@@ -551,6 +563,30 @@ export function createToolRuntime(
     currentSource = "confirm";
     currentStartedAt = Date.now();
     return runConfirmedInner(token, params, opts);
+  };
+
+  /**
+   * 用户拒绝/取消审批：作废 token、不执行，只留一条审计。
+   * 返回 false 表示审计没写成（调用方可提示，但拒绝本身已经生效）。
+   */
+  const rejectConfirmed = (token: string, opts: ConfirmOptions = {}): boolean => {
+    const found = pending.get(token);
+    if (found) pending.delete(token);
+    const expired = found !== undefined && Date.now() > found.expiresAt;
+    return emitAudit({
+      actor: { kind: "user", id: opts.actor ?? "user" },
+      decision: expired ? "expired" : "rejected",
+      operation: found?.id ?? "",
+      level: found?.level ?? "write",
+      input: {},
+      result: {
+        ok: false,
+        code: expired ? "EXPIRED" : "REJECTED",
+        summary: expired ? "token 已过期，未执行" : "用户拒绝执行",
+      },
+      ...(found === undefined ? {} : { approvalId: approvalIdOf(token) }),
+      ...(opts.threadId === undefined ? {} : { threadId: opts.threadId }),
+    });
   };
 
   const callInner = async (args: Record<string, unknown>): Promise<CallToolResult> => {
@@ -724,8 +760,14 @@ export function createToolRuntime(
     },
     setSession: (id) => {
       sessionId = id.trim();
+      // 每轮入口都会先 setSession：旧 SSE 借此清掉上一轮 AG-UI 的 threadId，审计不串线
+      threadId = "";
+    },
+    setThreadId: (id) => {
+      threadId = id.trim();
     },
     runConfirmed,
+    rejectConfirmed,
     call,
     close: () => {
       clearInterval(sweeper);
