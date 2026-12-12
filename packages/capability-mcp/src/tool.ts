@@ -5,7 +5,12 @@ import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { AuditRecord, AuditSink } from "./audit.js";
 import { createAuditSink } from "./audit.js";
 import type { Bridge } from "./bridge.js";
-import { type CapabilityIndex, type CapabilityIndexEntry, suggestIds } from "./capability-index.js";
+import {
+  type CapabilityIndex,
+  type CapabilityIndexEntry,
+  resolveCapabilityId,
+  suggestIds,
+} from "./capability-index.js";
 import {
   createRateLimiter as createCapabilityRateLimiter,
   type ExposureLevel,
@@ -502,7 +507,11 @@ export function createToolRuntime(
   };
 
   const callInner = async (args: Record<string, unknown>): Promise<CallToolResult> => {
-    const id = typeof args.id === "string" ? args.id.trim() : "";
+    const rawId = typeof args.id === "string" ? args.id.trim() : "";
+    // 别名：旧 id → 新 id（registry 的 aliasOf）。解析在闸门之前，
+    // 后续白名单/参数校验/页面下发都用解析后的 id；审计 operation 记原始 id。
+    const id =
+      rawId === "" || index === undefined ? rawId : (resolveCapabilityId(index, rawId) ?? rawId);
     const input = typeof args.params === "object" && args.params !== null ? args.params : {};
     if (id === "") {
       return deny(
