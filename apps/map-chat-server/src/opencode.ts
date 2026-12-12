@@ -63,7 +63,9 @@ const BASE_URL = process.env.EXO_BASE_URL ?? "http://192.168.3.133:9000/v1";
 // KR207A：密钥只从环境变量读，缺省为空，绝不硬编码；缺密钥时启动 warn（下方）。
 const API_KEY = process.env.EXO_API_KEY ?? "";
 if (!API_KEY) {
-  console.warn("[opencode] 警告：EXO_API_KEY 未设置，newapi 请求将鉴权失败；请用 EnvironmentFile 注入。");
+  console.warn(
+    "[opencode] 警告：EXO_API_KEY 未设置，newapi 请求将鉴权失败；请用 EnvironmentFile 注入。",
+  );
 }
 const CONTEXT_LIMIT = Number(process.env.EXO_CONTEXT ?? 32768);
 const OUTPUT_LIMIT = Number(process.env.EXO_MAX_OUTPUT ?? 2048);
@@ -110,9 +112,7 @@ function promptCatalog(
 }
 
 /** check-capabilities 用的全量目录文本（flat，不注入 query）。 */
-export function buildCatalog(
-  file = process.env.EXO_CAPABILITY_INDEX ?? CAPABILITY_INDEX,
-): string {
+export function buildCatalog(file = process.env.EXO_CAPABILITY_INDEX ?? CAPABILITY_INDEX): string {
   try {
     const index = readCapabilityIndex(file, { allowUnindexed: true });
     if (!index) return "";

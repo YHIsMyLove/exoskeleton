@@ -610,10 +610,7 @@ export function createToolRuntime(
         level,
         "RATE_LIMITED",
         `超过每分钟 ${capabilityRateLimit} 次`,
-        toolError(
-          "RATE_LIMITED",
-          `能力 ${id} 每分钟最多 ${capabilityRateLimit} 次，请稍后再试。`,
-        ),
+        toolError("RATE_LIMITED", `能力 ${id} 每分钟最多 ${capabilityRateLimit} 次，请稍后再试。`),
       );
     }
 
