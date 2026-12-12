@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolvePackageRoot } from "./root.js";
 
-/** 仓库根（源码运行时）或离线包根（dist 运行时，层级相同）。 */
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+/** 仓库根（源码运行时）或离线包根（含 exo.config.json 的目录）。 */
+const ROOT = resolvePackageRoot(import.meta.url);
 
 /** 读仓库根 / 离线包根的 .env.local 与 .env（可选）；已存在的环境变量优先。 */
 function loadLocalEnv(): void {

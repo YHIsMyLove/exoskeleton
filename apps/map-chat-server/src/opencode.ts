@@ -4,7 +4,6 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import type { Duplex } from "node:stream";
-import { fileURLToPath } from "node:url";
 import { buildPromptCatalog, renderCatalogEntry } from "@exoskeleton/capability-core";
 import {
   type AuditSink,
@@ -17,10 +16,11 @@ import {
 } from "@exoskeleton/capability-mcp";
 import { type Config, createOpencode, type OpencodeClient } from "@opencode-ai/sdk";
 import { loadAppConfig } from "./app-config.js";
+import { resolvePackageRoot } from "./root.js";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const ROOT = resolvePackageRoot(import.meta.url);
 
-/** 外置配置：exo.config.json + env 覆盖。详见包内《交付说明》。 */
+/** 外置配置：exo.config.json + env 覆盖。详见 docs/deployment.md。 */
 export const APP = loadAppConfig();
 /**
  * opencode v1.19.3 本体目录（旧 V2 CLI 在 PATH 前面，必须前置）。
