@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import type { AuditRecord } from "./audit.js";
 import { type Bridge, startBridge } from "./bridge.js";
 import {
   type CapabilityIndex,
@@ -49,8 +50,9 @@ async function startMcp(
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test-client", version: "0.0.0" });
   await Promise.all([
+    // 测试模拟宿主内部调用链：显式开启 call_capability（对外默认关闭）
     client.connect(clientTransport),
-    createMcpServer({ runtime }).connect(serverTransport),
+    createMcpServer({ runtime, exposeCallCapability: true }).connect(serverTransport),
   ]);
   return { client, runtime };
 }
@@ -423,13 +425,19 @@ describe("call_capability", () => {
     expect(allowed.isError).toBeUndefined();
     expect(received).toEqual(["camera_zoom_in"]);
 
-    // 换成本轮原话后允许集才跟着变
+    // 换成本轮原话后允许集才跟着变；mutation 现在要审批，不再直接下发
     runtime.setTurnContext("图层");
     const allowedByText = (await client.callTool({
       name: "call_capability",
       arguments: { id: "layer_hide", params: {} },
     })) as ToolReply;
-    expect(allowedByText.isError).toBeUndefined();
+    expect(allowedByText.isError).toBe(true);
+    expect(textOf(allowedByText)).toContain("NEEDS_CONFIRM");
+    expect(received).toEqual(["camera_zoom_in"]);
+
+    const payload = JSON.parse(textOf(allowedByText)) as NeedsConfirmPayload;
+    const confirmed = await runtime.runConfirmed(payload.confirmToken, {});
+    expect(textOf(confirmed)).toContain("ok: layer_hide");
     expect(received).toEqual(["camera_zoom_in", "layer_hide"]);
   });
 
@@ -735,6 +743,205 @@ describe("call_capability", () => {
 
     expect(reply.isError).toBe(true);
     expect(textOf(reply)).toBe("INVALID_PARAMS: delta 必须是数字");
+  });
+});
+
+describe("call_capability 暴露面与三级闸门", () => {
+  it("对外 MCP 默认零工具：不暴露 call_capability，直接调用被拒", async () => {
+    const index = indexOf([
+      { id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" },
+    ]);
+    const runtime = createToolRuntime(noPageBridge, index);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "external", version: "0.0.0" });
+    await Promise.all([
+      client.connect(clientTransport),
+      createMcpServer({ runtime }).connect(serverTransport),
+    ]);
+    cleanups.push(() => client.close());
+
+    const { tools } = await client.listTools();
+    expect(tools).toEqual([]);
+
+    const reply = (await client.callTool({
+      name: "call_capability",
+      arguments: { id: "camera_zoom_in", params: {} },
+    })) as ToolReply;
+    expect(reply.isError).toBe(true);
+    expect(textOf(reply)).toContain("不对外暴露");
+  });
+
+  it("暴露矩阵：读自动放行、写需审批、破坏性需审批 + 一次性回执", async () => {
+    const index = indexOf([
+      { id: "camera_get_view", name: "取相机视角", params: [], kind: "readonly" },
+      { id: "layer_hide", name: "隐藏图层", params: [], kind: "mutation" },
+      { id: "remove_layer", name: "删除图层", params: [{ name: "name" }], kind: "destructive" },
+    ]);
+    const calls: string[] = [];
+    const bridge: Bridge = {
+      port: 0,
+      call: (name) => {
+        calls.push(name);
+        return Promise.resolve({ ok: true, result: {} });
+      },
+      close: () => Promise.resolve(),
+    };
+    const runtime = createToolRuntime(bridge, index);
+    runtime.setTurnContext("视角 图层 删除");
+
+    // 读：自动放行，直接下发
+    const read = await runtime.call({ id: "camera_get_view", params: {} });
+    expect(read.isError).toBeUndefined();
+    expect(calls).toEqual(["camera_get_view"]);
+
+    // 写：只签发 token，不下发
+    const write = await runtime.call({ id: "layer_hide", params: {} });
+    const writePayload = JSON.parse(textOf(write)) as NeedsConfirmPayload;
+    expect(writePayload.code).toBe("NEEDS_CONFIRM");
+    expect(writePayload.level).toBe("write");
+    expect(writePayload.receipt).toBeUndefined();
+    expect(calls).toEqual(["camera_get_view"]);
+
+    const writeOk = await runtime.runConfirmed(writePayload.confirmToken, {});
+    expect(writeOk.isError).toBeUndefined();
+    expect(calls).toEqual(["camera_get_view", "layer_hide"]);
+
+    // 破坏性：签发 receipt，必须原样回传
+    const destructive = await runtime.call({ id: "remove_layer", params: { name: "管线" } });
+    const destructivePayload = JSON.parse(textOf(destructive)) as NeedsConfirmPayload;
+    expect(destructivePayload.level).toBe("destructive");
+    expect(typeof destructivePayload.receipt).toBe("string");
+    expect(calls).toEqual(["camera_get_view", "layer_hide"]);
+
+    const noReceipt = await runtime.runConfirmed(destructivePayload.confirmToken, { name: "管线" });
+    expect(textOf(noReceipt)).toContain("INVALID_RECEIPT");
+    expect(calls).toEqual(["camera_get_view", "layer_hide"]);
+
+    // token 已因回执失败作废：即使补 receipt 也不能重放
+    const replay = await runtime.runConfirmed(
+      destructivePayload.confirmToken,
+      { name: "管线" },
+      { receipt: destructivePayload.receipt, actor: "user:test" },
+    );
+    expect(textOf(replay)).toContain("INVALID_TOKEN");
+
+    // 重新签发并用正确回执执行一次
+    const again = JSON.parse(
+      textOf(await runtime.call({ id: "remove_layer", params: { name: "管线" } })),
+    ) as NeedsConfirmPayload;
+    const ok = await runtime.runConfirmed(
+      again.confirmToken,
+      { name: "管线" },
+      { receipt: again.receipt, actor: "user:test" },
+    );
+    expect(ok.isError).toBeUndefined();
+    expect(calls).toEqual(["camera_get_view", "layer_hide", "remove_layer"]);
+  });
+
+  it("审计：允许/被拒/待确认都留痕，字段齐全", async () => {
+    const records: AuditRecord[] = [];
+    const index = indexOf([
+      { id: "camera_zoom_in", name: "放大地图", params: [{ name: "delta" }], kind: "readonly" },
+      { id: "layer_hide", name: "隐藏图层", params: [], kind: "mutation" },
+    ]);
+    const bridge: Bridge = {
+      port: 0,
+      call: () => Promise.resolve({ ok: true, result: {} }),
+      close: () => Promise.resolve(),
+    };
+    const runtime = createToolRuntime(bridge, index, {}, { audit: (r) => records.push(r) });
+    runtime.setTurnContext("放大");
+
+    await runtime.call({ id: "camera_zoom_in", params: { delta: 2 } }); // allowed
+    await runtime.call({ id: "layer_hide", params: {} }); // denied（白名单）
+    await runtime.call({ id: "not_exist", params: {} }); // denied（不存在）
+    await runtime.call({}); // denied（缺 id）
+
+    expect(records.length).toBe(4);
+    for (const record of records) {
+      expect(record.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+      expect(record.actor).toBe("policy");
+      expect(typeof record.operation).toBe("string");
+      expect(record.input).toBeDefined();
+      expect(["allowed", "denied", "pending", "failed"]).toContain(record.result);
+      expect(["read", "write", "destructive"]).toContain(record.level);
+    }
+    const allowed = records.find((r) => r.operation === "camera_zoom_in");
+    expect(allowed?.result).toBe("allowed");
+    expect(allowed?.input).toEqual({ delta: 2 });
+    const denied = records.find((r) => r.operation === "layer_hide");
+    expect(denied?.result).toBe("denied");
+    expect(denied?.code).toBe("NOT_ALLOWED");
+    expect(records.some((r) => r.operation === "not_exist" && r.result === "denied")).toBe(true);
+    expect(records.some((r) => r.operation === "" && r.result === "denied")).toBe(true);
+  });
+
+  it("审计：写操作签发 token 记 pending，确认执行后记 allowed 且决策人为 user:<session>", async () => {
+    const records: AuditRecord[] = [];
+    const index = indexOf([{ id: "layer_hide", name: "隐藏图层", params: [], kind: "mutation" }]);
+    const bridge: Bridge = {
+      port: 0,
+      call: () => Promise.resolve({ ok: true, result: {} }),
+      close: () => Promise.resolve(),
+    };
+    const runtime = createToolRuntime(bridge, index, {}, { audit: (r) => records.push(r) });
+    runtime.setTurnContext("图层");
+
+    const issued = JSON.parse(
+      textOf(await runtime.call({ id: "layer_hide", params: {} })),
+    ) as NeedsConfirmPayload;
+    expect(records.at(-1)?.result).toBe("pending");
+    expect(records.at(-1)?.code).toBe("NEEDS_CONFIRM");
+
+    await runtime.runConfirmed(issued.confirmToken, {}, { actor: "user:session-1" });
+    const executed = records.at(-1);
+    expect(executed?.result).toBe("allowed");
+    expect(executed?.actor).toBe("user:session-1");
+    expect(executed?.operation).toBe("layer_hide");
+  });
+
+  it("bridge 抛错：返回 INTERNAL 且审计记 failed，不漏记", async () => {
+    const records: AuditRecord[] = [];
+    const index = indexOf([
+      { id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" },
+    ]);
+    const bridge: Bridge = {
+      port: 0,
+      call: () => Promise.reject(new Error("boom")),
+      close: () => Promise.resolve(),
+    };
+    const runtime = createToolRuntime(bridge, index, {}, { audit: (r) => records.push(r) });
+    runtime.setTurnContext("放大");
+
+    const reply = await runtime.call({ id: "camera_zoom_in", params: {} });
+    expect(textOf(reply)).toContain("INTERNAL: boom");
+    expect(records.at(-1)?.result).toBe("failed");
+    expect(records.at(-1)?.operation).toBe("camera_zoom_in");
+  });
+
+  it("限流：同一能力超过配额后 RATE_LIMITED 并留痕", async () => {
+    const records: AuditRecord[] = [];
+    const index = indexOf([
+      { id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" },
+    ]);
+    const bridge: Bridge = {
+      port: 0,
+      call: () => Promise.resolve({ ok: true, result: {} }),
+      close: () => Promise.resolve(),
+    };
+    const runtime = createToolRuntime(
+      bridge,
+      index,
+      { EXO_RATE_LIMIT_PER_MIN: "2" },
+      { audit: (r) => records.push(r) },
+    );
+    runtime.setTurnContext("放大");
+
+    expect((await runtime.call({ id: "camera_zoom_in", params: {} })).isError).toBeUndefined();
+    expect((await runtime.call({ id: "camera_zoom_in", params: {} })).isError).toBeUndefined();
+    const limited = await runtime.call({ id: "camera_zoom_in", params: {} });
+    expect(textOf(limited)).toContain("RATE_LIMITED");
+    expect(records.at(-1)?.code).toBe("RATE_LIMITED");
   });
 });
 
