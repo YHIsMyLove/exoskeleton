@@ -7,16 +7,16 @@ import { createAuditSink } from "./audit.js";
 import type { Bridge } from "./bridge.js";
 import { type CapabilityIndex, type CapabilityIndexEntry, suggestIds } from "./capability-index.js";
 import {
+  createRateLimiter as createCapabilityRateLimiter,
+  type ExposureLevel,
+  exposureLevel,
+} from "./policy.js";
+import {
   createRateLimiter as createSessionRateLimiter,
   DEFAULT_RATE_LIMIT_PER_MINUTE,
   redactParams,
   summarizeParams,
 } from "./security.js";
-import {
-  createRateLimiter as createCapabilityRateLimiter,
-  exposureLevel,
-  type ExposureLevel,
-} from "./policy.js";
 
 export const CALL_CAPABILITY_TOOL: Tool = {
   name: "call_capability",
