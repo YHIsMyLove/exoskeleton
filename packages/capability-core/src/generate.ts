@@ -6,14 +6,18 @@ import {
   groupByDomain,
   renderCapability,
   renderDomain,
+  renderFlatIndex,
   renderIndex,
   renderSkill,
 } from "./wiki.js";
+import { type DirectoryMode, directoryMode } from "./search.js";
 
 export interface GenerateResult {
   domainCount: number;
   capabilityCount: number;
   skillBytes: number;
+  /** ≤80 平铺目录；>80 域表目录（prompt 侧再按 query 做 top-k）。 */
+  mode: DirectoryMode;
 }
 
 /** 产物标记：目录里有任一，才认定归本工具所有。 */
@@ -47,7 +51,8 @@ export async function generate(specPath: string, outDir: string): Promise<Genera
 
   const { spec } = loaded;
   const domains = groupByDomain(spec.capabilities);
-  const skill = renderSkill(spec.name);
+  const mode = directoryMode(spec.capabilities.length);
+  const skill = renderSkill(spec.name, mode);
 
   await prepareOutDir(outDir);
   const put = (path: string, text: string) => writeFile(path, text, "utf8");
@@ -62,7 +67,11 @@ export async function generate(specPath: string, outDir: string): Promise<Genera
     `${JSON.stringify(buildCapabilityIndex(spec), null, 2)}\n`,
   );
   await put(join(outDir, "SKILL.md"), skill);
-  await putPages(outDir, "index", renderIndex(domains));
+  await putPages(
+    outDir,
+    "index",
+    mode === "flat" ? renderFlatIndex(spec.capabilities) : renderIndex(domains),
+  );
 
   await mkdir(join(outDir, "domains"), { recursive: true });
   await mkdir(join(outDir, "apis"), { recursive: true });
@@ -77,5 +86,6 @@ export async function generate(specPath: string, outDir: string): Promise<Genera
     domainCount: domains.length,
     capabilityCount: spec.capabilities.length,
     skillBytes: Buffer.byteLength(skill, "utf8"),
+    mode,
   };
 }

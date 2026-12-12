@@ -1,4 +1,5 @@
 import type { Capability, CapabilityParam, CapabilitySpec } from "@exoskeleton/capability-spec";
+import type { DirectoryMode } from "./search.js";
 
 /** 每个域文档 / index 页最多列出的条数（照搬一期）。 */
 export const PAGE_SIZE = 40;
@@ -104,6 +105,28 @@ export function renderIndex(domains: CapabilityDomain[]): string[] {
   });
 }
 
+/** flat 目录：≤80 条时把所有能力平铺进 index.md，模型不用按域跳转。 */
+export function renderFlatIndex(capabilities: Capability[]): string[] {
+  const head = [
+    `# 能力目录（共 ${capabilities.length} 个，flat 模式）`,
+    "> 直接按下面的 id 调用 call_capability，不需要按域查找。",
+  ];
+  const headBytes = Buffer.byteLength(`${head.join("\n")}\n`, "utf8");
+  const rowBudget = PAGE_MAX_BYTES - headBytes - FOOTER_BYTES;
+  const rows = capabilities.map((cap) =>
+    clampRow(`- [${cap.id}] ${cap.name} — ${clamp(cap.whenToUse, 60)}`, rowBudget),
+  );
+
+  const pages = paginate(rows, rowBudget);
+  return pages.map((pageRows, page) => {
+    const lines = [...head];
+    if (pages.length > 1) lines.push(`> 第 ${page + 1}/${pages.length} 页`);
+    lines.push(...pageRows);
+    if (page < pages.length - 1) lines.push("", `下一页：index-${page + 2}.md`);
+    return `${lines.join("\n")}\n`;
+  });
+}
+
 /** 每域能力一行：`- [<id>] <name> — <whenToUse>`，≤2KB/页。 */
 export function renderDomain(domain: CapabilityDomain): string[] {
   const head = [
@@ -126,7 +149,21 @@ export function renderDomain(domain: CapabilityDomain): string[] {
   });
 }
 
-export function renderSkill(title: string): string {
+export function renderSkill(title: string, mode: DirectoryMode = "top-k"): string {
+  if (mode === "flat") {
+    return [
+      `# ${title} 能力导航（flat）`,
+      "",
+      "能力数 ≤80：所有能力已平铺在 index.md，直接查 id，不需要按域跳转。",
+      "",
+      "1. 读 index.md 找 id",
+      "2. 读 apis/<id>.md 拿参数（可选）",
+      "3. 调用 call_capability(id, params)",
+      "",
+      "一个能力都不确定时，输出 NO_MATCH，不要编造 id。",
+      "",
+    ].join("\n");
+  }
   return [
     `# ${title} 能力导航`,
     "",

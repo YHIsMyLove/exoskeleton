@@ -10,21 +10,30 @@ import { createToolRuntime } from "./tool.js";
 export type { Bridge, LiveBridge, PageInfo, PageReply } from "./bridge.js";
 // 供 in-process 托管（方案 A）直接 import：本文件被 import 时不得有任何副作用
 export { startBridge } from "./bridge.js";
+export { type AuditRecord, type AuditResult, type AuditSink, createAuditSink } from "./audit.js";
 export {
   type CapabilityIndex,
   type CapabilityIndexEntry,
   readCapabilityIndex,
 } from "./capability-index.js";
 export { type CapabilityConfig, ConfigError, type KindTimeouts, loadConfig } from "./config.js";
+export {
+  createRateLimiter,
+  type ExposureLevel,
+  exposureLevel,
+  type RateLimiter,
+} from "./policy.js";
 export { createMcpServer, createServer, type McpServerOptions, SERVER_INFO } from "./server.js";
 export {
   CALL_CAPABILITY_TOOL,
+  type ConfirmOptions,
   createToolRuntime,
   type NeedsConfirmPayload,
   runConfirmed,
   setTurnContext,
   TOOL_ERROR_TEXT,
   type ToolRuntime,
+  type ToolRuntimeOptions,
 } from "./tool.js";
 
 async function main(): Promise<void> {
@@ -42,11 +51,11 @@ async function main(): Promise<void> {
   });
   // 只报监听地址、端口与能力数，没有任何敏感信息（令牌不落日志）
   process.stderr.write(
-    `[exo-cap-mcp] ws=${config.host}:${bridge.port} capabilities=${index?.ids.length ?? 0} tools=1\n`,
+    `[exo-cap-mcp] ws=${config.host}:${bridge.port} capabilities=${index?.ids.length ?? 0} tools=${config.exposeCallCapability ? 1 : 0}\n`,
   );
 
   const runtime = createToolRuntime(bridge, index);
-  const server = createMcpServer({ runtime });
+  const server = createMcpServer({ runtime, exposeCallCapability: config.exposeCallCapability });
 
   // stdin 一断 / systemd 发 SIGTERM 就走关闭流程；2s 兜底强退，绝不拖住重启
   let stopping = false;
