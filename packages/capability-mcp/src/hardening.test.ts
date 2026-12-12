@@ -35,6 +35,100 @@ function recordingBridge(): Bridge & { calls: Array<{ name: string; params: unkn
   };
 }
 
+describe("审计写失败：fail-closed / fail-open", () => {
+  const brokenSink = (): void => {
+    throw new Error("disk full");
+  };
+  const index = indexOf([
+    { id: "zoom_in", name: "放大地图", params: [], kind: "readonly" },
+    { id: "layer_hide", name: "隐藏图层", params: [], kind: "mutation" },
+  ]);
+
+  it("默认 fail-closed：写操作审计失败 → AUDIT_UNAVAILABLE，不签发 token、不下发页面", async () => {
+    const bridge = recordingBridge();
+    const runtime = createToolRuntime(
+      bridge,
+      index,
+      { EXO_TURN_GATE: "off" },
+      { audit: brokenSink },
+    );
+    runtime.setSession("sess-fail");
+
+    const reply = (await runtime.call({ id: "layer_hide", params: {} })) as ToolReply;
+    expect(reply.isError).toBe(true);
+    expect(textOf(reply)).toContain("AUDIT_UNAVAILABLE");
+    expect(runtime.pendingCount()).toBe(0);
+    expect(bridge.calls).toEqual([]);
+    runtime.close();
+  });
+
+  it("EXO_AUDIT_FAIL_OPEN=1：写审计失败不阻断，照常签发 token", async () => {
+    const bridge = recordingBridge();
+    const runtime = createToolRuntime(
+      bridge,
+      index,
+      { EXO_TURN_GATE: "off", EXO_AUDIT_FAIL_OPEN: "1" },
+      { audit: brokenSink },
+    );
+    runtime.setSession("sess-open");
+
+    const reply = (await runtime.call({ id: "layer_hide", params: {} })) as ToolReply;
+    expect(reply.isError).toBe(true);
+    expect(textOf(reply)).toContain("NEEDS_CONFIRM");
+    expect(runtime.pendingCount()).toBe(1);
+    runtime.close();
+  });
+
+  it("只读调用审计失败只告警，调用照常放行", async () => {
+    const bridge = recordingBridge();
+    const runtime = createToolRuntime(
+      bridge,
+      index,
+      { EXO_TURN_GATE: "off" },
+      { audit: brokenSink },
+    );
+    runtime.setSession("sess-read");
+
+    const reply = (await runtime.call({ id: "zoom_in", params: {} })) as ToolReply;
+    expect(reply.isError).toBeUndefined();
+    expect(bridge.calls).toHaveLength(1);
+    runtime.close();
+  });
+
+  it("用户确认执行前审计失败 → AUDIT_UNAVAILABLE，页面不收到破坏性操作", async () => {
+    const bridge = recordingBridge();
+    // 只在 approved 阶段抛错：token 能正常签发，验证执行前的闸门
+    let calls = 0;
+    const runtime = createToolRuntime(
+      bridge,
+      index,
+      { EXO_TURN_GATE: "off" },
+      {
+        audit: (record) => {
+          calls += 1;
+          if (record.decision === "approved") throw new Error("disk full");
+        },
+      },
+    );
+    runtime.setSession("sess-confirm");
+    const issued = JSON.parse(
+      textOf((await runtime.call({ id: "layer_hide", params: {} })) as ToolReply),
+    ) as { confirmToken: string };
+
+    const reply = (await runtime.runConfirmed(
+      issued.confirmToken,
+      {},
+      {
+        actor: "user:s1",
+      },
+    )) as ToolReply;
+    expect(textOf(reply)).toContain("AUDIT_UNAVAILABLE");
+    expect(bridge.calls).toEqual([]);
+    expect(calls).toBeGreaterThanOrEqual(2);
+    runtime.close();
+  });
+});
+
 describe("call_capability 安全收口", () => {
   it("审计脱敏：token/key/secret 类字段不落明文，记录会话、耗时与结果", async () => {
     const dir = mkdtempSync(join(tmpdir(), "exo-audit-"));
@@ -68,13 +162,21 @@ describe("call_capability 安全收口", () => {
     expect(line).toContain("[REDACTED]");
 
     const record = JSON.parse(line) as Record<string, unknown>;
-    expect(record.session).toBe("sess-42");
+    expect(record.schemaVersion).toBe(1);
+    expect(record.actor).toEqual({ kind: "policy" });
+    expect(record.decision).toBe("auto");
     expect(record.source).toBe("mcp");
-    expect(record.id).toBe("zoom_in");
-    expect(record.ok).toBe(true);
-    expect(record.error).toBeUndefined();
-    expect(record.durationMs).toBeGreaterThanOrEqual(0);
-    expect(typeof record.time).toBe("string");
+    expect(record.operation).toBe("zoom_in");
+    const result = record.result as { ok: boolean; durationMs: number };
+    expect(result.ok).toBe(true);
+    expect(result.durationMs).toBeGreaterThanOrEqual(0);
+    expect(typeof record.at).toBe("string");
+    // 脱敏后的参数进审计：敏感键整值替换，非敏感键保留
+    expect((record.input as { params: unknown }).params).toEqual({
+      token: "[REDACTED]",
+      delta: 2,
+      nested: { apiKey: "[REDACTED]" },
+    });
   });
 
   it("危险能力未确认拒绝：只回 NEEDS_CONFIRM，审计记错误码，页面零调用", async () => {
@@ -99,8 +201,13 @@ describe("call_capability 安全收口", () => {
     expect(bridge.calls).toEqual([]);
 
     const record = JSON.parse(readFileSync(logFile, "utf8").trim()) as Record<string, unknown>;
-    expect(record.ok).toBe(false);
-    expect(record.error).toBe("NEEDS_CONFIRM");
+    const result = record.result as { ok: boolean; code?: string };
+    expect(record.decision).toBe("pending");
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe("NEEDS_CONFIRM");
+    // 两段式链路：pending 阶段就带 approvalId（token 的 SHA-256），原文绝不落盘
+    expect(record.approvalId).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(JSON.stringify(record)).not.toContain(payload.confirmToken);
   });
 
   it("限流触发：同会话超限拒绝，换会话仍可调用", async () => {

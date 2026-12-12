@@ -7,7 +7,23 @@ import { loadConfig } from "./config.js";
 import { createMcpServer } from "./server.js";
 import { createToolRuntime } from "./tool.js";
 
-export { type AuditRecord, type AuditResult, type AuditSink, createAuditSink } from "./audit.js";
+export {
+  AUDIT_SCHEMA_VERSION,
+  type AuditActor,
+  type AuditActorKind,
+  type AuditDecision,
+  type AuditInput,
+  type AuditRecord,
+  type AuditRecordFields,
+  type AuditResult,
+  type AuditSink,
+  type AuditSinkOptions,
+  createAuditRecord,
+  createAuditSink,
+  redactParams,
+  sanitizeInput,
+  summarizeParams,
+} from "./audit.js";
 export type { Bridge, LiveBridge, PageInfo, PageReply } from "./bridge.js";
 // 供 in-process 托管（方案 A）直接 import：本文件被 import 时不得有任何副作用
 export { startBridge } from "./bridge.js";
@@ -21,6 +37,9 @@ export {
   createRateLimiter,
   type ExposureLevel,
   exposureLevel,
+  isDenied,
+  type PolicyMode,
+  policyMode,
   type RateLimiter,
 } from "./policy.js";
 export { createMcpServer, createServer, type McpServerOptions, SERVER_INFO } from "./server.js";

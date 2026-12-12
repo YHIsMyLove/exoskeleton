@@ -13,6 +13,7 @@
   "dependencies": {
     "@exoskeleton/agent-server": "workspace:*",
     "@exoskeleton/capability-core": "workspace:*",
+    "@exoskeleton/capability-mcp": "workspace:*",
     "@exoskeleton/capability-spec": "workspace:*",
     "@exoskeleton/map-chat-server": "workspace:*"
   },

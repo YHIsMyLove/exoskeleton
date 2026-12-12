@@ -12,6 +12,7 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import { createStaticHandler, type StaticHandler } from "@exoskeleton/agent-server";
 import { generateFromRegistry } from "@exoskeleton/capability-core";
+import type { AuditSink } from "@exoskeleton/capability-mcp";
 import { type ChatApp, createChatApp } from "@exoskeleton/map-chat-server/app";
 import {
   APP,
@@ -21,6 +22,13 @@ import {
   startOpencode,
   WIKI_DIR,
 } from "@exoskeleton/map-chat-server/opencode";
+import { handleAuditRoute } from "./audit/routes.js";
+import {
+  auditDirOf,
+  createDailyAuditSink,
+  retentionDaysOf,
+  startAuditRetention,
+} from "./audit/store.js";
 import { type LoadedRegistry, loadRegistry, registrySummary } from "./registry/load.js";
 import { handleRegistryRoute } from "./registry/routes.js";
 import { classifyPath } from "./routing.js";
@@ -68,6 +76,20 @@ async function main(): Promise<void> {
   const chatStatic = createStaticHandler({ root: APP.webChatDir });
   const mapStatic = createStaticHandler({ root: APP.webMapDir, mountPath: "/map" });
 
+  // M3：审计唯一落点是按日 JSONL；工具层写失败时默认 fail-closed（EXO_AUDIT_FAIL_OPEN=1 可放开）。
+  const auditDir = auditDirOf();
+  const auditRetentionDays = retentionDaysOf();
+  const auditSink: AuditSink = createDailyAuditSink({ dir: auditDir });
+  startAuditRetention({
+    dir: auditDir,
+    retentionDays: auditRetentionDays,
+    onError: (error: unknown) => {
+      console.error(
+        `[gateway] 审计清理失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+    },
+  });
+
   let app: ChatApp | undefined;
   let bridgeUpgrade:
     | ((req: http.IncomingMessage, socket: Duplex, head: Buffer) => void)
@@ -110,6 +132,10 @@ async function main(): Promise<void> {
 
   const server = http.createServer((req, res) => {
     const pathname = pathnameOf(req);
+    if (pathname === "/api/audit") {
+      handleAuditRoute(req, res, { dir: auditDir, retentionDays: auditRetentionDays });
+      return;
+    }
     if (pathname === "/api/registry" || pathname.startsWith("/api/registry/")) {
       void handleRegistryRoute(req, res, registryCtx);
       return;
@@ -167,7 +193,7 @@ async function main(): Promise<void> {
   // 先起 MCP host：/bridge 不依赖 opencode，模型进程挂了页面桥仍可用
   let mcpHost: McpHost | null = null;
   try {
-    mcpHost = await startMcpHost({ server });
+    mcpHost = await startMcpHost({ server, audit: auditSink });
     bridgeUpgrade = mcpHost?.handleUpgrade;
 
     const opencode = await startOpencode({ server, mcpHost });

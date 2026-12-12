@@ -9,6 +9,7 @@
   "references": [
     { "path": "../../packages/agent-server" },
     { "path": "../../packages/capability-core" },
+    { "path": "../../packages/capability-mcp" },
     { "path": "../map-chat-server" }
   ]
 }

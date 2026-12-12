@@ -2,8 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { searchCapabilities } from "@exoskeleton/capability-core";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import type { AuditRecord, AuditSink } from "./audit.js";
-import { createAuditSink } from "./audit.js";
+import type { AuditActor, AuditDecision, AuditRecordFields, AuditSink } from "./audit.js";
+import { createAuditRecord, createAuditSink } from "./audit.js";
 import type { Bridge } from "./bridge.js";
 import {
   type CapabilityIndex,
@@ -15,12 +15,13 @@ import {
   createRateLimiter as createCapabilityRateLimiter,
   type ExposureLevel,
   exposureLevel,
+  isDenied,
+  policyMode,
 } from "./policy.js";
 import {
   createRateLimiter as createSessionRateLimiter,
   DEFAULT_RATE_LIMIT_PER_MINUTE,
-  redactParams,
-  summarizeParams,
+  errorCodeOf,
 } from "./security.js";
 
 export const CALL_CAPABILITY_TOOL: Tool = {
@@ -53,6 +54,8 @@ export const TOOL_ERROR_TEXT = {
   INVALID_RECEIPT: "破坏性操作回执无效",
   INVALID_PARAMS: "参数被拒绝",
   RATE_LIMITED: "超过调用频率上限",
+  APPROVAL_DENIED: "策略禁止执行",
+  AUDIT_UNAVAILABLE: "审计不可用，操作未执行",
 } as const;
 
 export type ToolErrorCode = keyof typeof TOOL_ERROR_TEXT;
@@ -327,18 +330,10 @@ export function createToolRuntime(
     60_000,
     options.now ?? Date.now,
   );
-  const fileSink = createAuditSink(env.EXO_AUDIT_LOG?.trim() || undefined);
-  // 注入的 sink 拿原样 input（测试契约）；落盘/落 stderr 的默认 sink 必须脱敏。
+  // 注入 sink 优先（gateway 的日文件）；否则按 EXO_AUDIT_LOG 追加或只写 stderr。
+  // 记录在 createAuditRecord 里已脱敏，sink 不再二次处理。
   const audit: AuditSink =
-    options.audit ??
-    ((record) =>
-      fileSink({
-        ...record,
-        input:
-          typeof record.input === "object" && record.input !== null
-            ? redactParams(record.input as Record<string, unknown>)
-            : record.input,
-      }));
+    options.audit ?? createAuditSink({ file: env.EXO_AUDIT_LOG?.trim() || undefined });
   // 子进程 MCP 模式下没有共享内存：chat server 把本轮原话写到这个文件，这里按 mtime 增量读。
   // 进程内模式照常走 setTurnContext，内存值优先——文件只是跨进程兜底。
   let fileMtimeMs = 0;
@@ -367,29 +362,32 @@ export function createToolRuntime(
 
   let currentSource: "mcp" | "confirm" = "mcp";
   let currentStartedAt = Date.now();
-  const auditRecord = (entry: Omit<AuditRecord, "at">): void => {
-    const at = new Date().toISOString();
+  const elapsedMs = (): number => Math.max(0, Date.now() - currentStartedAt);
+  const approvalIdOf = (token: string): string =>
+    `sha256:${createHash("sha256").update(token).digest("hex")}`;
+
+  /**
+   * 写一条审计；返回 false 表示没写成且需要 fail-closed。
+   * read 审计失败只告警；EXO_AUDIT_FAIL_OPEN=1 时所有等级都继续（紧急恢复用）。
+   */
+  const emitAudit = (fields: AuditRecordFields): boolean => {
+    const record = createAuditRecord({
+      ...fields,
+      source: fields.source ?? currentSource,
+      result: { durationMs: elapsedMs(), ...fields.result },
+    });
     try {
-      audit({
-        at,
-        ...entry,
-        // main 线审计字段：与 B 分支字段写在同一条记录里，两套测试契约都满足
-        time: at,
-        session: sessionId || "-",
-        source: currentSource,
-        id: entry.operation,
-        params:
-          typeof entry.input === "object" && entry.input !== null
-            ? summarizeParams(entry.input as Record<string, unknown>)
-            : String(entry.input ?? ""),
-        ok: entry.result === "allowed",
-        durationMs: Math.max(0, Date.now() - currentStartedAt),
-        error: entry.code,
-      });
-    } catch {
-      // 审计后端故障不能反向影响能力调用
+      audit(record);
+      return true;
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`[exo-audit] 写审计失败（${fields.operation}）：${reason}\n`);
+      return fields.level === "read" || env.EXO_AUDIT_FAIL_OPEN === "1";
     }
   };
+
+  const auditUnavailable = (): CallToolResult =>
+    toolError("AUDIT_UNAVAILABLE", "审计写入失败，本次操作未执行。");
 
   const detailOf = (reply: CallToolResult): string =>
     reply.content
@@ -397,6 +395,12 @@ export function createToolRuntime(
       .join(" ")
       .slice(0, 500);
 
+  const paramsOf = (input: unknown): Record<string, unknown> | undefined =>
+    typeof input === "object" && input !== null && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : undefined;
+
+  /** 拒绝类决策统一走这里：写审计失败时按 level 决定是否拦下本次调用。 */
   const deny = (
     operation: string,
     input: unknown,
@@ -405,26 +409,35 @@ export function createToolRuntime(
     detail: string,
     reply: CallToolResult,
   ): CallToolResult => {
-    auditRecord({ actor: "policy", operation, input, level, result: "denied", code, detail });
-    return reply;
+    const written = emitAudit({
+      actor: { kind: "policy" },
+      decision: "denied",
+      operation,
+      level,
+      input: { params: paramsOf(input) },
+      result: { ok: false, code, summary: detail },
+    });
+    return written ? reply : auditUnavailable();
   };
 
   const auditReply = (
-    actor: string,
+    actor: AuditActor,
+    decision: AuditDecision,
     operation: string,
     input: unknown,
     level: ExposureLevel,
     reply: CallToolResult,
-  ): void => {
-    auditRecord({
+    approvalId?: string,
+  ): boolean =>
+    emitAudit({
       actor,
+      decision,
       operation,
-      input,
       level,
-      result: reply.isError === true ? "failed" : "allowed",
-      detail: detailOf(reply),
+      input: { params: paramsOf(input) },
+      result: { ok: reply.isError !== true, code: errorCodeOf(reply), summary: detailOf(reply) },
+      ...(approvalId === undefined ? {} : { approvalId }),
     });
-  };
 
   /** destructive 回执：前端必须原样回传，证明用户看到的是「不可撤销」的同一份操作。 */
   const receiptFor = (entry: CapabilityIndexEntry, params: Record<string, unknown>): string =>
@@ -455,15 +468,24 @@ export function createToolRuntime(
       expiresAt: payload.expiresAt,
       bridge,
     });
-    auditRecord({
-      actor: "policy",
+    const written = emitAudit({
+      actor: { kind: "policy" },
+      decision: "pending",
       operation: entry.id,
-      input: params,
       level,
-      result: "pending",
-      code: "NEEDS_CONFIRM",
-      detail: receipt,
+      input: { params },
+      result: {
+        ok: false,
+        code: "NEEDS_CONFIRM",
+        summary: receipt === undefined ? `等待用户确认：${entry.name}` : receipt,
+      },
+      approvalId: approvalIdOf(payload.confirmToken),
     });
+    if (!written) {
+      // 审计没落成的 token 不能留在表里：否则用户确认后执行的是一次没有 pending 留痕的操作
+      pending.delete(payload.confirmToken);
+      return auditUnavailable();
+    }
     return errorResult(JSON.stringify(payload));
   };
 
@@ -472,26 +494,51 @@ export function createToolRuntime(
     params: Record<string, unknown> = {},
     opts: ConfirmOptions = {},
   ): Promise<CallToolResult> => {
-    const actor = opts.actor ?? "user";
+    const actor: AuditActor = { kind: "user", id: opts.actor ?? "user" };
     const found = pending.get(token);
     // 一次性：先作废再校验，猜错 / 重放都不给第二次机会
     if (found) pending.delete(token);
     const operation = found?.id ?? "";
     const level: ExposureLevel = found?.level ?? "write";
-    const rejected = (code: ToolErrorCode, detail: string): CallToolResult => {
-      auditRecord({ actor, operation, input: params, level, result: "denied", code, detail });
-      return toolError(code, detail);
+    const approvalId = found === undefined ? undefined : approvalIdOf(token);
+    /** 拒绝/过期/参数不符都留痕；写不成审计时 fail-closed。 */
+    const rejected = (
+      code: ToolErrorCode,
+      detail: string,
+      decision: AuditDecision = "rejected",
+    ): CallToolResult => {
+      const written = emitAudit({
+        actor,
+        decision,
+        operation,
+        level,
+        input: { params },
+        result: { ok: false, code, summary: detail },
+        ...(approvalId === undefined ? {} : { approvalId }),
+      });
+      return written ? toolError(code, detail) : auditUnavailable();
     };
-    if (!found) return rejected("INVALID_TOKEN", "token 不存在、已使用或已过期。");
-    if (Date.now() > found.expiresAt) return rejected("INVALID_TOKEN", "token 已过期。");
+    if (!found) return rejected("INVALID_TOKEN", "token 不存在、已使用或已过期。", "denied");
+    if (Date.now() > found.expiresAt) return rejected("INVALID_TOKEN", "token 已过期。", "expired");
     if (hashParams(params) !== found.paramsHash) {
       return rejected("INVALID_TOKEN", "参数与确认时不一致（paramsHash 不符）。");
     }
     if (found.level === "destructive" && opts.receipt !== found.receipt) {
       return rejected("INVALID_RECEIPT", "破坏性操作必须回传签发时的 receipt。");
     }
+    // 执行前先落 approved：写不成时按 fail-closed 拦下，页面不会收到未留痕的破坏性操作
+    const approved = emitAudit({
+      actor,
+      decision: "approved",
+      operation: found.id,
+      level,
+      input: { params },
+      result: { ok: false, code: "EXECUTING", summary: "用户已确认，开始执行" },
+      ...(approvalId === undefined ? {} : { approvalId }),
+    });
+    if (!approved) return auditUnavailable();
     const reply = await safeDispatch(found.bridge, found.id, params);
-    auditReply(actor, found.id, params, level, reply);
+    auditReply(actor, "approved", found.id, params, level, reply, approvalId);
     return reply;
   };
 
@@ -509,7 +556,7 @@ export function createToolRuntime(
   const callInner = async (args: Record<string, unknown>): Promise<CallToolResult> => {
     const rawId = typeof args.id === "string" ? args.id.trim() : "";
     // 别名：旧 id → 新 id（registry 的 aliasOf）。解析在闸门之前，
-    // 后续白名单/参数校验/页面下发都用解析后的 id；审计 operation 记原始 id。
+    // 后续白名单/参数校验/页面下发/审计 operation 都用解析后的 id（与实际执行一致）。
     const id =
       rawId === "" || index === undefined ? rawId : (resolveCapabilityId(index, rawId) ?? rawId);
     const input = typeof args.params === "object" && args.params !== null ? args.params : {};
@@ -548,7 +595,19 @@ export function createToolRuntime(
         ),
       );
     }
-    const level = exposureLevel(entry);
+    const mode = policyMode(env);
+    const level = exposureLevel(entry, mode);
+    // descriptor 的 approval:"deny" 永远优先；legacy 模式不读该字段（退回 M0 行为）
+    if (isDenied(entry, mode)) {
+      return deny(
+        id,
+        input,
+        level,
+        "APPROVAL_DENIED",
+        "descriptor 声明 approval=deny",
+        toolError("APPROVAL_DENIED", "该能力被策略禁止调用。"),
+      );
+    }
 
     // 本轮检索闸门：默认按用户原话限定可调 id。
     // EXO_TURN_GATE=off 时只保留「id 必须存在于索引」+ 三级闸门，模糊指代交给模型
@@ -612,7 +671,8 @@ export function createToolRuntime(
     }
 
     // 能力级限流先于签发 token：写操作也不能靠刷请求堆 pending 表
-    if (!capabilityLimiter.take(id)) {
+    // 桶键带调用方（会话/来源）：同一能力被不同会话使用时互不挤占
+    if (!capabilityLimiter.take(`${sessionId || "source:mcp"}:${id}`)) {
       return deny(
         id,
         params,
@@ -626,7 +686,8 @@ export function createToolRuntime(
     // 只读自动放行；写操作签发确认 token；破坏性额外要求一次性回执
     if (level === "read") {
       const reply = await safeDispatch(bridge, id, params);
-      auditReply("policy", id, params, level, reply);
+      // read 审计失败只告警（emitAudit 内已记录），不阻断只读调用
+      auditReply({ kind: "policy" }, "auto", id, params, level, reply);
       return reply;
     }
     return issueConfirm(entry, params, level);
@@ -639,15 +700,19 @@ export function createToolRuntime(
     // 每会话每分钟上限；拿不到会话就按来源兜底，避免所有匿名调用共用一个桶
     const bucket = sessionId ? `session:${sessionId}` : "source:mcp";
     if (!sessionLimiter.tryAcquire(bucket)) {
-      auditRecord({
-        actor: "policy",
+      const written = emitAudit({
+        actor: { kind: "policy" },
+        decision: "denied",
         operation: id,
-        input: params,
         level: "write",
-        result: "denied",
-        code: "RATE_LIMITED",
-        detail: `会话 ${bucket} 超过每分钟 ${sessionRateLimit} 次`,
+        input: { params },
+        result: {
+          ok: false,
+          code: "RATE_LIMITED",
+          summary: `会话 ${bucket} 超过每分钟 ${sessionRateLimit} 次`,
+        },
       });
+      if (!written) return auditUnavailable();
       return toolError("RATE_LIMITED", `每分钟最多 ${sessionRateLimit} 次调用，请稍后再试。`);
     }
     return callInner(args);
