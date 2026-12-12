@@ -1,0 +1,138 @@
+/**
+ * exo-gateway（M1）：一个进程、一个端口（EXO_PORT，默认 4097）。
+ * - /api/*   旧对话 API（复用 map-chat-server 的 createChatApp）
+ * - /bridge  能力桥 WebSocket（同一 http.Server 的 upgrade，noServer 模式）
+ * - /        对话页静态
+ * - /map/*   地图页静态
+ * opencode 仍是受管子进程；MCP host 仍只绑 loopback 临时端口。
+ */
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import type { Duplex } from "node:stream";
+import { createStaticHandler, type StaticHandler } from "@exoskeleton/agent-server";
+import { type ChatApp, createChatApp } from "@exoskeleton/map-chat-server/app";
+import {
+  APP,
+  type McpHost,
+  startMcpHost,
+  startOpencode,
+} from "@exoskeleton/map-chat-server/opencode";
+import { classifyPath } from "./routing.js";
+
+const TEXT = { "content-type": "text/plain; charset=utf-8" } as const;
+const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
+
+function unavailable(res: http.ServerResponse, error: string): void {
+  res.writeHead(503, JSON_HEADERS).end(JSON.stringify({ ready: false, error }));
+}
+
+function serveStatic(handler: StaticHandler, req: http.IncomingMessage, res: http.ServerResponse) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    res.writeHead(405, TEXT).end("method not allowed");
+    return;
+  }
+  if (!handler(req, res)) res.writeHead(404, TEXT).end("404");
+}
+
+function pathnameOf(req: http.IncomingMessage): string {
+  return new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+}
+
+async function main(): Promise<void> {
+  for (const [label, dir] of [
+    ["对话页", APP.webChatDir],
+    ["地图页", APP.webMapDir],
+  ] as const) {
+    if (!fs.existsSync(path.join(dir, "index.html"))) {
+      console.warn(`[gateway] ${label}构建产物缺失：${dir}（先 pnpm build），静态请求会 404`);
+    }
+  }
+
+  const chatStatic = createStaticHandler({ root: APP.webChatDir });
+  const mapStatic = createStaticHandler({ root: APP.webMapDir, mountPath: "/map" });
+
+  let app: ChatApp | undefined;
+  let bridgeUpgrade:
+    | ((req: http.IncomingMessage, socket: Duplex, head: Buffer) => void)
+    | undefined;
+  /** opencode 未就绪时的原因；/api/health 与其余 /api 返回 503，进程本身继续服务静态页。 */
+  let startupError = "opencode 启动中";
+
+  const server = http.createServer((req, res) => {
+    switch (classifyPath(pathnameOf(req))) {
+      case "api":
+        if (!app) {
+          unavailable(res, startupError);
+          return;
+        }
+        void app.handler(req, res);
+        return;
+      case "map":
+        serveStatic(mapStatic, req, res);
+        return;
+      case "chat":
+        serveStatic(chatStatic, req, res);
+        return;
+      case "bridge":
+        // 普通 HTTP 打到 WS 路径：明确提示 upgrade，而不是落到静态 404
+        res.writeHead(426, { ...TEXT, upgrade: "websocket" }).end("upgrade required");
+        return;
+    }
+  });
+
+  server.on("upgrade", (req, socket, head) => {
+    if (classifyPath(pathnameOf(req)) === "bridge" && bridgeUpgrade) {
+      bridgeUpgrade(req, socket, head);
+      return;
+    }
+    socket.write("HTTP/1.1 503 Service Unavailable\r\n\r\n");
+    socket.destroy();
+  });
+
+  // 先监听：静态页与 503 健康检查在 opencode 启动期间就可用（路由表要求）
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(APP.gatewayPort, APP.host, resolve);
+  });
+
+  const shownHost = APP.host === "0.0.0.0" ? "127.0.0.1" : APP.host;
+  console.log(`[gateway] http://${shownHost}:${APP.gatewayPort}`);
+  console.log(`[gateway] / 对话页 · /map/ 地图页 · /api/* 旧接口 · /bridge WS`);
+
+  // 先起 MCP host：/bridge 不依赖 opencode，模型进程挂了页面桥仍可用
+  let mcpHost: McpHost | null = null;
+  try {
+    mcpHost = await startMcpHost({ server });
+    bridgeUpgrade = mcpHost?.handleUpgrade;
+
+    const opencode = await startOpencode({ server, mcpHost });
+    app = createChatApp(opencode);
+    console.log(`[gateway] opencode 就绪：${opencode.url}`);
+
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      process.on(signal, () => {
+        console.log(`[gateway] ${signal} 收到，关闭中`);
+        // opencode 子进程不关就会变成孤儿继续占端口，必须和 HTTP server 一起收。
+        server.close(() => process.exit(0));
+        opencode.close();
+      });
+    }
+  } catch (error) {
+    startupError = error instanceof Error ? error.message : String(error);
+    console.error(
+      `[gateway] opencode 未就绪，/api/* 返回 503（/bridge 与静态页不受影响）：${startupError}`,
+    );
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      process.on(signal, () => {
+        server.close(() => process.exit(0));
+        if (mcpHost) void mcpHost.close();
+      });
+    }
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error("[gateway] 启动失败：", error instanceof Error ? error.message : error);
+  process.exit(1);
+});

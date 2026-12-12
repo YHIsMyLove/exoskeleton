@@ -3,11 +3,13 @@ import capabilities from "../capabilities.json";
 import { type CapabilityReply, connectBridge } from "./client.js";
 import { createExoCesium, type ExoCesium, prefetchLayerCatalog } from "./exo-cesium.js";
 
-const WS_PORT = 8099;
 /** 后端基地址：vite.config.ts 注入；空串＝同源。 */
 const BACKEND_BASE = import.meta.env.EXO_BACKEND_BASE ?? "";
 const query = new URLSearchParams(location.search);
-const WS_URL = `ws://localhost:${query.get("ws") ?? WS_PORT}`;
+// 单端口 gateway 下同源 /bridge；?ws=<port> 仍保留给旧联调。
+const WS_URL = query.get("ws")
+  ? `ws://localhost:${query.get("ws")}`
+  : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host || "localhost:4097"}/bridge`;
 /** 验收用钩子：?slow=layer_list 给该能力加 500ms 延时，证明页面是 await 回包而不是同步返回。 */
 const slowId = query.get("slow");
 

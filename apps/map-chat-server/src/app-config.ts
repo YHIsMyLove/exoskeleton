@@ -19,6 +19,13 @@ function loadLocalEnv(): void {
 export type AppConfig = {
   /** 后端监听端口（默认 4098）。 */
   serverPort: number;
+  /** gateway 单端口（默认 4097）：EXO_PORT > gateway.port > server.port 别名 > 4097。 */
+  gatewayPort: number;
+  /** EXO_LEGACY_LAUNCH=1：不启 gateway，走旧多端口启动方式。 */
+  legacyLaunch: boolean;
+  /** 单端口模式下两个静态页的根目录。 */
+  webMapDir: string;
+  webChatDir: string;
   /** 后端监听地址；局域网访问改 0.0.0.0（无鉴权）。 */
   host: string;
   corsOrigins: string[];
@@ -46,6 +53,10 @@ export type AppConfig = {
 
 const DEFAULTS = {
   serverPort: 4098,
+  gatewayPort: 4097,
+  legacyLaunch: false,
+  webMapDir: "apps/map/dist",
+  webChatDir: "apps/map-chat/dist",
   host: "127.0.0.1",
   corsOrigins: [
     "http://localhost:5176",
@@ -67,6 +78,12 @@ const DEFAULTS = {
 
 type RawConfig = {
   server?: { port?: unknown; host?: unknown; corsOrigins?: unknown };
+  gateway?: {
+    port?: unknown;
+    host?: unknown;
+    webMapDir?: unknown;
+    webChatDir?: unknown;
+  };
   frontend?: { mapPort?: unknown; chatPort?: unknown };
   ws?: { port?: unknown };
   capabilities?: { specFile?: unknown; wikiDir?: unknown };
@@ -101,7 +118,20 @@ export function loadAppConfig(): AppConfig {
 
   return {
     serverPort: num(process.env.EXO_SERVER_PORT ?? raw.server?.port, DEFAULTS.serverPort),
-    host: str(process.env.EXO_HOST ?? raw.server?.host, DEFAULTS.host),
+    gatewayPort: num(
+      process.env.EXO_PORT ?? raw.gateway?.port ?? raw.server?.port,
+      DEFAULTS.gatewayPort,
+    ),
+    legacyLaunch: process.env.EXO_LEGACY_LAUNCH === "1",
+    webMapDir: resolveFromRoot(
+      (str(process.env.EXO_WEB_MAP_DIR ?? raw.gateway?.webMapDir, "") || DEFAULTS.webMapDir).trim(),
+    ),
+    webChatDir: resolveFromRoot(
+      (
+        str(process.env.EXO_WEB_CHAT_DIR ?? raw.gateway?.webChatDir, "") || DEFAULTS.webChatDir
+      ).trim(),
+    ),
+    host: str(process.env.EXO_HOST ?? raw.gateway?.host ?? raw.server?.host, DEFAULTS.host),
     corsOrigins: process.env.EXO_CORS_ORIGINS
       ? process.env.EXO_CORS_ORIGINS.split(",")
       : corsOrigins,

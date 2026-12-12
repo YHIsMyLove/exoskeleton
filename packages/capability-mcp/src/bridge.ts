@@ -1,3 +1,5 @@
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
 import { type RawData, WebSocket, WebSocketServer } from "ws";
 import type { CapabilityIndex } from "./capability-index.js";
 import {
@@ -40,6 +42,12 @@ export interface BridgeOptions {
   requireToken?: boolean;
   /** Origin 白名单；缺省只允许本机回环来源，外部来源必须显式配置。 */
   allowedOrigins?: string[];
+  /**
+   * 复用外部 http.Server 的 upgrade 事件（单端口 gateway）：不再自己 listen 端口，
+   * 由宿主在 upgrade 里调用返回的 handleUpgrade。握手校验在 handleUpgrade 内完成
+   * （ws 在 noServer 模式下不执行 verifyClient）。
+   */
+  noServer?: boolean;
 }
 
 export interface Bridge {
@@ -56,6 +64,8 @@ export type LiveBridge = Bridge & {
   page(): PageInfo | undefined;
   /** 该能力实际生效的超时，测试与排查用。 */
   timeoutFor(name: string): number;
+  /** noServer 模式：宿主在 http.Server 的 upgrade 事件里调用；校验失败直接 destroy。 */
+  handleUpgrade?(req: IncomingMessage, socket: Duplex, head: Buffer): void;
 };
 
 const NO_PAGE = "地图页面未连接，请确认 apps/map 已打开";
@@ -146,26 +156,31 @@ export async function startBridge(
   if (requireToken && !options.token) {
     throw new ConfigError(`能力桥监听地址 ${host} 不是本机回环地址，必须配置握手令牌`);
   }
-  const wss = new WebSocketServer({
-    port,
-    host,
-    // 握手阶段就拒绝：Origin 防浏览器跨站，令牌防非本机客户端；消息里绝不回显令牌
-    verifyClient: (info, done) => {
-      if (!isOriginAllowed(info.origin, options.allowedOrigins)) {
-        done(false, 403, "Origin 不被允许");
-        return;
-      }
-      if (requireToken && !isTokenValid(options.token, readTokenFromUrl(info.req.url))) {
-        done(false, 401, "未授权");
-        return;
-      }
-      done(true);
-    },
-  });
-  await new Promise<void>((resolve, reject) => {
-    wss.once("listening", resolve);
-    wss.once("error", reject);
-  });
+  const noServer = options.noServer === true;
+  const wss = noServer
+    ? new WebSocketServer({ noServer: true })
+    : new WebSocketServer({
+        port,
+        host,
+        // 握手阶段就拒绝：Origin 防浏览器跨站，令牌防非本机客户端；消息里绝不回显令牌
+        verifyClient: (info, done) => {
+          if (!isOriginAllowed(info.origin, options.allowedOrigins)) {
+            done(false, 403, "Origin 不被允许");
+            return;
+          }
+          if (requireToken && !isTokenValid(options.token, readTokenFromUrl(info.req.url))) {
+            done(false, 401, "未授权");
+            return;
+          }
+          done(true);
+        },
+      });
+  if (!noServer) {
+    await new Promise<void>((resolve, reject) => {
+      wss.once("listening", resolve);
+      wss.once("error", reject);
+    });
+  }
 
   interface PageEntry {
     socket: WebSocket;
@@ -292,12 +307,31 @@ export async function startBridge(
     });
   });
 
-  const address = wss.address();
+  // noServer 模式没有自己的监听 socket，wss.address() 会抛错
+  const address = noServer ? null : wss.address();
   const boundPort = address !== null && typeof address === "object" ? address.port : port;
   return {
     port: boundPort,
     page: () => pickPage()?.info,
     timeoutFor: (name) => resolveTimeout(name, pickPage()?.info, policy),
+    ...(noServer
+      ? {
+          // noServer 模式不执行 verifyClient，握手校验必须在这里显式做
+          handleUpgrade: (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
+            if (!isOriginAllowed(req.headers.origin, options.allowedOrigins)) {
+              socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+              socket.destroy();
+              return;
+            }
+            if (requireToken && !isTokenValid(options.token, readTokenFromUrl(req.url))) {
+              socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+              socket.destroy();
+              return;
+            }
+            wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+          },
+        }
+      : {}),
     call: async (name, params) => {
       const target = pickPage();
       if (!target || target.socket.readyState !== WebSocket.OPEN)

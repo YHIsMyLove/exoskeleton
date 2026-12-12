@@ -12,6 +12,8 @@ export type {
 export { applyCors, createRouteTable, json, readBody, readJson } from "./core/http-shell.js";
 export type { SseFrame, SseHub, SseHubOptions, SseRequest, SseResponse } from "./core/sse.js";
 export { createSseHub } from "./core/sse.js";
+export type { StaticHandler, StaticOptions } from "./core/static.js";
+export { createStaticHandler, resolveInside } from "./core/static.js";
 export type {
   AdapterContext,
   AdapterResult,

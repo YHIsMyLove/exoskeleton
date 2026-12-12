@@ -5,7 +5,10 @@ import { createExoApi, createMap } from "./exo-map.js";
  * 缺省值用当前访问的主机名，局域网打开也能直连；端口与后端 exo.config.json 一致。
  */
 const runtime = (window as unknown as { __EXO_CONFIG__?: { mapWsUrl?: string } }).__EXO_CONFIG__;
-const WS_URL = runtime?.mapWsUrl ?? `ws://${window.location.hostname || "localhost"}:8099`;
+// 单端口 gateway 下走同源 /bridge；显式配置 mapWsUrl 仍可指向独立桥。
+const WS_URL =
+  runtime?.mapWsUrl ??
+  `${location.protocol === "https:" ? "wss" : "ws"}://${location.host || "localhost:4097"}/bridge`;
 
 const statusEl = document.getElementById("status") as HTMLElement;
 const logEl = document.getElementById("log") as HTMLElement;

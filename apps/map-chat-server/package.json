@@ -3,6 +3,30 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "main": "./dist/app.js",
+  "types": "./dist/app.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/app.d.ts",
+      "import": "./dist/app.js"
+    },
+    "./app": {
+      "types": "./dist/app.d.ts",
+      "import": "./dist/app.js"
+    },
+    "./opencode": {
+      "types": "./dist/opencode.d.ts",
+      "import": "./dist/opencode.js"
+    },
+    "./events": {
+      "types": "./dist/events.d.ts",
+      "import": "./dist/events.js"
+    },
+    "./security": {
+      "types": "./dist/security.d.ts",
+      "import": "./dist/security.js"
+    }
+  },
   "scripts": {
     "gen": "node -e \"process.argv.splice(2,process.argv.length,'--spec',process.env.EXO_SPEC||'../map/capabilities.json','--out',process.env.EXO_WIKI_OUT||'.cap-wiki');import('../../packages/capability-core/dist/cli.js')\"",
     "check:capabilities": "tsx src/check-capabilities.ts",

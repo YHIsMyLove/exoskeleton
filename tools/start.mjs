@@ -1,4 +1,5 @@
-// 一键启动：静态页（地图 5175 / 对话 5176）+ 后端（4098，含进程内 MCP 与 WS 8099）。
+// 一键启动：默认只起 gateway（单进程单端口 4097，静态页 + /api + /bridge）。
+// EXO_LEGACY_LAUNCH=1 回滚到旧多端口：静态页（地图 5175 / 对话 5176）+ 后端（4098，WS 8099）。
 // 配置统一读包根 exo.config.json；env 仍可覆盖（见《交付说明》优先级表）。
 import fs from "node:fs";
 import path from "node:path";
@@ -15,8 +16,12 @@ if (!fs.existsSync(configFile)) {
 }
 const config = JSON.parse(fs.readFileSync(configFile, "utf8"));
 
+const legacyLaunch = process.env.EXO_LEGACY_LAUNCH === "1";
+const gatewayPort = Number(
+  process.env.EXO_PORT ?? config.gateway?.port ?? config.server?.port ?? 4097,
+);
 const serverPort = Number(config.server?.port ?? 4098);
-const host = config.server?.host ?? "127.0.0.1";
+const host = process.env.EXO_HOST ?? config.gateway?.host ?? config.server?.host ?? "127.0.0.1";
 const mapPort = Number(config.frontend?.mapPort ?? 5175);
 const chatPort = Number(config.frontend?.chatPort ?? 5176);
 
@@ -31,10 +36,28 @@ const pick = (envName, packed, source) => {
 
 const mapRoot = pick("EXO_WEB_MAP_DIR", "web/map", "apps/map/dist");
 const chatRoot = pick("EXO_WEB_CHAT_DIR", "web/chat", "apps/map-chat/dist");
+const gatewayEntry = path.join(ROOT, "apps/gateway/dist/index.js");
 const serverEntry = path.join(ROOT, "apps/map-chat-server/dist/index.js");
 
 const open = process.argv.includes("--open");
 const children = [];
+
+function spawnChild(entry, env, label) {
+  const child = spawn(process.execPath, [entry], {
+    cwd: ROOT,
+    env: { ...process.env, EXO_CONFIG_FILE: configFile, ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  children.push(child);
+  const prefix = (chunk) => chunk.toString().replace(/^(?=.)/gm, `[${label}] `);
+  child.stdout.on("data", (c) => process.stdout.write(prefix(c)));
+  child.stderr.on("data", (c) => process.stderr.write(prefix(c)));
+  child.on("exit", (code) => {
+    console.error(`[start] ${label} 退出，code=${code}`);
+    shutdown(code ?? 1);
+  });
+  return child;
+}
 
 async function main() {
   // 先用 capabilities.json 重新生成 wiki：改了能力清单，重启即生效
@@ -56,27 +79,48 @@ async function main() {
     process.exit(1);
   }
 
+  if (legacyLaunch) return startLegacy();
+  return startGateway();
+}
+
+async function startGateway() {
+  spawnChild(gatewayEntry, { EXO_PORT: String(gatewayPort), EXO_HOST: host }, "gateway");
+
+  const shownHost = host === "0.0.0.0" ? "127.0.0.1" : host;
+  const chatUrl = `http://${shownHost}:${gatewayPort}/`;
+  const mapUrl = `http://${shownHost}:${gatewayPort}/map/`;
+  console.log(
+    [
+      "",
+      "  exoskeleton · 单端口 gateway",
+      `  对话页   ${chatUrl}`,
+      `  地图页   ${mapUrl}`,
+      `  能力桥   ws://${shownHost}:${gatewayPort}/bridge`,
+      `  配置     ${configFile}`,
+      `  回滚     设 EXO_LEGACY_LAUNCH=1 走旧多端口`,
+      "",
+      "  Ctrl+C 停止全部进程。",
+      "",
+    ].join("\n"),
+  );
+
+  if (open) {
+    await waitHealthy(gatewayPort, host, 30_000).catch(() => {});
+    void openBrowser(chatUrl);
+    void openBrowser(mapUrl);
+  }
+  installSignals();
+}
+
+async function startLegacy() {
   const mapSrv = await startStaticServer({ root: mapRoot, port: mapPort, host, label: "地图页" });
   const chatSrv = await startStaticServer({ root: chatRoot, port: chatPort, host, label: "对话页" });
-
-  const backend = spawn(process.execPath, [serverEntry], {
-    cwd: ROOT,
-    env: { ...process.env, EXO_CONFIG_FILE: configFile },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  children.push(backend);
-  const prefix = (chunk) => chunk.toString().replace(/^(?=.)/gm, "[server] ");
-  backend.stdout.on("data", (c) => process.stdout.write(prefix(c)));
-  backend.stderr.on("data", (c) => process.stderr.write(prefix(c)));
-  backend.on("exit", (code) => {
-    console.error(`[start] 后端退出，code=${code}`);
-    shutdown(code ?? 1);
-  });
+  spawnChild(serverEntry, {}, "server");
 
   console.log(
     [
       "",
-      "  exoskeleton · OpenLayers 能力地图",
+      "  exoskeleton · 旧多端口（EXO_LEGACY_LAUNCH=1）",
       `  地图页   ${mapSrv.url}`,
       `  对话页   ${chatSrv.url}`,
       `  后端     http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${serverPort}  (WS ${config.ws?.port ?? 8099})`,
@@ -88,12 +132,14 @@ async function main() {
   );
 
   if (open) {
-    // 等后端把 MCP 连上再开页面，避免首页一闪而过「未连接」
     await waitHealthy(serverPort, host, 30_000).catch(() => {});
     void openBrowser(mapSrv.url);
     void openBrowser(chatSrv.url);
   }
+  installSignals();
+}
 
+function installSignals() {
   const stop = () => shutdown(0);
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);

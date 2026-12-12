@@ -1,0 +1,21 @@
+{
+  "name": "@exoskeleton/gateway",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json",
+    "test": "tsc -b && vitest run",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@exoskeleton/agent-server": "workspace:*",
+    "@exoskeleton/map-chat-server": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "vitest": "^4.1.10"
+  }
+}

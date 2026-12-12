@@ -5,7 +5,8 @@ import "./style.css";
  * 缺省值用当前访问主机名，避免局域网打开时打到访问者本机。
  */
 const runtime = (window as unknown as { __EXO_CONFIG__?: { apiBaseUrl?: string } }).__EXO_CONFIG__;
-const API_BASE = runtime?.apiBaseUrl ?? `http://${window.location.hostname || "127.0.0.1"}:4098`;
+// 单端口 gateway 下同源；显式配置 apiBaseUrl 仍可指向独立后端。
+const API_BASE = runtime?.apiBaseUrl ?? "";
 const SUGGESTIONS = ["放大地图", "定位到上海", "加个图层", "换个底图"];
 const WELCOME =
   "你好，我是地图助手。可以直接说“放大地图”“定位到上海”“加个图层”“换个底图”，我会读能力 wiki 再调用页面能力。" +
