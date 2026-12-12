@@ -1,0 +1,29 @@
+/**
+ * @exoskeleton/ui-vue 主题入口。
+ *
+ * 这里只放 CSS 变量：换肤 = 覆盖这些变量（或在自定义样式表里重写 .exo-chat 块），
+ * 不需要改 ExoChat.vue 源码。组件内部所有颜色/圆角/间距都通过 var(--exo-*) 取值。
+ */
+.exo-chat {
+  --exo-font-family:
+    system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --exo-color-bg: #ffffff;
+  --exo-color-surface: #f7f8fa;
+  --exo-color-text: #111827;
+  --exo-color-muted: #6b7280;
+  --exo-color-primary: #2563eb;
+  --exo-color-primary-text: #ffffff;
+  --exo-color-border: #e5e7eb;
+  --exo-color-danger: #dc2626;
+  --exo-color-success: #15803d;
+  --exo-color-warning: #b45309;
+  --exo-bubble-user-bg: #2563eb;
+  --exo-bubble-user-text: #ffffff;
+  --exo-bubble-assistant-bg: #f3f4f6;
+  --exo-radius: 12px;
+  --exo-radius-sm: 8px;
+  --exo-gap: 10px;
+  --exo-padding: 14px;
+  --exo-max-width: 720px;
+  --exo-shadow: 0 10px 30px rgb(15 23 42 / 12%);
+}

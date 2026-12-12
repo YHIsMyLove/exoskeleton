@@ -5,17 +5,23 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 5175 --strictPort",
-    "build": "tsc --noEmit && vite build",
+    "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview --port 5175 --strictPort",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
-    "ol": "^10.3.0"
+    "@copilotkit/vue": "2.0.0-rc.75",
+    "@exoskeleton/ui-vue": "workspace:*",
+    "ol": "^10.3.0",
+    "vue": "^3.5.47"
   },
   "devDependencies": {
     "@exoskeleton/capability-spec": "workspace:*",
+    "@types/node": "^22.0.0",
+    "@vitejs/plugin-vue": "^6.1.1",
     "vite": "^7.3.8",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "vue-tsc": "^3.4.1"
   }
 }

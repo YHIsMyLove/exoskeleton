@@ -99,3 +99,23 @@ h2 {
 #log > div {
   border-bottom: 1px solid #21262d;
 }
+
+#assistant-toggle {
+  padding: 6px 10px;
+  font: inherit;
+  cursor: pointer;
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+}
+
+#assistant-toggle:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+#assistant:not([hidden]) {
+  display: block;
+  max-height: 60vh;
+  overflow: auto;
+}

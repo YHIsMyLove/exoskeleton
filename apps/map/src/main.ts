@@ -104,3 +104,31 @@ document.getElementById("tools")?.addEventListener("click", (event) => {
 setStatus(false);
 log("页面就绪，等待 WS 连接…");
 connect();
+
+/**
+ * M5：助手是独立 chunk，首次点击才下载 Vue/ui-vue/CopilotKit 样式层。
+ * 挂载失败只写操作日志，不影响地图与 WS 能力调用。
+ */
+const assistantButton = document.getElementById("assistant-toggle") as HTMLButtonElement | null;
+const assistantRoot = document.getElementById("assistant");
+assistantButton?.addEventListener("click", () => {
+  if (!assistantRoot) return;
+  if (assistantButton.dataset.loaded === "1") {
+    assistantRoot.hidden = !assistantRoot.hidden;
+    assistantButton.textContent = assistantRoot.hidden ? "打开助手" : "收起助手";
+    return;
+  }
+  assistantButton.dataset.loaded = "1";
+  assistantButton.disabled = true;
+  void import("./assistant/mount.js")
+    .then(({ mountAssistant }) => {
+      mountAssistant(assistantRoot);
+      assistantButton.textContent = "收起助手";
+      assistantButton.disabled = false;
+    })
+    .catch((error: unknown) => {
+      assistantButton.dataset.loaded = "0";
+      assistantButton.disabled = false;
+      log(`助手加载失败：${error instanceof Error ? error.message : String(error)}`);
+    });
+});

@@ -101,6 +101,7 @@ describe("AG-UI 翻译器", () => {
         reason: "tool_approval",
         message: "需要确认：放大",
         toolCallId: "c1",
+        metadata: { operation: "zoom_in", level: "write" },
       },
     ]);
   });

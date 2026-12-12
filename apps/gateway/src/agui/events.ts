@@ -201,5 +201,7 @@ export function toInterrupts(pending: PendingApproval[]): Interrupt[] {
     reason: TOOL_APPROVAL_REASON,
     message: item.message,
     toolCallId: item.toolCallId,
+    // UI 卡片要显示操作名与风险级别；token 之外的上下文只读透出
+    metadata: { operation: item.operation, level: item.level },
   }));
 }
