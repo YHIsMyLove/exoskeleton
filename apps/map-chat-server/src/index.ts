@@ -3,11 +3,14 @@ import http from "node:http";
 import type { ToolRuntime } from "@exoskeleton/capability-mcp";
 import { createHub } from "./events.js";
 import { APP, MODEL, SYSTEM_PROMPT, startOpencode, TURN_CONTEXT_FILE } from "./opencode.js";
+import { isAuthorized, readApiKeyHeader, resolveAuthPolicy } from "./security.js";
 
 const PORT = APP.serverPort;
-/** 监听地址：默认只听本机；演示要局域网访问改 exo.config.json 的 server.host（无鉴权，风险自负）。 */
+/** 监听地址：默认只听本机；非本机地址必须带密钥，否则 resolveAuthPolicy 直接抛错拒绝启动。 */
 const HOST = APP.host;
 const ALLOWED_ORIGINS = new Set(APP.corsOrigins);
+/** 鉴权策略在监听前解析：非本机且没有密钥时进程起不来（fail-closed）。 */
+const AUTH = resolveAuthPolicy(HOST);
 
 function json(res: http.ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
@@ -18,7 +21,7 @@ function json(res: http.ServerResponse, status: number, body: unknown): void {
 function cors(res: http.ServerResponse, origin: string | undefined): void {
   if (origin && ALLOWED_ORIGINS.has(origin)) {
     res.setHeader("access-control-allow-origin", origin);
-    res.setHeader("access-control-allow-headers", "content-type,x-confirm-session");
+    res.setHeader("access-control-allow-headers", "content-type,x-confirm-session,x-api-key");
     res.setHeader("access-control-allow-methods", "GET,POST,OPTIONS");
     res.setHeader("vary", "origin");
   }
@@ -82,7 +85,11 @@ function rememberConfirm(sessionID: string, output: string): void {
   if (confirmOwners.size > MAX_TOKENS && oldest !== undefined) confirmOwners.delete(oldest);
 }
 
-type WireToolPart = { type?: string; sessionID?: string; state?: { output?: string; error?: string } };
+type WireToolPart = {
+  type?: string;
+  sessionID?: string;
+  state?: { output?: string; error?: string };
+};
 
 /** 旁路订阅事件流，只为登记 token；不转发、不改 SSE 的既有输出。 */
 async function tapConfirms(): Promise<void> {
@@ -134,6 +141,11 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 本机监听永远放行；对外监听所有 /api/* 都必须带 X-API-Key，401 不回显密钥。
+  if (!isAuthorized(AUTH, readApiKeyHeader(req.headers["x-api-key"]))) {
+    return json(res, 401, { error: "未授权：缺少或错误的 X-API-Key" });
+  }
+
   try {
     if (url.pathname === "/api/health" && req.method === "GET") {
       const body = await health();
@@ -171,6 +183,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 400, { error: "params 必须是对象" });
       }
       // 参数必须与确认时一致：runtime 用 paramsHash 校验，不一致会返回 INVALID_TOKEN
+      runtime?.setSession(sessionID);
       const reply = await confirm(runtime, token, raw as Record<string, unknown> | undefined);
       // 一次性：执行完不论成败都作废，重放必须重新触发
       confirmOwners.delete(token);
@@ -195,6 +208,7 @@ const server = http.createServer(async (req, res) => {
       // 本轮原话先塞进**同一个 runtime** 的白名单上下文，必须在把消息交给模型之前。
       // 同时落盘一份：子进程 MCP 模式（EXO_MCP_INPROC=0）靠它拿到同一份原话。
       runtime?.setTurnContext(message);
+      runtime?.setSession(sessionId);
       fs.writeFileSync(TURN_CONTEXT_FILE, message, "utf8");
       const sent = await opencode.client.session.promptAsync({
         path: { id: sessionId },

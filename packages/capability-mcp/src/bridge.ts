@@ -1,6 +1,12 @@
 import { type RawData, WebSocket, WebSocketServer } from "ws";
 import type { CapabilityIndex } from "./capability-index.js";
-import { type KindTimeouts, DEFAULT_KIND_TIMEOUTS, DEFAULT_MAX_CALL_TIMEOUT_MS } from "./config.js";
+import {
+  ConfigError,
+  DEFAULT_KIND_TIMEOUTS,
+  DEFAULT_MAX_CALL_TIMEOUT_MS,
+  type KindTimeouts,
+} from "./config.js";
+import { isLoopbackHost, isOriginAllowed, isTokenValid, readTokenFromUrl } from "./ws-security.js";
 
 /** 页面回执：apps/map 的 `{id, ok, result, message}`；新版页面可带标准错误码。 */
 export interface PageReply {
@@ -26,6 +32,14 @@ export interface BridgeOptions {
   kindTimeouts?: KindTimeouts;
   /** 单次调用硬顶；缺省 110000（chat-proxy 整轮上限 120s）。 */
   maxCallTimeoutMs?: number;
+  /** 监听地址；缺省 127.0.0.1。非回环地址必须配 token。 */
+  host?: string;
+  /** 握手令牌；只从 EXO_SERVER_API_KEY / EXO_API_KEY 来，绝不写日志。 */
+  token?: string;
+  /** 强制令牌；缺省按 host 是否回环推导。 */
+  requireToken?: boolean;
+  /** Origin 白名单；缺省只允许本机回环来源，外部来源必须显式配置。 */
+  allowedOrigins?: string[];
 }
 
 export interface Bridge {
@@ -126,7 +140,28 @@ export async function startBridge(
     maxCallTimeoutMs: options.maxCallTimeoutMs ?? DEFAULT_MAX_CALL_TIMEOUT_MS,
     index: options.index,
   };
-  const wss = new WebSocketServer({ port });
+  const host = options.host ?? "127.0.0.1";
+  const requireToken = options.requireToken ?? !isLoopbackHost(host);
+  // 对外监听没有令牌：拒绝启动，不做「半开」的兼容
+  if (requireToken && !options.token) {
+    throw new ConfigError(`能力桥监听地址 ${host} 不是本机回环地址，必须配置握手令牌`);
+  }
+  const wss = new WebSocketServer({
+    port,
+    host,
+    // 握手阶段就拒绝：Origin 防浏览器跨站，令牌防非本机客户端；消息里绝不回显令牌
+    verifyClient: (info, done) => {
+      if (!isOriginAllowed(info.origin, options.allowedOrigins)) {
+        done(false, 403, "Origin 不被允许");
+        return;
+      }
+      if (requireToken && !isTokenValid(options.token, readTokenFromUrl(info.req.url))) {
+        done(false, 401, "未授权");
+        return;
+      }
+      done(true);
+    },
+  });
   await new Promise<void>((resolve, reject) => {
     wss.once("listening", resolve);
     wss.once("error", reject);
@@ -265,7 +300,8 @@ export async function startBridge(
     timeoutFor: (name) => resolveTimeout(name, pickPage()?.info, policy),
     call: async (name, params) => {
       const target = pickPage();
-      if (!target || target.socket.readyState !== WebSocket.OPEN) return { ok: false, message: NO_PAGE };
+      if (!target || target.socket.readyState !== WebSocket.OPEN)
+        return { ok: false, message: NO_PAGE };
       const msgId = `c${++seq}`;
       const budget = resolveTimeout(name, target.info, policy);
       return new Promise<PageReply>((resolve) => {

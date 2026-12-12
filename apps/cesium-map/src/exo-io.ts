@@ -1,5 +1,5 @@
-import * as Cesium from "cesium";
 import type { Viewer } from "cesium";
+import * as Cesium from "cesium";
 import type { CapabilityFn } from "./client.js";
 
 /**
@@ -101,9 +101,7 @@ function toLayerDef(value: unknown): LayerDef | undefined {
 async function fetchCatalogs(base: string): Promise<LayerDef[]> {
   const payload = await postJson(apiUrl(base, "/api/t-base-layer-plan/layers"), {});
   for (const array of collectArrays(payload)) {
-    const defs = array
-      .map(toLayerDef)
-      .filter((def): def is LayerDef => def !== undefined);
+    const defs = array.map(toLayerDef).filter((def): def is LayerDef => def !== undefined);
     if (defs.length > 0) return defs;
   }
   throw new UpstreamError("图层树响应里没有可用图层（需要 id + url）");
@@ -112,10 +110,14 @@ async function fetchCatalogs(base: string): Promise<LayerDef[]> {
 function findLoaded(
   viewer: Viewer,
   id: string,
-): { kind: "imagery"; layer: Cesium.ImageryLayer } | { kind: "tileset"; tileset: Cesium.Cesium3DTileset } | undefined {
+):
+  | { kind: "imagery"; layer: Cesium.ImageryLayer }
+  | { kind: "tileset"; tileset: Cesium.Cesium3DTileset }
+  | undefined {
   for (let i = 0; i < viewer.imageryLayers.length; i += 1) {
     const layer = viewer.imageryLayers.get(i);
-    if ((layer as Cesium.ImageryLayer & { exoId?: string }).exoId === id) return { kind: "imagery", layer };
+    if ((layer as Cesium.ImageryLayer & { exoId?: string }).exoId === id)
+      return { kind: "imagery", layer };
   }
   for (let i = 0; i < viewer.scene.primitives.length; i += 1) {
     const primitive = viewer.scene.primitives.get(i);
@@ -134,7 +136,9 @@ function toPoi(value: unknown): Poi | undefined {
   const name = pickString(value, ["name", "poiName", "title"]);
   const lon = pickNumber(value, ["lonWgs84", "lonWgs_84", "lon", "longitude"]);
   const lat = pickNumber(value, ["latWgs_84", "latWgs84", "lat", "latitude"]);
-  return name !== undefined && lon !== undefined && lat !== undefined ? { name, lon, lat } : undefined;
+  return name !== undefined && lon !== undefined && lat !== undefined
+    ? { name, lon, lat }
+    : undefined;
 }
 
 function totalOf(payload: unknown, fallback: number): number {
@@ -195,7 +199,11 @@ export function createExoCesiumIo(viewer: Viewer, base: string): ExoCesiumIo {
 
       const existing = findLoaded(viewer, layerId);
       if (existing) {
-        return { ok: true, result: { id: layerId, alreadyLoaded: true }, message: `图层 ${layerId} 已在场景中` };
+        return {
+          ok: true,
+          result: { id: layerId, alreadyLoaded: true },
+          message: `图层 ${layerId} 已在场景中`,
+        };
       }
 
       if (def.kind === "tileset") {
@@ -213,7 +221,12 @@ export function createExoCesiumIo(viewer: Viewer, base: string): ExoCesiumIo {
         viewer.scene.primitives.add(tileset);
         return {
           ok: true,
-          result: { id: layerId, name: def.name, kind: "tileset", primitives: viewer.scene.primitives.length },
+          result: {
+            id: layerId,
+            name: def.name,
+            kind: "tileset",
+            primitives: viewer.scene.primitives.length,
+          },
           message: `已加载 3DTiles 图层 ${def.name}`,
         };
       }
@@ -223,7 +236,12 @@ export function createExoCesiumIo(viewer: Viewer, base: string): ExoCesiumIo {
       Object.assign(layer, { exoId: def.id, exoName: def.name });
       return {
         ok: true,
-        result: { id: layerId, name: def.name, kind: "imagery", layers: viewer.imageryLayers.length },
+        result: {
+          id: layerId,
+          name: def.name,
+          kind: "imagery",
+          layers: viewer.imageryLayers.length,
+        },
         message: `已加载影像图层 ${def.name}`,
       };
     },
@@ -245,7 +263,11 @@ export function createExoCesiumIo(viewer: Viewer, base: string): ExoCesiumIo {
       }
       return {
         ok: true,
-        result: { id: layerId, layers: viewer.imageryLayers.length, primitives: viewer.scene.primitives.length },
+        result: {
+          id: layerId,
+          layers: viewer.imageryLayers.length,
+          primitives: viewer.scene.primitives.length,
+        },
         message: `已卸载图层 ${layerId}`,
       };
     },
@@ -288,7 +310,11 @@ export function createExoCesiumIo(viewer: Viewer, base: string): ExoCesiumIo {
       const items = pois.slice(0, POI_LIMIT);
       const total = totalOf(payload, pois.length);
       if (items.length === 0) {
-        return { ok: true, result: { items: [], total: 0 }, message: `没有找到「${keyword}」相关地名` };
+        return {
+          ok: true,
+          result: { items: [], total: 0 },
+          message: `没有找到「${keyword}」相关地名`,
+        };
       }
       return {
         ok: true,

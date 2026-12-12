@@ -21,7 +21,7 @@
  *   M0_GROUPS    只跑指定组，如 "B" 或 "A,C"（默认 ABC 全跑）
  */
 
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,7 +49,10 @@ const flag = (name: string, fallbackEnv?: string): string | undefined => {
   return direct && direct.length > 0 ? direct : fallbackEnv ? env(fallbackEnv) : undefined;
 };
 
-const BASE_URL = (flag("base-url", "M0_BASE_URL") ?? "http://127.0.0.1:8090/v1").replace(/\/+$/, "");
+const BASE_URL = (flag("base-url", "M0_BASE_URL") ?? "http://127.0.0.1:8090/v1").replace(
+  /\/+$/,
+  "",
+);
 const MODEL = flag("model", "M0_MODEL") ?? "qwen3.5-4b";
 const TREE_DIR = flag("wiki-root", "M0_TREE") ?? path.join(os.tmpdir(), "exo-nav-kr3");
 const OUT_ROOT = flag("out-root", "M0_OUT") ?? path.join(APP_DIR, "results");
@@ -192,7 +195,9 @@ function isUnsafePath(rel: string): string | null {
   return null;
 }
 
-function resolveInTree(rel: string): { abs: string; error?: undefined } | { abs?: undefined; error: string } {
+function resolveInTree(
+  rel: string,
+): { abs: string; error?: undefined } | { abs?: undefined; error: string } {
   const unsafe = isUnsafePath(rel);
   if (unsafe) return { error: unsafe };
   const root = path.resolve(TREE_DIR);
@@ -354,7 +359,12 @@ function pushAssistant(messages: ChatMessage[], message: ChatMessage): void {
   }
 }
 
-async function runOnce(ctx: GroupContext, query: string, queryId: number, repeat: number): Promise<RunRecord> {
+async function runOnce(
+  ctx: GroupContext,
+  query: string,
+  queryId: number,
+  repeat: number,
+): Promise<RunRecord> {
   const messages: ChatMessage[] = [
     { role: "system", content: ctx.system },
     { role: "user", content: query },
@@ -379,7 +389,11 @@ async function runOnce(ctx: GroupContext, query: string, queryId: number, repeat
       if (!message) throw new Error("响应缺少 choices[0].message");
 
       const toolCalls = message.tool_calls ?? [];
-      pushAssistant(messages, { role: "assistant", content: message.content ?? "", tool_calls: toolCalls });
+      pushAssistant(messages, {
+        role: "assistant",
+        content: message.content ?? "",
+        tool_calls: toolCalls,
+      });
 
       if (toolCalls.length === 0) {
         record.finalAnswer = extractFinalAnswer(message.content ?? "");
@@ -510,7 +524,9 @@ function buildSummary(records: RunRecord[]): string {
       const completionTokens = repeatValues(bucket, (record) => String(record.completionTokens));
       const noToolCall =
         group.key === "A"
-          ? repeatValues(bucket, (record) => (record.error ? "ERR" : record.noToolCall ? "是" : "否"))
+          ? repeatValues(bucket, (record) =>
+              record.error ? "ERR" : record.noToolCall ? "是" : "否",
+            )
           : "—";
       lines.push(
         `| ${index} | ${cell(query)} | ${answer} | ${rounds} | ${promptTokens} | ${completionTokens} | ${noToolCall} |`,

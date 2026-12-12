@@ -208,7 +208,18 @@ export function buildCapabilityIndex(spec: CapabilitySpec): CapabilityIndexFile 
     version: spec.version,
     count: spec.capabilities.length,
     capabilities: spec.capabilities.map(
-      ({ id, name, domain, description, whenToUse, params, kind, danger, timeoutMs, requires }) => ({
+      ({
+        id,
+        name,
+        domain,
+        description,
+        whenToUse,
+        params,
+        kind,
+        danger,
+        timeoutMs,
+        requires,
+      }) => ({
         id,
         name,
         domain,

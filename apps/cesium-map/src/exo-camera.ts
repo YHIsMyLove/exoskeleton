@@ -1,5 +1,5 @@
-import * as Cesium from "cesium";
 import type { Viewer } from "cesium";
+import * as Cesium from "cesium";
 import type { CapabilityFn, CapabilityReply } from "./client.js";
 
 /**
@@ -27,7 +27,11 @@ export interface ExoCesiumCamera {
   camera_reset: CapabilityFn;
 }
 
-const invalid = (message: string): CapabilityReply => ({ ok: false, code: "INVALID_PARAMS", message });
+const invalid = (message: string): CapabilityReply => ({
+  ok: false,
+  code: "INVALID_PARAMS",
+  message,
+});
 
 type NumberParam = { ok: true; value?: number } | { ok: false };
 
@@ -89,13 +93,18 @@ export function createExoCesiumCamera(viewer: Viewer): ExoCesiumCamera {
   const readOrientation = (
     params: Record<string, unknown>,
     base: { heading: number; pitch: number; roll: number },
-  ): { ok: true; hpr: Cesium.HeadingPitchRoll; duration?: number } | { ok: false; message: string } => {
+  ):
+    | { ok: true; hpr: Cesium.HeadingPitchRoll; duration?: number }
+    | { ok: false; message: string } => {
     const heading = readNumber(params, "heading");
     const pitch = readNumber(params, "pitch");
     const roll = readNumber(params, "roll");
     const duration = readNumber(params, "duration");
     if (!heading.ok || !pitch.ok || !roll.ok || !duration.ok) {
-      return { ok: false, message: "heading/pitch/roll/duration 必须是数字（角度制，duration 为秒）" };
+      return {
+        ok: false,
+        message: "heading/pitch/roll/duration 必须是数字（角度制，duration 为秒）",
+      };
     }
     if (duration.value !== undefined && duration.value < 0) {
       return { ok: false, message: "duration 不能为负数" };
@@ -208,5 +217,9 @@ async function zoomBy(viewer: Viewer, factor: number, label: string): Promise<Ca
     currentOrientation(viewer),
     0.5,
   );
-  return { ok: true, result: cameraState(viewer), message: `已${label}，高度 ${Math.round(height)} 米` };
+  return {
+    ok: true,
+    result: cameraState(viewer),
+    message: `已${label}，高度 ${Math.round(height)} 米`,
+  };
 }

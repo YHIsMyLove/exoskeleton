@@ -1,3 +1,5 @@
+import { isLoopbackHost, parseAllowedOrigins, resolveWsToken } from "./ws-security.js";
+
 export type KindTimeouts = Record<string, number>;
 
 export interface CapabilityConfig {
@@ -7,6 +9,14 @@ export interface CapabilityConfig {
   allowUnindexed: boolean;
   /** 0 = 由系统分配（仅测试用）。 */
   port: number;
+  /** WS 监听地址（EXO_WS_HOST，回落 EXO_HOST）；默认只听本机回环。 */
+  host: string;
+  /** 握手令牌（EXO_SERVER_API_KEY / EXO_API_KEY）；绝不落日志、不进回包。 */
+  token: string | undefined;
+  /** 非本机监听即强制令牌；缺令牌时启动失败（fail-closed）。 */
+  requireToken: boolean;
+  /** Origin 白名单（EXO_WS_ORIGINS）；undefined = 只允许本机回环来源。 */
+  allowedOrigins: string[] | undefined;
   /** 旧全局超时（EXO_WS_TIMEOUT_MS）：未声明 kind 的能力仍按它兜底，老配置照旧生效。 */
   timeoutMs: number;
   /** kind → 毫秒；readonly / mutation / destructive / long_running 四档。 */
@@ -28,6 +38,8 @@ export class ConfigError extends Error {
 }
 
 const DEFAULT_PORT = 8099;
+/** 默认只听本机：离线包/开发树的主链路都是本机页面，对外监听必须显式改 EXO_WS_HOST。 */
+const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_TIMEOUT_MS = 10000;
 export const DEFAULT_MAX_CALL_TIMEOUT_MS = 110000;
 
@@ -63,10 +75,23 @@ function readMs(raw: string | undefined, name: string, fallback: number): number
 
 /** 读环境变量并校验；非法值直接抛 ConfigError，由启动脚本退出。 */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): CapabilityConfig {
+  const host = (env.EXO_WS_HOST ?? env.EXO_HOST)?.trim() || DEFAULT_HOST;
+  const token = resolveWsToken(env);
+  const requireToken = !isLoopbackHost(host);
+  // 对外监听却没有令牌：直接拒绝启动，绝不半开
+  if (requireToken && !token) {
+    throw new ConfigError(
+      `能力桥监听地址 ${host} 不是本机回环地址，必须配置 EXO_SERVER_API_KEY（或 EXO_API_KEY）才能启动`,
+    );
+  }
   return {
     indexFile: env.EXO_CAPABILITY_INDEX?.trim() || undefined,
     allowUnindexed: env.EXO_ALLOW_UNINDEXED === "1",
     port: readPort(env.EXO_WS_PORT?.trim()),
+    host,
+    token,
+    requireToken,
+    allowedOrigins: parseAllowedOrigins(env.EXO_WS_ORIGINS),
     timeoutMs: readMs(env.EXO_WS_TIMEOUT_MS?.trim(), "EXO_WS_TIMEOUT_MS", DEFAULT_TIMEOUT_MS),
     kindTimeouts: Object.fromEntries(
       Object.entries(KIND_TIMEOUTS).map(([kind, { env: name, defaultMs }]) => [

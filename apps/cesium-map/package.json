@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --port 5176 --strictPort",
+    "gen": "node -e \"process.argv.splice(2,process.argv.length,'--spec',process.env.EXO_SPEC||'./capabilities.json','--out',process.env.EXO_WIKI_OUT||'.cap-wiki');import('../../packages/capability-core/dist/cli.js')\"",
+    "dev": "vite --port 5177 --strictPort",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --port 5176 --strictPort",
+    "preview": "vite preview --port 5177 --strictPort",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

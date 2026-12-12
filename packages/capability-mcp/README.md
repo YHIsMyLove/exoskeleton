@@ -18,12 +18,17 @@ EXO_CAPABILITY_INDEX=<wiki 目录>/_capability-index.json node packages/capabili
 | `EXO_CONFIRM_TTL_MS` | 否 | `8000` | 危险操作确认 token 有效期，一次性 |
 | `EXO_CONFIRM_SWEEP_MS` | 否 | `30000` | pending token 周期清理；`unref()`，不会吊住进程 |
 | `EXO_TURN_CONTEXT_FILE` | 否 | — | 子进程模式的跨进程侧信道：读该文件作为本轮用户原话 |
+| `EXO_AUDIT_LOG` | 否 | — | `call_capability` 审计日志路径（JSON Lines）；留空写 stderr。参数里的 token/key/secret 等字段脱敏为 `[REDACTED]` |
+| `EXO_RATE_LIMIT_PER_MINUTE` | 否 | `60` | 每会话每分钟调用上限；无会话时按来源计数，超限返回 `RATE_LIMITED` |
 | `EXO_WS_PORT` | 否 | `8099` | WS server 端口，须与 `apps/map` 的 WS_URL 一致 |
+| `EXO_WS_HOST` | 否 | `EXO_HOST` → `127.0.0.1` | WS 监听地址；非回环地址必须配握手令牌，否则拒绝启动 |
+| `EXO_SERVER_API_KEY` / `EXO_API_KEY` | 非本机必填 | — | WS 握手令牌；绝不写日志、不进回包 |
+| `EXO_WS_ORIGINS` | 否 | — | Origin 白名单（逗号分隔）；留空只放行本机回环来源，外部页面必须显式列出 |
 | `EXO_WS_TIMEOUT_MS` | 否 | `10000` | 等页面回执的超时 |
 
 \* 配了却读不到 / 解析失败 / 无有效条目会直接启动失败；不配则必须显式 `EXO_ALLOW_UNINDEXED=1`。
 
-启动后向 stderr 打一行 `[exo-cap-mcp] ws=<port> capabilities=<n> tools=1`。
+启动后向 stderr 打一行 `[exo-cap-mcp] ws=<host>:<port> capabilities=<n> tools=1`。
 
 ## 作为库使用（in-process 托管）
 
@@ -41,6 +46,11 @@ runtime.close();                                          // 宿主关闭：清�
 CLI 在 stdin 关闭 / SIGTERM 时立即关 WS 并 `exit(0)`，2s 兜底强退。
 
 ## WS 协议
+
+握手：浏览器连 `ws://<host>:8099/?token=<密钥>`。服务端在握手阶段校验：
+
+- **Origin**：默认只放行本机回环来源（`localhost` / `127.0.0.1` / `::1`，任意端口）；配置 `EXO_WS_ORIGINS` 后按显式白名单精确匹配，外部来源一律 403。无 Origin 的非浏览器客户端不受此项限制。
+- **令牌**：非本机监听时必填，缺失/错误返回 401；本机监听不要求。常量时间比较，令牌不写日志、不进任何回包。
 
 请求（server → 页面）：`{"id":"c1","name":"zoom_in","params":{"delta":2}}`
 回执（页面 → server）：`{"id":"c1","ok":true,"result":{"zoom":6},"message":"放大 2 级"}`

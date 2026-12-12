@@ -27,7 +27,8 @@ function requiredEnv(name: string): string {
 /** 旧 V2 CLI 在 PATH 前面，必须前置 v1.19.3 本体目录（sdk-probe 实测）；缺失时直接报可读错误。 */
 function opencodeBinDir(): string {
   const dir = process.env.OPENCODE_BIN?.trim();
-  if (!dir) throw new Error("请设置 OPENCODE_BIN 指向 opencode v1.19.3 的 bin 目录（见 .env.example）");
+  if (!dir)
+    throw new Error("请设置 OPENCODE_BIN 指向 opencode v1.19.3 的 bin 目录（见 .env.example）");
   return dir;
 }
 /** 全局 opencode.json 的 V2 permissions 会让 v1.19.3 校验失败，用空 XDG 目录隔离。 */
