@@ -210,12 +210,13 @@ async function checkTarget(target: Target): Promise<{ issues: Issue[]; count: nu
 
 const issues: Issue[] = [];
 const promptSource = await readFile(join(ROOT, PROMPT_FILE), "utf8");
-if (!/\$\{buildCatalog\(\)\}/.test(promptSource)) {
+// M2 起目录按本轮原话经 promptCatalog() 注入；静态断言改为检查模板确实插入了运行时候选文本
+if (!/\$\{catalog\.text\}/.test(promptSource)) {
   issues.push({
     file: PROMPT_FILE,
     id: "",
     kind: "prompt-source",
-    message: "SYSTEM_PROMPT 没有插入 buildCatalog()，能力目录可能被写死",
+    message: "SYSTEM_PROMPT 没有插入 promptCatalog() 的目录文本，能力目录可能被写死",
   });
 }
 let total = 0;

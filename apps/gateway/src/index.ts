@@ -2,6 +2,7 @@
  * exo-gateway（M1）：一个进程、一个端口（EXO_PORT，默认 4097）。
  * - /api/*   旧对话 API（复用 map-chat-server 的 createChatApp）
  * - /bridge  能力桥 WebSocket（同一 http.Server 的 upgrade，noServer 模式）
+ * - /agui    CopilotKit AG-UI（M4，同进程同端口；EXO_AGUI=0 关闭）
  * - /        对话页静态
  * - /map/*   地图页静态
  * opencode 仍是受管子进程；MCP host 仍只绑 loopback 临时端口。
@@ -22,6 +23,13 @@ import {
   startOpencode,
   WIKI_DIR,
 } from "@exoskeleton/map-chat-server/opencode";
+import {
+  type AguiListener,
+  aguiEnabled,
+  createAguiForOpencode,
+  handleAguiRoute,
+  isAguiPath,
+} from "./agui/mount.js";
 import { handleAuditRoute } from "./audit/routes.js";
 import {
   auditDirOf,
@@ -97,6 +105,11 @@ async function main(): Promise<void> {
   /** opencode 未就绪时的原因；/api/health 与其余 /api 返回 503，进程本身继续服务静态页。 */
   let startupError = "opencode 启动中";
 
+  /** M4：/agui 与旧 /api 同进程、同端口；EXO_AGUI=0 时整段路由 404。 */
+  const aguiOn = aguiEnabled(process.env);
+  let aguiListener: AguiListener | undefined;
+  let aguiReason = "opencode 启动中";
+
   /** 注册表当前状态：reload 路由与启动摘要都读它。 */
   let loaded: LoadedRegistry | null = null;
 
@@ -140,6 +153,14 @@ async function main(): Promise<void> {
       void handleRegistryRoute(req, res, registryCtx);
       return;
     }
+    if (isAguiPath(pathname)) {
+      handleAguiRoute(req, res, {
+        enabled: aguiOn,
+        ...(aguiListener === undefined ? {} : { listener: aguiListener }),
+        ...(aguiListener === undefined ? { reason: aguiReason } : {}),
+      });
+      return;
+    }
     switch (classifyPath(pathname)) {
       case "api":
         if (!app) {
@@ -178,12 +199,13 @@ async function main(): Promise<void> {
 
   const shownHost = APP.host === "0.0.0.0" ? "127.0.0.1" : APP.host;
   console.log(`[gateway] http://${shownHost}:${APP.gatewayPort}`);
-  console.log(`[gateway] / 对话页 · /map/ 地图页 · /api/* 旧接口 · /bridge WS`);
+  console.log(`[gateway] / 对话页 · /map/ 地图页 · /api/* 旧接口 · /bridge WS · /agui AG-UI`);
 
   // M2：registry 是唯一真源。加载失败时 /api 与 /bridge 都不启动（fail-closed），静态页仍可用。
   const firstLoad = await reloadRegistry();
   if (!firstLoad.ok) {
     startupError = `registry 加载失败：${firstLoad.errors.join("；")}`;
+    aguiReason = startupError;
     console.error(`[gateway] ${startupError}`);
     installShutdown(server);
     return;
@@ -198,12 +220,17 @@ async function main(): Promise<void> {
 
     const opencode = await startOpencode({ server, mcpHost });
     app = createChatApp(opencode);
+    aguiListener = createAguiForOpencode(opencode) ?? undefined;
+    console.log(
+      `[gateway] /agui ${aguiOn ? (aguiListener === undefined ? "关闭" : "就绪（同端口）") : "关闭（EXO_AGUI=0）"}`,
+    );
     console.log(`[gateway] opencode 就绪：${opencode.url}`);
 
     // opencode 子进程不关就会变成孤儿继续占端口，必须和 HTTP server 一起收。
     installShutdown(server, () => opencode.close());
   } catch (error) {
     startupError = error instanceof Error ? error.message : String(error);
+    aguiReason = startupError;
     console.error(
       `[gateway] opencode 未就绪，/api/* 返回 503（/bridge 与静态页不受影响）：${startupError}`,
     );

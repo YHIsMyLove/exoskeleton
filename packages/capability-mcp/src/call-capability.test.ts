@@ -959,6 +959,50 @@ describe("call_capability 暴露面与三级闸门", () => {
     expect(JSON.stringify(records)).not.toContain(issued.confirmToken);
   });
 
+  it("审计 threadId：AG-UI 显式传入，legacy setSession 清空", async () => {
+    const records: AuditRecord[] = [];
+    const index = indexOf([{ id: "layer_hide", name: "隐藏图层", params: [], kind: "mutation" }]);
+    const bridge: Bridge = {
+      port: 0,
+      call: () => Promise.resolve({ ok: true, result: {} }),
+      close: () => Promise.resolve(),
+    };
+    const runtime = createToolRuntime(bridge, index, {}, { audit: (r) => records.push(r) });
+    runtime.setTurnContext("图层");
+    runtime.setSession("ses-agui");
+    runtime.setThreadId("thread-9");
+
+    const issued = JSON.parse(
+      textOf(await runtime.call({ id: "layer_hide", params: {} })),
+    ) as NeedsConfirmPayload;
+    expect(records.at(-1)?.decision).toBe("pending");
+    expect(records.at(-1)?.threadId).toBe("thread-9");
+
+    await runtime.runConfirmed(
+      issued.confirmToken,
+      {},
+      { actor: "user:thread-9", threadId: "thread-9" },
+    );
+    expect(records.at(-1)?.decision).toBe("approved");
+    expect(records.at(-1)?.threadId).toBe("thread-9");
+
+    const rejectedIssue = JSON.parse(
+      textOf(await runtime.call({ id: "layer_hide", params: {} })),
+    ) as NeedsConfirmPayload;
+    runtime.rejectConfirmed(rejectedIssue.confirmToken, {
+      actor: "user:thread-9",
+      threadId: "thread-9",
+    });
+    expect(records.at(-1)?.decision).toBe("rejected");
+    expect(records.at(-1)?.threadId).toBe("thread-9");
+
+    // 旧 SSE 每轮先 setSession：不能继承上一轮 AG-UI 的 threadId
+    runtime.setSession("ses-legacy");
+    await runtime.call({ id: "layer_hide", params: {} });
+    expect(records.at(-1)?.decision).toBe("pending");
+    expect(records.at(-1)?.threadId).toBeUndefined();
+  });
+
   it("bridge 抛错：返回 INTERNAL 且审计记 failed，不漏记", async () => {
     const records: AuditRecord[] = [];
     const index = indexOf([
