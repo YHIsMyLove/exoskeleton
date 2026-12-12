@@ -69,11 +69,14 @@ async function connectPage(port: number, onRequest: (msg: unknown) => void): Pro
 }
 
 /** 现场构造 index：白名单 / 闸门用例只需要 id、name、kind、danger。 */
-function indexOf(entries: CapabilityIndexEntry[]): CapabilityIndex {
+function indexOf(
+  entries: CapabilityIndexEntry[],
+  aliases: Record<string, string> = {},
+): CapabilityIndex {
   return {
     ids: entries.map((entry) => entry.id),
     byId: new Map(entries.map((e) => [e.id, e])),
-    aliases: new Map(),
+    aliases: new Map(Object.entries(aliases)),
   };
 }
 
@@ -107,6 +110,39 @@ describe("call_capability", () => {
       expect(node.required).toBeUndefined();
       expect(node.additionalProperties).toBeUndefined();
     }
+  });
+
+  it("别名：调用旧 id 解析到新 id，页面收到新 id", async () => {
+    const index = indexOf(
+      [
+        {
+          id: "camera_zoom_in",
+          name: "放大地图",
+          params: [{ name: "delta" }],
+          kind: "readonly",
+        },
+      ],
+      { camera_zoom_plus: "camera_zoom_in" },
+    );
+    const bridge = await startBridge(0, 5000);
+    cleanups.push(() => bridge.close());
+    const { client } = await startMcp(bridge, index);
+    cleanups.push(() => client.close());
+
+    const page = await connectPage(bridge.port, (raw) => {
+      const req = raw as { id: string; name: string };
+      // registry 的 aliasOf：旧 id 不应原样下发到页面
+      expect(req.name).toBe("camera_zoom_in");
+      page.send(JSON.stringify({ id: req.id, ok: true, result: { zoom: 5 } }));
+    });
+    cleanups.push(() => page.terminate());
+
+    const reply = (await client.callTool({
+      name: "call_capability",
+      arguments: { id: "camera_zoom_plus", params: { delta: 1 } },
+    })) as { isError?: boolean; content: Array<{ text?: string }> };
+    expect(reply.isError).not.toBe(true);
+    expect(reply.content.map((item) => item.text ?? "").join("")).toContain("zoom");
   });
 
   it("WS 往返：转发 {name,params} 给页面，按 id 匹配回执并返回结果", async () => {
