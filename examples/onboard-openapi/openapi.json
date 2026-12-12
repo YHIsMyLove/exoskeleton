@@ -1,0 +1,107 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "工单服务",
+    "version": "0.3.0",
+    "description": "最小非地图样本，用于验证 exo onboard 的 OpenAPI 输入链路。"
+  },
+  "servers": [{ "url": "https://tickets.example.com/api" }],
+  "tags": [{ "name": "ticket", "description": "工单" }],
+  "paths": {
+    "/tickets": {
+      "get": {
+        "tags": ["ticket"],
+        "operationId": "listTickets",
+        "summary": "查询工单列表",
+        "description": "按状态和关键字筛选工单，默认返回最近 20 条",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["open", "closed"] },
+            "description": "工单状态"
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "schema": { "type": "string" }
+          }
+        ]
+      },
+      "post": {
+        "tags": ["ticket"],
+        "operationId": "createTicket",
+        "summary": "创建工单",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/TicketDraft" }
+            }
+          }
+        }
+      }
+    },
+    "/tickets/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": { "type": "integer" },
+          "description": "工单 id"
+        }
+      ],
+      "get": {
+        "tags": ["ticket"],
+        "operationId": "getTicket",
+        "summary": "查看工单详情"
+      },
+      "patch": {
+        "tags": ["ticket"],
+        "operationId": "updateTicket",
+        "summary": "更新工单",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/TicketUpdate" }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["ticket"],
+        "operationId": "deleteTicket",
+        "summary": "删除工单"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "TicketDraft": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": { "type": "string", "description": "工单标题" },
+          "priority": {
+            "type": "string",
+            "enum": ["low", "normal", "high"],
+            "description": "优先级"
+          },
+          "assignee": { "type": "string" },
+          "labels": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "TicketUpdate": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" },
+          "status": {
+            "type": "string",
+            "enum": ["open", "closed"]
+          }
+        }
+      }
+    }
+  }
+}

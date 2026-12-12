@@ -1,0 +1,48 @@
+{
+  "promptFile": "apps/map-chat-server/src/opencode.ts",
+  "targets": [
+    {
+      "name": "apps/map（map-chat-server 运行时真源）",
+      "specFile": "apps/map/capabilities.json",
+      "wikiFile": "apps/map-chat-server/.cap-wiki/_capability-index.json",
+      "frontendFiles": [{ "file": "apps/map/src/exo-map.ts", "interfaceName": "ExoApi" }],
+      "registration": {
+        "file": "apps/map/src/main.ts",
+        "pattern": "window\\.exoMap\\s*=\\s*Object\\.fromEntries\\(",
+        "message": "页面没有把 api 注册到 window.exoMap"
+      },
+      "pending": []
+    },
+    {
+      "name": "apps/cesium-map（独立 Cesium 前端真源）",
+      "specFile": "apps/cesium-map/capabilities.json",
+      "wikiFile": "apps/cesium-map/.cap-wiki/_capability-index.json",
+      "frontendFiles": [
+        { "file": "apps/cesium-map/src/exo-camera.ts", "interfaceName": "ExoCesiumCamera" },
+        { "file": "apps/cesium-map/src/exo-io.ts", "interfaceName": "ExoCesiumIo" },
+        { "file": "apps/cesium-map/src/exo-cesium.ts", "interfaceName": "ExoCesium" }
+      ],
+      "registration": {
+        "file": "apps/cesium-map/src/main.ts",
+        "pattern": "capabilities:\\s*helloCapabilities",
+        "message": "页面没有把已实现能力通过 hello 自报给 bridge"
+      },
+      "pending": [
+        "draw_start",
+        "draw_clear",
+        "draw_get_result",
+        "draw_export_geojson",
+        "measure_start",
+        "measure_get_result",
+        "measure_stop",
+        "measure_clear",
+        "query_feature",
+        "query_bim_node",
+        "query_statistics",
+        "data_login",
+        "data_list",
+        "data_detail"
+      ]
+    }
+  ]
+}

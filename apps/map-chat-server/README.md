@@ -19,7 +19,7 @@ pnpm --filter @exoskeleton/map-chat-server dev     # http://127.0.0.1:4098
 pnpm check:capabilities   # 仓库根；已接入 pnpm test
 ```
 
-校验真源 JSON ↔ 生成的 wiki ↔ system prompt 能力目录 ↔ `window.exoMap` 注册；漏项、多余、重复、改名残留都会失败并打印文件与 id。`apps/cesium-map` 的独立真源也在同一命令里校验（待实现清单见 `src/check-capabilities.ts` 的 `CESIUM_PENDING`）。
+校验真源 JSON ↔ 生成的 wiki ↔ system prompt 能力目录 ↔ `window.exoMap` 注册；漏项、多余、重复、改名残留都会失败并打印文件与 id。被校验的项目、前端接口、注册正则、system prompt 与待实现清单都在仓库根 `exo.projects.json`；新增项目只改这份配置（target 可单独指定 `promptFile`），不再改 `check-capabilities.ts`。
 
 ## 配置（全在 `src/opencode.ts`）
 

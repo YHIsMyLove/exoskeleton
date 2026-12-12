@@ -20,25 +20,8 @@ import {
 import { buildCatalog } from "./opencode.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const PROMPT_FILE = "apps/map-chat-server/src/opencode.ts";
-
-/** 已声明、但 Cesium 前端尚未实现的 14 条；实现后必须从这里删除。 */
-const CESIUM_PENDING = [
-  "draw_start",
-  "draw_clear",
-  "draw_get_result",
-  "draw_export_geojson",
-  "measure_start",
-  "measure_get_result",
-  "measure_stop",
-  "measure_clear",
-  "query_feature",
-  "query_bim_node",
-  "query_statistics",
-  "data_login",
-  "data_list",
-  "data_detail",
-];
+/** 项目清单是新增被控项目的唯一入口；可用 EXO_PROJECTS 指向别处（测试/多环境）。 */
+const PROJECTS_FILE = process.env.EXO_PROJECTS ?? "exo.projects.json";
 
 interface FrontendSource {
   file: string;
@@ -60,38 +43,79 @@ interface Target {
   /** 接口键只是声明；这里再确认页面确实把它们注册到了运行时的调用入口。 */
   registration?: RegistrationCheck;
   pending: string[];
+  /** 该项目自己的 system prompt；缺省用根级 promptFile（多项目共用一个模板时）。 */
+  promptFile?: string;
 }
 
-const TARGETS: Target[] = [
-  {
-    name: "apps/map（map-chat-server 运行时真源）",
-    specFile: "apps/map/capabilities.json",
-    wikiFile: "apps/map-chat-server/.cap-wiki/_capability-index.json",
-    frontendFiles: [{ file: "apps/map/src/exo-map.ts", interfaceName: "ExoApi" }],
-    registration: {
-      file: "apps/map/src/main.ts",
-      pattern: /window\.exoMap\s*=\s*Object\.fromEntries\(/,
-      message: "页面没有把 api 注册到 window.exoMap",
-    },
-    pending: [],
-  },
-  {
-    name: "apps/cesium-map（独立 Cesium 前端真源）",
-    specFile: "apps/cesium-map/capabilities.json",
-    wikiFile: "apps/cesium-map/.cap-wiki/_capability-index.json",
-    frontendFiles: [
-      { file: "apps/cesium-map/src/exo-camera.ts", interfaceName: "ExoCesiumCamera" },
-      { file: "apps/cesium-map/src/exo-io.ts", interfaceName: "ExoCesiumIo" },
-      { file: "apps/cesium-map/src/exo-cesium.ts", interfaceName: "ExoCesium" },
-    ],
-    registration: {
-      file: "apps/cesium-map/src/main.ts",
-      pattern: /capabilities:\s*helloCapabilities/,
-      message: "页面没有把已实现能力通过 hello 自报给 bridge",
-    },
-    pending: CESIUM_PENDING,
-  },
-];
+interface ProjectsConfig {
+  promptFile: string;
+  targets: Target[];
+}
+
+const asString = (value: unknown, at: string): string => {
+  if (typeof value !== "string" || value.trim() === "") throw new Error(`${at} 必须是非空字符串`);
+  return value;
+};
+
+const asArray = (value: unknown, at: string): unknown[] => {
+  if (!Array.isArray(value)) throw new Error(`${at} 必须是数组`);
+  return value;
+};
+
+/** 读 exo.projects.json；结构错误直接抛出，避免配置写错后被静默跳过。 */
+async function readProjects(file: string): Promise<ProjectsConfig> {
+  const raw = JSON.parse(await readFile(resolve(ROOT, file), "utf8")) as Record<string, unknown>;
+  const targets = asArray(raw.targets, "targets").map((item, i): Target => {
+    const at = `targets[${i}]`;
+    const target = item as Record<string, unknown>;
+    const registration = target.registration as Record<string, unknown> | undefined;
+    return {
+      name: asString(target.name, `${at}.name`),
+      specFile: asString(target.specFile, `${at}.specFile`),
+      wikiFile: asString(target.wikiFile, `${at}.wikiFile`),
+      frontendFiles: asArray(target.frontendFiles, `${at}.frontendFiles`).map((source, j) => {
+        const entry = source as Record<string, unknown>;
+        return {
+          file: asString(entry.file, `${at}.frontendFiles[${j}].file`),
+          interfaceName: asString(entry.interfaceName, `${at}.frontendFiles[${j}].interfaceName`),
+        };
+      }),
+      registration: registration
+        ? {
+            file: asString(registration.file, `${at}.registration.file`),
+            pattern: new RegExp(asString(registration.pattern, `${at}.registration.pattern`)),
+            message: asString(registration.message, `${at}.registration.message`),
+          }
+        : undefined,
+      pending:
+        target.pending === undefined
+          ? []
+          : asArray(target.pending, `${at}.pending`).map((id, j) =>
+              asString(id, `${at}.pending[${j}]`),
+            ),
+      promptFile:
+        target.promptFile === undefined
+          ? undefined
+          : asString(target.promptFile, `${at}.promptFile`),
+    };
+  });
+  if (targets.length === 0) throw new Error("targets 不能为空");
+  return { promptFile: asString(raw.promptFile, "promptFile"), targets };
+}
+
+let projects: ProjectsConfig;
+try {
+  projects = await readProjects(PROJECTS_FILE);
+} catch (error: unknown) {
+  console.error(
+    `✗ 无法读取项目清单 ${PROJECTS_FILE}: ${error instanceof Error ? error.message : String(error)}`,
+  );
+  process.exit(1);
+}
+const PROMPT_FILE = projects.promptFile;
+const TARGETS = projects.targets;
+/** 共享 prompt 只检查一次，避免多 target 重复报同一个问题。 */
+const checkedPrompts = new Set<string>();
 
 const readJson = async (file: string): Promise<unknown> =>
   JSON.parse(await readFile(file, "utf8")) as unknown;
@@ -122,6 +146,7 @@ const readFrontendIds = async (sources: FrontendSource[], issues: Issue[]): Prom
 
 async function checkTarget(target: Target): Promise<{ issues: Issue[]; count: number }> {
   const specPath = join(ROOT, target.specFile);
+  const promptFile = target.promptFile ?? PROMPT_FILE;
   const loaded = loadSpec(specPath);
   if (!loaded.ok) {
     return {
@@ -136,6 +161,25 @@ async function checkTarget(target: Target): Promise<{ issues: Issue[]; count: nu
   }
 
   const issues: Issue[] = [];
+  if (!checkedPrompts.has(promptFile)) {
+    checkedPrompts.add(promptFile);
+    const promptSource = await readFile(join(ROOT, promptFile), "utf8").catch(() => undefined);
+    if (promptSource === undefined) {
+      issues.push({
+        file: promptFile,
+        id: "",
+        kind: "prompt-source",
+        message: "无法读取 system prompt 文件",
+      });
+    } else if (!/\$\{buildCatalog\(\)\}/.test(promptSource)) {
+      issues.push({
+        file: promptFile,
+        id: "",
+        kind: "prompt-source",
+        message: "SYSTEM_PROMPT 没有插入 buildCatalog()，能力目录可能被写死",
+      });
+    }
+  }
   const temp = await mkdtemp(join(tmpdir(), "exo-cap-check-"));
   try {
     // 每次现生成：保证 wiki 与真源同源；仓库里有运行时 wiki 时再用它查过期。
@@ -191,7 +235,7 @@ async function checkTarget(target: Target): Promise<{ issues: Issue[]; count: nu
           spec: loaded.spec,
           wiki: { file: target.wikiFile, entries: wikiEntries },
           prompt: {
-            file: PROMPT_FILE,
+            file: promptFile,
             ids: parseCatalogIds(buildCatalog(promptIndexFile)),
           },
           frontend: {
@@ -209,15 +253,6 @@ async function checkTarget(target: Target): Promise<{ issues: Issue[]; count: nu
 }
 
 const issues: Issue[] = [];
-const promptSource = await readFile(join(ROOT, PROMPT_FILE), "utf8");
-if (!/\$\{buildCatalog\(\)\}/.test(promptSource)) {
-  issues.push({
-    file: PROMPT_FILE,
-    id: "",
-    kind: "prompt-source",
-    message: "SYSTEM_PROMPT 没有插入 buildCatalog()，能力目录可能被写死",
-  });
-}
 let total = 0;
 for (const target of TARGETS) {
   const result = await checkTarget(target);

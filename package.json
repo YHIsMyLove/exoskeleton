@@ -6,8 +6,10 @@
   "packageManager": "pnpm@11.25.0",
   "scripts": {
     "build": "pnpm -r build",
-    "check:capabilities": "pnpm --filter @exoskeleton/capability-core build && pnpm --filter @exoskeleton/map-chat-server check:capabilities",
-    "test": "pnpm check:capabilities && pnpm -r test",
+    "check:capabilities": "pnpm --filter @exoskeleton/map-chat-server... build && pnpm --filter @exoskeleton/map-chat-server check:capabilities",
+    "onboard": "pnpm --filter @exoskeleton/capability-core build && node tools/exo-onboard/index.mjs",
+    "test:onboard": "pnpm --filter @exoskeleton/capability-core build && node --test tools/exo-onboard/onboard.test.mjs",
+    "test": "pnpm check:capabilities && pnpm test:onboard && pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
