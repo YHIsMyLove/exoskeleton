@@ -156,6 +156,8 @@ export async function startMcpHost(): Promise<{
   // bridge 以前在子进程里由它自己起，现在搬到这里；env 契约与子进程完全一致
   process.env.EXO_CAPABILITY_INDEX ??= CAPABILITY_INDEX;
   process.env.EXO_WS_PORT ??= WS_PORT;
+  // WS 与 HTTP 同一监听地址：对外监听时 capability-mcp 会强制要求令牌（fail-closed）
+  process.env.EXO_WS_HOST ??= APP.host;
   process.env.EXO_TURN_CONTEXT_FILE ??= TURN_CONTEXT_FILE;
   const config = loadConfig();
   const index = readCapabilityIndex(config.indexFile, { allowUnindexed: config.allowUnindexed });
@@ -163,6 +165,10 @@ export async function startMcpHost(): Promise<{
     index,
     kindTimeouts: config.kindTimeouts,
     maxCallTimeoutMs: config.maxCallTimeoutMs,
+    host: config.host,
+    token: config.token,
+    requireToken: config.requireToken,
+    allowedOrigins: config.allowedOrigins,
   });
   const runtime = createToolRuntime(bridge, index);
   const { StreamableHTTPServerTransport } = await import(
@@ -254,6 +260,13 @@ export async function startOpencode(): Promise<Opencode> {
             environment: {
               EXO_CAPABILITY_INDEX: CAPABILITY_INDEX,
               EXO_WS_PORT: WS_PORT,
+              EXO_WS_HOST: APP.host,
+              ...(process.env.EXO_WS_ORIGINS ? { EXO_WS_ORIGINS: process.env.EXO_WS_ORIGINS } : {}),
+              // 对外监听时 WS 也要令牌：沿用后端同一套密钥来源，只经 env 传递
+              ...(process.env.EXO_SERVER_API_KEY
+                ? { EXO_SERVER_API_KEY: process.env.EXO_SERVER_API_KEY }
+                : {}),
+              ...(process.env.EXO_API_KEY ? { EXO_API_KEY: process.env.EXO_API_KEY } : {}),
               EXO_TURN_CONTEXT_FILE: TURN_CONTEXT_FILE,
               // 审计/限流是运维旋钮：子进程模式也要与主进程用同一套配置
               ...(process.env.EXO_AUDIT_LOG ? { EXO_AUDIT_LOG: process.env.EXO_AUDIT_LOG } : {}),

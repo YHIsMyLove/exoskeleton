@@ -37,7 +37,7 @@
 - 配置优先级：环境变量 > `.env.local` > `exo.config.json` > 内置默认；模型仅从环境变量读取。
 - 能力真源：`apps/map/capabilities.json`；生成的 `apps/map-chat-server/.cap-wiki/_capability-index.json` 是工具层白名单。
 - 离线包：`tools/pack-offline.ps1` 产出 `dist-offline/`，`start.bat` → `tools/start.mjs`，只含 OpenLayers 三件套。
-- 安全：后端默认只监听 `127.0.0.1` 且无鉴权；模型只暴露 `call_capability`，`read`/`bash`/`write`/`edit` 等显式禁用；id 白名单 fail-closed；危险能力一次性确认 token；密钥只走环境变量 / `.env.local`。
+- 安全：后端与能力桥 WS 默认只监听 `127.0.0.1`；WS 握手校验 Origin（默认只允许本机回环来源），非本机监听必须配 `EXO_SERVER_API_KEY`，握手令牌走 `?token=`、绝不入日志；模型只暴露 `call_capability`，`read`/`bash`/`write`/`edit` 等显式禁用；id 白名单 fail-closed；危险能力一次性确认 token；密钥只走环境变量 / `.env.local`。
 
 ### 验证（2026-12-12 本机实测）
 

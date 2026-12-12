@@ -35,10 +35,14 @@ async function main(): Promise<void> {
     index,
     kindTimeouts: config.kindTimeouts,
     maxCallTimeoutMs: config.maxCallTimeoutMs,
+    host: config.host,
+    token: config.token,
+    requireToken: config.requireToken,
+    allowedOrigins: config.allowedOrigins,
   });
-  // 只报端口与能力数，没有任何敏感信息
+  // 只报监听地址、端口与能力数，没有任何敏感信息（令牌不落日志）
   process.stderr.write(
-    `[exo-cap-mcp] ws=${bridge.port} capabilities=${index?.ids.length ?? 0} tools=1\n`,
+    `[exo-cap-mcp] ws=${config.host}:${bridge.port} capabilities=${index?.ids.length ?? 0} tools=1\n`,
   );
 
   const runtime = createToolRuntime(bridge, index);
