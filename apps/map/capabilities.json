@@ -4,6 +4,7 @@
   "capabilities": [
     {
       "id": "zoom_in",
+      "kind": "readonly",
       "name": "放大地图",
       "domain": "view",
       "description": "把地图放大指定级数，默认放大一级",
@@ -15,6 +16,7 @@
     },
     {
       "id": "zoom_out",
+      "kind": "readonly",
       "name": "缩小地图",
       "domain": "view",
       "description": "把地图缩小指定级数，默认缩小一级",
@@ -26,6 +28,7 @@
     },
     {
       "id": "add_layer",
+      "kind": "mutation",
       "name": "新增临时图层",
       "domain": "layer",
       "description": "在地图上叠加一个空的临时矢量图层，自动分配颜色用于区分不同对象（本页暂无向图层写入要素的能力，仅演示图层增删）",
@@ -42,6 +45,7 @@
     },
     {
       "id": "remove_layer",
+      "kind": "destructive",
       "name": "删除临时图层",
       "domain": "layer",
       "description": "删除指定名字的临时图层，省略名字时删除最近新建的一个",
@@ -58,6 +62,7 @@
     },
     {
       "id": "draw_start",
+      "kind": "mutation",
       "name": "开始绘制",
       "domain": "draw",
       "description": "进入绘制模式，kind 取 point/line/polygon，画完一个要素自动退出绘制",
@@ -74,6 +79,7 @@
     },
     {
       "id": "draw_clear",
+      "kind": "destructive",
       "name": "清空绘制",
       "domain": "draw",
       "description": "清空所有已绘制的点线面要素，并退出绘制模式",
@@ -83,6 +89,7 @@
     },
     {
       "id": "locate",
+      "kind": "readonly",
       "name": "定位坐标",
       "domain": "nav",
       "description": "把地图移动并缩放到指定经纬度，并打一个标记点，省略坐标时定位到北京",
@@ -105,6 +112,7 @@
     },
     {
       "id": "switch_basemap",
+      "kind": "mutation",
       "name": "切换底图",
       "domain": "basemap",
       "description": "在 ArcGIS World Street、高德、OpenStreetMap 三种免 key 底图间切换（默认 ArcGIS，WGS84 与本页坐标一致；高德为 GCJ-02 有数百米偏移；本机 OSM 瓦片不可达）",

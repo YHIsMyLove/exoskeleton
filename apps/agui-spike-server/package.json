@@ -1,0 +1,20 @@
+{
+  "name": "@exoskeleton/agui-spike-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@exoskeleton/capability-spec": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.20.6"
+  }
+}

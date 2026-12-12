@@ -1,0 +1,24 @@
+{
+  "name": "@exoskeleton/agui-spike-web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5178 --strictPort",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview --port 5178 --strictPort",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@ag-ui/client": "1.0.5",
+    "@copilotkit/vue": "2.0.0-rc.75",
+    "vue": "^3.5.28"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "typescript": "5.8.2",
+    "vite": "^7.3.8",
+    "vue-tsc": "^2.1.10"
+  }
+}

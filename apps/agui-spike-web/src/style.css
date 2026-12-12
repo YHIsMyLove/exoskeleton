@@ -1,0 +1,128 @@
+:root {
+  color-scheme: light;
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: #f4f1ea;
+  color: #22201c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid #d8d2c4;
+  background: #fffdf8;
+}
+
+.topbar h1 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: 0.02em;
+}
+
+.topbar p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #6b655b;
+}
+
+.topbar a {
+  font-size: 13px;
+  color: #8a4b1f;
+}
+
+.chat-shell {
+  flex: 1;
+  min-height: 0;
+  padding: 18px;
+}
+
+.chat-shell > * {
+  height: 100%;
+}
+
+.approval {
+  margin: 12px 0;
+  padding: 14px 16px;
+  border: 2px solid #b3402a;
+  border-radius: 10px;
+  background: #fff3ef;
+}
+
+.approval h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: #8f2c1a;
+}
+
+.approval p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.approval code {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  color: #7a6f63;
+}
+
+.approval-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.approval-actions button {
+  padding: 7px 14px;
+  border: 1px solid #b3402a;
+  border-radius: 7px;
+  background: #b3402a;
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.approval-actions button.ghost {
+  background: transparent;
+  color: #8f2c1a;
+}
+
+.write-tool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  padding: 8px 10px;
+  border-left: 3px solid #b3402a;
+  background: #fff8f5;
+  font-size: 12px;
+}
+
+.write-tool code {
+  font-weight: 600;
+}
+
+.write-tool em {
+  color: #8f2c1a;
+  font-style: normal;
+}
