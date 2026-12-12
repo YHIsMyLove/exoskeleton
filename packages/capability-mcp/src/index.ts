@@ -7,10 +7,14 @@ import { loadConfig } from "./config.js";
 import { createMcpServer } from "./server.js";
 import { createToolRuntime } from "./tool.js";
 
+export type { Bridge, LiveBridge, PageInfo, PageReply } from "./bridge.js";
 // 供 in-process 托管（方案 A）直接 import：本文件被 import 时不得有任何副作用
 export { startBridge } from "./bridge.js";
-export type { Bridge, LiveBridge, PageInfo, PageReply } from "./bridge.js";
-export { type CapabilityIndex, type CapabilityIndexEntry, readCapabilityIndex } from "./capability-index.js";
+export {
+  type CapabilityIndex,
+  type CapabilityIndexEntry,
+  readCapabilityIndex,
+} from "./capability-index.js";
 export { type CapabilityConfig, ConfigError, type KindTimeouts, loadConfig } from "./config.js";
 export { createMcpServer, createServer, type McpServerOptions, SERVER_INFO } from "./server.js";
 export {
@@ -31,10 +35,14 @@ async function main(): Promise<void> {
     index,
     kindTimeouts: config.kindTimeouts,
     maxCallTimeoutMs: config.maxCallTimeoutMs,
+    host: config.host,
+    token: config.token,
+    requireToken: config.requireToken,
+    allowedOrigins: config.allowedOrigins,
   });
-  // 只报端口与能力数，没有任何敏感信息
+  // 只报监听地址、端口与能力数，没有任何敏感信息（令牌不落日志）
   process.stderr.write(
-    `[exo-cap-mcp] ws=${bridge.port} capabilities=${index?.ids.length ?? 0} tools=1\n`,
+    `[exo-cap-mcp] ws=${config.host}:${bridge.port} capabilities=${index?.ids.length ?? 0} tools=1\n`,
   );
 
   const runtime = createToolRuntime(bridge, index);

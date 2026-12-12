@@ -44,6 +44,10 @@ importers:
         version: 7.3.8(@types/node@22.20.5)(lightningcss@1.33.0)(tsx@4.23.15)
 
   apps/chat-server:
+    dependencies:
+      '@exoskeleton/agent-server':
+        specifier: workspace:*
+        version: link:../../packages/agent-server
     devDependencies:
       '@opencode-ai/sdk':
         specifier: 1.3.2
@@ -79,12 +83,18 @@ importers:
 
   apps/map-chat-server:
     dependencies:
+      '@exoskeleton/agent-server':
+        specifier: workspace:*
+        version: link:../../packages/agent-server
       '@exoskeleton/capability-core':
         specifier: workspace:*
         version: link:../../packages/capability-core
       '@exoskeleton/capability-mcp':
         specifier: workspace:*
         version: link:../../packages/capability-mcp
+      '@exoskeleton/capability-spec':
+        specifier: workspace:*
+        version: link:../../packages/capability-spec
       '@modelcontextprotocol/sdk':
         specifier: 1.29.0
         version: 1.29.0(zod@4.6.7)
@@ -98,12 +108,24 @@ importers:
       tsx:
         specifier: ^4.20.6
         version: 4.23.15
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.12(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.15))
 
   apps/voice:
     devDependencies:
       vite:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@22.20.5)(lightningcss@1.33.0)(tsx@4.23.15)
+
+  packages/agent-server:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.5
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.12(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.15))
 
   packages/capability-core:
     dependencies:

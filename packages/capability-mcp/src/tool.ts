@@ -1,9 +1,16 @@
-import { readFileSync, statSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
 import { searchCapabilities } from "@exoskeleton/capability-core";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { Bridge } from "./bridge.js";
 import { type CapabilityIndex, type CapabilityIndexEntry, suggestIds } from "./capability-index.js";
+import {
+  createRateLimiter,
+  DEFAULT_RATE_LIMIT_PER_MINUTE,
+  errorCodeOf,
+  summarizeParams,
+  writeAudit,
+} from "./security.js";
 
 export const CALL_CAPABILITY_TOOL: Tool = {
   name: "call_capability",
@@ -33,6 +40,7 @@ export const TOOL_ERROR_TEXT = {
   NEEDS_CONFIRM: "需要用户确认后才能执行",
   INVALID_TOKEN: "确认 token 无效",
   INVALID_PARAMS: "参数被拒绝",
+  RATE_LIMITED: "调用过于频繁",
 } as const;
 
 export type ToolErrorCode = keyof typeof TOOL_ERROR_TEXT;
@@ -139,6 +147,13 @@ const confirmTtlMs = (env: NodeJS.ProcessEnv): number =>
 const confirmSweepMs = (env: NodeJS.ProcessEnv): number =>
   readPositiveMs(env, "EXO_CONFIRM_SWEEP_MS", DEFAULT_CONFIRM_SWEEP_MS);
 
+/** 每分钟调用上限：正整数；非法值回落到默认 60。 */
+function readPositiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name]?.trim();
+  const value = raw === undefined || raw === "" ? fallback : Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
 /** 键序无关的 JSON：同样的参数必须给出同样的指纹。 */
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
@@ -158,7 +173,8 @@ const hashParams = (params: Record<string, unknown>): string =>
 /** 没注入 bridge 也能构造，但任何调用都明确失败，绝不放行。 */
 export const NO_BRIDGE: Bridge = {
   port: 0,
-  call: () => Promise.resolve({ ok: false, code: "INTERNAL", message: "未注入 bridge，无法下发页面" }),
+  call: () =>
+    Promise.resolve({ ok: false, code: "INTERNAL", message: "未注入 bridge，无法下发页面" }),
   close: () => Promise.resolve(),
 };
 
@@ -197,6 +213,8 @@ export function runConfirmed(
 export interface ToolRuntime {
   /** 本轮用户原话。白名单唯一来源；模型只能填工具参数，写不到这里。 */
   setTurnContext(userText: string): void;
+  /** 会话 id：只用于审计与限流分组，不参与任何放行判定。 */
+  setSession(sessionId: string): void;
   /** 用户确认后由服务端调用：存在、未过期、未使用、paramsHash 一致才下发页面。 */
   runConfirmed(token: string, params?: Record<string, unknown>): Promise<CallToolResult>;
   /** 唯一工具入口：存在性 → 本轮白名单 → 参数 → 危险闸门 → 转发 WS → 拼回执。 */
@@ -228,7 +246,14 @@ export function createToolRuntime(
   env: NodeJS.ProcessEnv = process.env,
 ): ToolRuntime {
   let userText = "";
+  let sessionId = "";
   const pending = new Map<string, PendingConfirm>();
+  const rateLimit = readPositiveInt(
+    env,
+    "EXO_RATE_LIMIT_PER_MINUTE",
+    DEFAULT_RATE_LIMIT_PER_MINUTE,
+  );
+  const limiter = createRateLimiter(rateLimit);
   // 子进程 MCP 模式下没有共享内存：chat server 把本轮原话写到这个文件，这里按 mtime 增量读。
   // 进程内模式照常走 setTurnContext，内存值优先——文件只是跨进程兜底。
   let fileMtimeMs = 0;
@@ -251,6 +276,7 @@ export function createToolRuntime(
   const sweeper = setInterval(() => {
     const now = Date.now();
     for (const [token, record] of pending) if (record.expiresAt <= now) pending.delete(token);
+    limiter.prune();
   }, confirmSweepMs(env));
   sweeper.unref();
 
@@ -276,7 +302,7 @@ export function createToolRuntime(
     return errorResult(JSON.stringify(payload));
   };
 
-  const runConfirmed = async (
+  const runConfirmedInner = async (
     token: string,
     params: Record<string, unknown> = {},
   ): Promise<CallToolResult> => {
@@ -291,7 +317,38 @@ export function createToolRuntime(
     return dispatch(record.bridge, record.id, params);
   };
 
-  const call = async (args: Record<string, unknown>): Promise<CallToolResult> => {
+  /** 审计包一层：成功/失败、耗时、错误码都记；上报失败绝不影响调用结果。 */
+  const audit = (
+    source: "mcp" | "confirm",
+    id: string,
+    params: Record<string, unknown>,
+    startedAt: number,
+    result: CallToolResult,
+  ): void => {
+    writeAudit(env, {
+      time: new Date().toISOString(),
+      session: sessionId || "-",
+      source,
+      id: id || "-",
+      params: summarizeParams(params),
+      ok: result.isError !== true,
+      durationMs: Date.now() - startedAt,
+      error: errorCodeOf(result),
+    });
+  };
+
+  const runConfirmed = async (
+    token: string,
+    params: Record<string, unknown> = {},
+  ): Promise<CallToolResult> => {
+    const startedAt = Date.now();
+    const id = pending.get(token)?.id ?? "-";
+    const result = await runConfirmedInner(token, params);
+    audit("confirm", id, params, startedAt, result);
+    return result;
+  };
+
+  const callInner = async (args: Record<string, unknown>): Promise<CallToolResult> => {
     const id = typeof args.id === "string" ? args.id.trim() : "";
     if (id === "") return errorResult("缺少参数：id。请从能力 wiki 里取一个能力 id。");
     if (index === undefined) {
@@ -345,10 +402,25 @@ export function createToolRuntime(
 
     return dispatch(bridge, id, params);
   };
+  const call = async (args: Record<string, unknown>): Promise<CallToolResult> => {
+    const startedAt = Date.now();
+    const id = typeof args.id === "string" ? args.id.trim() : "";
+    const params = readParams(args.params) ?? {};
+    // 每会话每分钟上限；拿不到会话就按来源兜底，避免所有匿名调用共用一个桶
+    const bucket = sessionId ? `session:${sessionId}` : "source:mcp";
+    const result = limiter.tryAcquire(bucket)
+      ? await callInner(args)
+      : toolError("RATE_LIMITED", `每分钟最多 ${rateLimit} 次调用，请稍后再试。`);
+    audit("mcp", id, params, startedAt, result);
+    return result;
+  };
 
   return {
     setTurnContext: (text) => {
       userText = text;
+    },
+    setSession: (id) => {
+      sessionId = id.trim();
     },
     runConfirmed,
     call,

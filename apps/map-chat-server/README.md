@@ -13,6 +13,14 @@ pnpm --filter @exoskeleton/map-chat-server dev     # http://127.0.0.1:4098
 `predev` / `prestart` 会先跑 `gen`：用 `packages/capability-core` 把 `apps/map/capabilities.json`
 生成为 `.cap-wiki/`（运行时目录，已 gitignore）。先 `pnpm -r build` 保证 dist 存在（gen 调 cli.js）。
 
+## 一致性校验
+
+```bash
+pnpm check:capabilities   # 仓库根；已接入 pnpm test
+```
+
+校验真源 JSON ↔ 生成的 wiki ↔ system prompt 能力目录 ↔ `window.exoMap` 注册；漏项、多余、重复、改名残留都会失败并打印文件与 id。`apps/cesium-map` 的独立真源也在同一命令里校验（待实现清单见 `src/check-capabilities.ts` 的 `CESIUM_PENDING`）。
+
 ## 配置（全在 `src/opencode.ts`）
 
 | 项 | 值 |
@@ -27,7 +35,12 @@ pnpm --filter @exoskeleton/map-chat-server dev     # http://127.0.0.1:4098
 
 > 地址也可以写进仓库根（离线包为包根）的 `.env.local`，进程启动时自动读取；该文件已 gitignore，模板见根目录 `.env.example`。
 
-> `EXO_HOST=0.0.0.0` 才能局域网访问，但本服务**无鉴权**，任何能连上的人都能调 `/api/chat` 与 `/api/confirm`，只在封闭演示网段用。
+> `EXO_HOST=0.0.0.0` 才能局域网访问。此时必须配置 `EXO_SERVER_API_KEY`（或回落 `EXO_API_KEY`），
+> 否则进程拒绝启动；所有 `/api/*` 请求需带 `X-API-Key: <密钥>`。本机 `127.0.0.1` 行为不变、无需密钥。
+> 浏览器前端不内置密钥，局域网演示请走反向代理或调用方显式加头。
+>
+> 能力桥 WS 跟随 `EXO_HOST` 监听：非本机监听同样强制令牌（握手用 `?token=<密钥>`），并校验 Origin
+> （默认只放行本机回环来源，外部页面用 `EXO_WS_ORIGINS` 显式配置）；本机同源页面免令牌。
 
 ## HTTP API
 

@@ -32,7 +32,8 @@ const XDG_DIR = path.join(ROOT, "apps/map-chat-server/.xdg");
 const DATA_DIR = APP.opencode.dataDir || path.join(XDG_DIR, "data");
 const CONFIG_DIR = APP.opencode.configDir || XDG_DIR;
 /** 兜底：进程内托管不可用时，仍按老路子起 MCP 子进程，行为与改造前一致。 */
-const MCP_ENTRY = process.env.EXO_MCP_ENTRY ?? path.join(ROOT, "packages/capability-mcp/dist/index.js");
+const MCP_ENTRY =
+  process.env.EXO_MCP_ENTRY ?? path.join(ROOT, "packages/capability-mcp/dist/index.js");
 /**
  * 进程内托管 MCP：能力执行（bridge）与工具状态（runtime）都搬进本进程，
  * 这样 setTurnContext / runConfirmed 才是同一份状态，不会跨会话串号。
@@ -40,7 +41,8 @@ const MCP_ENTRY = process.env.EXO_MCP_ENTRY ?? path.join(ROOT, "packages/capabil
  */
 const INPROC_MCP = process.env.EXO_MCP_INPROC !== "0";
 /** S2 产物：capability-core 生成的 wiki。predev/prestart 会先跑 gen 补齐。 */
-export const WIKI_DIR = process.env.EXO_WIKI_DIR ?? path.join(ROOT, "apps/map-chat-server/.cap-wiki");
+export const WIKI_DIR =
+  process.env.EXO_WIKI_DIR ?? path.join(ROOT, "apps/map-chat-server/.cap-wiki");
 const CAPABILITY_INDEX = path.join(WIKI_DIR, "_capability-index.json");
 /** 本轮用户原话的跨进程侧信道：子进程 MCP 读它算白名单（进程内模式用 runtime 内存值）。 */
 export const TURN_CONTEXT_FILE = path.join(WIKI_DIR, ".turn-context.txt");
@@ -86,8 +88,9 @@ export const MODEL = { providerID: PROVIDER_ID, modelID: MODEL_ID } as const;
  * 会一直 running 不返回，整轮卡死。deepseek 64k 上下文完全放得下 35 条目录，
  * 把「读 wiki → 找 id → 调工具」压成「看目录 → 直接调」，少 4~5 次工具往返。
  */
-function buildCatalog(): string {
-  const file = process.env.EXO_CAPABILITY_INDEX ?? path.join(WIKI_DIR, "_capability-index.json");
+export function buildCatalog(
+  file = process.env.EXO_CAPABILITY_INDEX ?? path.join(WIKI_DIR, "_capability-index.json"),
+): string {
   try {
     const raw = JSON.parse(fs.readFileSync(file, "utf8")) as {
       capabilities?: Array<{
@@ -158,6 +161,8 @@ export async function startMcpHost(): Promise<{
   // bridge 以前在子进程里由它自己起，现在搬到这里；env 契约与子进程完全一致
   process.env.EXO_CAPABILITY_INDEX ??= CAPABILITY_INDEX;
   process.env.EXO_WS_PORT ??= WS_PORT;
+  // WS 与 HTTP 同一监听地址：对外监听时 capability-mcp 会强制要求令牌（fail-closed）
+  process.env.EXO_WS_HOST ??= APP.host;
   process.env.EXO_TURN_CONTEXT_FILE ??= TURN_CONTEXT_FILE;
   const config = loadConfig();
   const index = readCapabilityIndex(config.indexFile, { allowUnindexed: config.allowUnindexed });
@@ -165,6 +170,10 @@ export async function startMcpHost(): Promise<{
     index,
     kindTimeouts: config.kindTimeouts,
     maxCallTimeoutMs: config.maxCallTimeoutMs,
+    host: config.host,
+    token: config.token,
+    requireToken: config.requireToken,
+    allowedOrigins: config.allowedOrigins,
   });
   const runtime = createToolRuntime(bridge, index);
   const { StreamableHTTPServerTransport } = await import(
@@ -225,7 +234,8 @@ export async function startOpencode(): Promise<Opencode> {
   process.env.XDG_DATA_HOME = DATA_DIR;
 
   const config: Config = {
-    model: `${MODEL.providerID}/${MODEL.modelID}`,    small_model: `${MODEL.providerID}/${MODEL.modelID}`,
+    model: `${MODEL.providerID}/${MODEL.modelID}`,
+    small_model: `${MODEL.providerID}/${MODEL.modelID}`,
     enabled_providers: [MODEL.providerID],
     provider: {
       [MODEL.providerID]: {
@@ -255,7 +265,19 @@ export async function startOpencode(): Promise<Opencode> {
             environment: {
               EXO_CAPABILITY_INDEX: CAPABILITY_INDEX,
               EXO_WS_PORT: WS_PORT,
+              EXO_WS_HOST: APP.host,
+              ...(process.env.EXO_WS_ORIGINS ? { EXO_WS_ORIGINS: process.env.EXO_WS_ORIGINS } : {}),
+              // 对外监听时 WS 也要令牌：沿用后端同一套密钥来源，只经 env 传递
+              ...(process.env.EXO_SERVER_API_KEY
+                ? { EXO_SERVER_API_KEY: process.env.EXO_SERVER_API_KEY }
+                : {}),
+              ...(process.env.EXO_API_KEY ? { EXO_API_KEY: process.env.EXO_API_KEY } : {}),
               EXO_TURN_CONTEXT_FILE: TURN_CONTEXT_FILE,
+              // 审计/限流是运维旋钮：子进程模式也要与主进程用同一套配置
+              ...(process.env.EXO_AUDIT_LOG ? { EXO_AUDIT_LOG: process.env.EXO_AUDIT_LOG } : {}),
+              ...(process.env.EXO_RATE_LIMIT_PER_MINUTE
+                ? { EXO_RATE_LIMIT_PER_MINUTE: process.env.EXO_RATE_LIMIT_PER_MINUTE }
+                : {}),
             },
             enabled: true,
           },
