@@ -35,7 +35,7 @@ export interface LoadedRegistry {
   errors: string[];
 }
 
-/** 旧 spec 文件没有 source：由所在目录推导（apps/map → map，apps/cesium-map → cesium）。 */
+/** 旧 spec 文件没有 source：由所在目录推导（apps/demo/capabilities/map → map，cesium → cesium）。 */
 export function inferSourceId(file: string): string {
   const dir = path.basename(path.dirname(file));
   const base = dir === "cesium-map" ? "cesium" : dir;

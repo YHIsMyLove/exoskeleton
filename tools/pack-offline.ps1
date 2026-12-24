@@ -57,7 +57,7 @@ pnpm check:capabilities
 if ($LASTEXITCODE -ne 0) { throw "pnpm check:capabilities 失败，拒绝打包" }
 
 $stamp = Get-Date -Format "yyyyMMdd"
-$Name = "exoskeleton-openlayers-$stamp"
+$Name = "exoskeleton-demo-$stamp"
 $Out = Join-Path (Join-Path $Root $OutRoot) $Name
 if (Test-Path $Out) { Remove-Item $Out -Recurse -Force }
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -69,20 +69,18 @@ if (-not $SkipBuild) {
 }
 
 Write-Host "[2/8] 复制代码与页面（单端口 gateway 布局）"
-Copy-Item exo.config.json, .env.example, start.bat $Out -Recurse -Force
+Copy-Item exo.config.json, .env.example, start.bat, README.md, LICENSE $Out -Recurse -Force
 Copy-Item docs\deployment.md (Join-Path $Out "部署说明.md") -Force
 New-Item -ItemType Directory -Force "$Out\tools" | Out-Null
-Copy-Item tools\start.mjs, tools\static-server.mjs "$Out\tools\" -Force
+Copy-Item tools\start.mjs "$Out\tools\" -Force
 New-Item -ItemType Directory -Force `
-  "$Out\apps\gateway", "$Out\apps\map-chat-server", "$Out\apps\map", "$Out\apps\map-chat", "$Out\apps\cesium-map", "$Out\packages" | Out-Null
+  "$Out\apps\gateway", "$Out\apps\map-chat-server", "$Out\apps\demo", "$Out\packages" | Out-Null
 Copy-Item apps\gateway\dist "$Out\apps\gateway\dist" -Recurse -Force
 Copy-Item apps\gateway\package.json "$Out\apps\gateway\"
 Copy-Item apps\map-chat-server\dist "$Out\apps\map-chat-server\dist" -Recurse -Force
 Copy-Item apps\map-chat-server\package.json "$Out\apps\map-chat-server\"
-Copy-Item apps\map\capabilities.json "$Out\apps\map\"
-Copy-Item apps\map\dist "$Out\apps\map\dist" -Recurse -Force
-Copy-Item apps\map-chat\dist "$Out\apps\map-chat\dist" -Recurse -Force
-Copy-Item apps\cesium-map\capabilities.json "$Out\apps\cesium-map\"
+Copy-Item apps\demo\capabilities "$Out\apps\demo\capabilities" -Recurse -Force
+Copy-Item apps\demo\dist "$Out\apps\demo\dist" -Recurse -Force
 foreach ($p in @("capability-core", "capability-mcp", "capability-spec", "agent-server")) {
   New-Item -ItemType Directory -Force "$Out\packages\$p" | Out-Null
   Copy-Item "packages\$p\package.json" "$Out\packages\$p\"
@@ -133,8 +131,8 @@ foreach ($depName in $deps.Keys) {
 if ($missing.Count -gt 0) { throw "离线包缺依赖：$($missing -join ', ')" }
 foreach ($required in @(
     "apps\gateway\dist\index.js",
-    "apps\map\dist\index.html",
-    "apps\map-chat\dist\index.html",
+    "apps\demo\dist\index.html",
+    "apps\demo\dist\cesium\Widgets\widgets.css",
     "packages\capability-core\dist\cli.js",
     "node_modules\@exoskeleton\map-chat-server\dist\app.js"
   )) {
@@ -142,7 +140,7 @@ foreach ($required in @(
 }
 
 Write-Host "[5/8] 生成能力 wiki（capabilities.json -> .cap-wiki）"
-& $NodeExe "$Out\packages\capability-core\dist\cli.js" --spec "$Out\apps\map\capabilities.json" --out "$Out\apps\map-chat-server\.cap-wiki"
+& $NodeExe "$Out\packages\capability-core\dist\cli.js" --spec "$Out\apps\demo\capabilities\map\capabilities.json" --out "$Out\apps\map-chat-server\.cap-wiki"
 if ($LASTEXITCODE -ne 0) { throw "能力 wiki 生成失败" }
 
 Write-Host "[6/8] 内置 Node 与 opencode $OpenCodeVersion"
@@ -161,7 +159,12 @@ $cfg = Get-Content "$Out\exo.config.json" -Raw | ConvertFrom-Json
 $cfg.opencode.binDir = "runtime/opencode/bin"
 $cfg.opencode.dataDir = ""
 $cfg.opencode.configDir = ""
+# 离线包内静态页统一放在 web/demo
+$cfg.gateway.webMapDir = "web/demo"
+$cfg.gateway.webChatDir = "web/demo"
 $cfg | ConvertTo-Json -Depth 8 | Set-Content "$Out\exo.config.json" -Encoding utf8
+New-Item -ItemType Directory -Force "$Out\web" | Out-Null
+Copy-Item "$Out\apps\demo\dist" "$Out\web\demo" -Recurse -Force
 
 Write-Host "[8/8] 打 zip"
 $zip = Join-Path (Join-Path $Root $OutRoot) "$Name.zip"

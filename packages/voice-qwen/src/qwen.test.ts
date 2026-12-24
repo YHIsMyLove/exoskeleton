@@ -113,7 +113,9 @@ describe("createQwenVoice / synthesize", () => {
       input: { text: "你好", voice: "Cherry", language_type: "Chinese" },
     });
     // 下载音频 URL 不带 Authorization，避免把 Key 发给 CDN
-    expect((fake.calls[1]?.init?.headers as Record<string, string> | undefined)?.Authorization).toBeUndefined();
+    expect(
+      (fake.calls[1]?.init?.headers as Record<string, string> | undefined)?.Authorization,
+    ).toBeUndefined();
   });
 
   it("支持 output.audio.data 为 base64 的返回", async () => {
@@ -123,7 +125,11 @@ describe("createQwenVoice / synthesize", () => {
       }),
     );
     const voice = createQwenVoice({ apiKey: "sk-test", fetchImpl: fake.fetchImpl });
-    const result = await voice.synthesize({ text: "测试", voice: "Ethan", languageType: "Chinese" });
+    const result = await voice.synthesize({
+      text: "测试",
+      voice: "Ethan",
+      languageType: "Chinese",
+    });
     expect(Array.from(result.audio)).toEqual([9, 8, 7]);
     const body = JSON.parse(String(fake.calls[0]?.init?.body));
     expect(body.input.voice).toBe("Ethan");
@@ -131,7 +137,12 @@ describe("createQwenVoice / synthesize", () => {
 
   it("上游业务错误（status_code 非 200 且无 audio）报 QWEN_VOICE_BAD_RESPONSE", async () => {
     const fake = fakeFetch(() =>
-      jsonResponse({ status_code: 400, code: "InvalidParameter", message: "voice 不存在", output: {} }),
+      jsonResponse({
+        status_code: 400,
+        code: "InvalidParameter",
+        message: "voice 不存在",
+        output: {},
+      }),
     );
     const voice = createQwenVoice({ apiKey: "sk-test", fetchImpl: fake.fetchImpl });
     await expect(voice.synthesize({ text: "测试" })).rejects.toMatchObject({

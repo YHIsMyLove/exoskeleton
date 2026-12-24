@@ -59,9 +59,9 @@ describe("createTdtClient / tdt_poi_search", () => {
       }),
     ]);
     expect(fake.urls).toHaveLength(1);
-    expect(
-      (fake.inits[0]?.headers as Record<string, string> | undefined)?.["User-Agent"],
-    ).toMatch(/Mozilla/);
+    expect((fake.inits[0]?.headers as Record<string, string> | undefined)?.["User-Agent"]).toMatch(
+      /Mozilla/,
+    );
     const url = new URL(fake.urls[0]);
     expect(url.pathname).toBe("/v2/search");
     expect(url.searchParams.get("type")).toBe("query");
@@ -83,7 +83,11 @@ describe("createTdtClient / tdt_poi_search", () => {
     );
     const client = clientWith(fake.fetchImpl);
     await expect(
-      client.call("tdt_poi_search", { keyword: "学校", mode: "around", pointLonlat: "107.64,35.73" }),
+      client.call("tdt_poi_search", {
+        keyword: "学校",
+        mode: "around",
+        pointLonlat: "107.64,35.73",
+      }),
     ).rejects.toThrow(/pointLonlat 与 queryRadius/);
 
     const result = await client.call("tdt_poi_search", {
@@ -113,15 +117,15 @@ describe("createTdtClient / tdt_poi_search", () => {
 
   it("mode=view 缺 mapBound 或 level 时明确报错，category/division 缺 specify 也报错", async () => {
     const client = clientWith(fakeFetch(() => jsonResponse({})).fetchImpl);
-    await expect(
-      client.call("tdt_poi_search", { keyword: "x", mode: "view" }),
-    ).rejects.toThrow(/mapBound 与 level/);
-    await expect(
-      client.call("tdt_poi_search", { keyword: "x", mode: "division" }),
-    ).rejects.toThrow(/specify/);
-    await expect(
-      client.call("tdt_poi_search", { keyword: "x", mode: "polygon" }),
-    ).rejects.toThrow(/polygon 模式需要 polygon/);
+    await expect(client.call("tdt_poi_search", { keyword: "x", mode: "view" })).rejects.toThrow(
+      /mapBound 与 level/,
+    );
+    await expect(client.call("tdt_poi_search", { keyword: "x", mode: "division" })).rejects.toThrow(
+      /specify/,
+    );
+    await expect(client.call("tdt_poi_search", { keyword: "x", mode: "polygon" })).rejects.toThrow(
+      /polygon 模式需要 polygon/,
+    );
   });
 });
 
@@ -136,18 +140,18 @@ describe("createTdtClient / 地理编码与逆地理编码", () => {
           level: "兴趣点",
           lon: "107.63837",
           lat: "35.70166",
-          keyWord: "北京市海淀区庆化实验学校",
+          keyWord: "北京市海淀区中关村第一小学",
         },
       }),
     );
     const result = await clientWith(fake.fetchImpl).call("tdt_addr_to_geocode", {
-      address: "北京市海淀区庆化实验学校",
+      address: "北京市海淀区中关村第一小学",
     });
     expect(result).toMatchObject({ lon: 107.63837, lat: 35.70166, score: 100 });
     const url = new URL(fake.urls[0]);
     expect(url.pathname).toBe("/geocoder");
     expect(JSON.parse(url.searchParams.get("ds") ?? "{}")).toEqual({
-      keyWord: "北京市海淀区庆化实验学校",
+      keyWord: "北京市海淀区中关村第一小学",
     });
   });
 
@@ -168,7 +172,10 @@ describe("createTdtClient / 地理编码与逆地理编码", () => {
     });
     const url = new URL(fake.urls[0]);
     expect(url.searchParams.get("type")).toBe("geocode");
-    expect(JSON.parse(url.searchParams.get("postStr") ?? "{}")).toEqual({ lon: 107.64, lat: 35.73 });
+    expect(JSON.parse(url.searchParams.get("postStr") ?? "{}")).toEqual({
+      lon: 107.64,
+      lat: 35.73,
+    });
   });
 
   it("状态非 0 时明确失败，不返回空成功", async () => {
@@ -241,9 +248,7 @@ describe("createTdtClient / 路线规划", () => {
   });
 
   it("公交规划把 resultCode 翻成中文说明，非法坐标直接拒绝", async () => {
-    const fake = fakeFetch(() =>
-      jsonResponse({ resultCode: 1, searchArea: 2000, results: [] }),
-    );
+    const fake = fakeFetch(() => jsonResponse({ resultCode: 1, searchArea: 2000, results: [] }));
     const client = clientWith(fake.fetchImpl);
     const result = await client.call("tdt_bus_plan", {
       origin: "107.638,35.734",

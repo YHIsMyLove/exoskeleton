@@ -19,7 +19,16 @@
           "name": "mode",
           "type": "string",
           "required": false,
-          "enum": ["ordinary", "place", "view", "around", "polygon", "division", "category", "statistics"],
+          "enum": [
+            "ordinary",
+            "place",
+            "view",
+            "around",
+            "polygon",
+            "division",
+            "category",
+            "statistics"
+          ],
           "description": "查询类型，缺省 ordinary：ordinary 普通搜索 / place 地名搜索 / view 视野内搜索 / around 周边搜索 / polygon 多边形搜索 / division 行政区划区域搜索 / category 数据分类搜索 / statistics 统计搜索"
         },
         {
@@ -101,10 +110,10 @@
           "name": "address",
           "type": "string",
           "required": true,
-          "description": "待解析的完整地址，如「北京市海淀区朔州西路」"
+          "description": "待解析的完整地址，如「北京市海淀区中关村大街」"
         }
       ],
-      "example": "地理编码「北京市海淀区朔州西路」",
+      "example": "地理编码「北京市海淀区中关村大街」",
       "kind": "readonly",
       "danger": false,
       "requires": [],

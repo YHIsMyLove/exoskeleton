@@ -1,5 +1,5 @@
-// CONFIG：语音助手 openai 接入契约（零新依赖，node --test 原生断言）
-// 验证「默认指向 openai / your-model / reasoning_effort:none / 密钥与内网地址不硬编码」不被回归。
+// 模型接入契约（零新依赖，node --test 原生断言）
+// 验证「默认占位模型 / reasoning_effort:none / 密钥与内网地址不硬编码」不被回归。
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
@@ -13,13 +13,13 @@ const adapter = readFileSync(
 );
 const envExample = readFileSync(new URL("../../.env.example", appRoot), "utf8");
 
-describe("CONFIG 语音助手 openai 接入", () => {
-  it("默认 BASE_URL 用本机占位 openai /v1，真实地址走环境变量", () => {
+describe("模型服务接入配置", () => {
+  it("默认 BASE_URL 用本机占位 /v1，真实地址走环境变量", () => {
     assert.match(opencode, /EXO_BASE_URL \?\? "http:\/\/127\.0\.0\.1:9000\/v1"/);
     assert.doesNotMatch(opencode, /192\.168\./);
   });
 
-  it("默认模型 your-model", () => {
+  it("默认模型是占位值 your-model，真实模型走环境变量", () => {
     assert.match(opencode, /EXO_MODEL \?\? "your-model"/);
   });
 
@@ -34,15 +34,13 @@ describe("CONFIG 语音助手 openai 接入", () => {
     assert.match(opencode, /EXO_REASONING_EFFORT \?\? "none"/);
     assert.match(opencode, /DISABLE_THINKING = process\.env\.EXO_DISABLE_THINKING === "1"/); // 默认 false
     assert.match(opencode, /reasoning_effort: REASONING_EFFORT/);
-    // REQUEST_OPTIONS 注释明确不发 enable_thinking/thinking（默认态由 DISABLE_THINKING=false 保证）
-    assert.match(opencode, /不发 enable_thinking\/thinking/);
   });
 
   it("reasoning 思考流不漏进正文气泡（按 part.type 过滤，比 delta 字段更稳）", () => {
     assert.match(adapter, /kind === "reasoning"/);
   });
 
-  it(".env.example 列出 openai 地址/模型/密钥/关思考四项，无真实密钥与内网地址", () => {
+  it(".env.example 列出模型地址/模型/密钥/关思考四项，无真实密钥与内网地址", () => {
     assert.match(envExample, /EXO_BASE_URL=http:\/\/127\.0\.0\.1:9000\/v1/);
     assert.match(envExample, /EXO_MODEL=your-model/);
     assert.match(envExample, /EXO_API_KEY=\s*#/);

@@ -7,7 +7,7 @@
 
 ```bash
 pnpm --filter @exoskeleton/capability-core gen -- \
-  --spec apps/map/capabilities.json --out <输出目录>
+  --spec apps/demo/capabilities/map/capabilities.json --out <输出目录>
 ```
 
 ## 产物

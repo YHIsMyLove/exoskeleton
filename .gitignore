@@ -7,18 +7,11 @@ __pycache__/
 .cap-wiki/
 # 审计日文件（运行时生成，90 天保留）
 .audit/
-# cesium-map 的静态资源拷贝（从 node_modules 复制，不入库）
-apps/cesium-map/public/cesium/
+# demo 的 Cesium 静态资源拷贝（从 node_modules 复制，不入库）
+apps/demo/public/cesium/
 
-# bench 运行产物（实验结果，不入库；手写脚本在 apps/bench/src 要入库）
-apps/bench/results/
 # 离线包产物（tools/pack-offline.ps1 输出，不入库）
 dist-offline/
-# chat-server 的 opencode 隔离配置目录（运行时自动生成）
-apps/chat-server/.xdg/
-integration/smoke/artifacts/
-integration/smoke/logs/
-integration/smoke/proxy/*.log
 .env*
 !.env.example
 .DS_Store

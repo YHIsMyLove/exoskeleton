@@ -22,8 +22,7 @@ function fakeClient(
 ): McpToolClient & { close: ReturnType<typeof vi.fn> } {
   return {
     listTools: async () => ({ tools: tools.map(tool) }),
-    callTool: async (params) =>
-      (await handler(params.name, params.arguments ?? {})) as never,
+    callTool: async (params) => (await handler(params.name, params.arguments ?? {})) as never,
     close: vi.fn(async () => undefined),
   };
 }
@@ -36,9 +35,7 @@ describe("parseAggregateConfig", () => {
     expect(() => parseAggregateConfig({})).toThrow(ConfigError);
     expect(() => parseAggregateConfig({ servers: {} })).toThrow(/不能为空/);
     expect(() => parseAggregateConfig({ servers: { bad: { args: "x" } } })).toThrow(/args/);
-    expect(() => parseAggregateConfig({ servers: { bad: { timeoutMs: 0 } } })).toThrow(
-      /timeoutMs/,
-    );
+    expect(() => parseAggregateConfig({ servers: { bad: { timeoutMs: 0 } } })).toThrow(/timeoutMs/);
   });
 });
 

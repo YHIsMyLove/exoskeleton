@@ -1,6 +1,6 @@
 {
   "name": "@exoskeleton/ui-vue",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -37,5 +37,6 @@
     "vitest": "^4.1.10",
     "vue": "^3.5.47",
     "vue-tsc": "^3.4.1"
-  }
+  },
+  "license": "Apache-2.0"
 }

@@ -19,11 +19,9 @@ const DEFAULT_BASE_URL = "https://api.tianditu.gov.cn";
  * 由 exo-cap 聚合进同一份 wiki/索引，并通过自己的索引做「本轮白名单」。
  * Key 只从环境变量 TIANDITU_API_KEY 读，不进代码、不进仓库。
  */
-export function createTiandituServer(options: {
-  apiKey?: string;
-  baseUrl?: string;
-  fetchImpl?: TdtFetch;
-} = {}): Server {
+export function createTiandituServer(
+  options: { apiKey?: string; baseUrl?: string; fetchImpl?: TdtFetch } = {},
+): Server {
   const server = new Server(
     { name: "exoskeleton-tianditu-mcp", version: "0.0.0" },
     { capabilities: { tools: {} } },
@@ -63,9 +61,7 @@ export async function main(): Promise<void> {
   const apiKey = process.env.TIANDITU_API_KEY?.trim() ?? "";
   const baseUrl = process.env.TIANDITU_BASE_URL?.trim() || DEFAULT_BASE_URL;
   const server = createTiandituServer({ apiKey, baseUrl });
-  process.stderr.write(
-    `[exo-tdt-mcp] tools=${TOOLS.length} key=${apiKey ? "set" : "missing"}\n`,
-  );
+  process.stderr.write(`[exo-tdt-mcp] tools=${TOOLS.length} key=${apiKey ? "set" : "missing"}\n`);
   await server.connect(new StdioServerTransport());
 }
 

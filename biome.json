@@ -9,7 +9,8 @@
       "!!**/dist",
       "!!**/node_modules",
       "!!**/.xdg",
-      "!!**/.cap-wiki"
+      "!!**/.cap-wiki",
+      "!!**/public/cesium"
     ]
   },
   "formatter": {

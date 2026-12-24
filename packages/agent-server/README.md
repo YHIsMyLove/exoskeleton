@@ -1,6 +1,6 @@
 # @exoskeleton/agent-server
 
-agent 后端的公共层。解决的问题：`apps/chat-server` 与 `apps/map-chat-server` 的 SSE 事件翻译有约 85% 重复，而且两份已经分叉（map 那份修了 reasoning 泄漏，chat 那份没修）。
+agent 后端的公共层：把 opencode 事件流翻译为统一的浏览器事件 `BrowserEvent`，并封装 SSE 与 HTTP 路由公共逻辑。
 
 ## 分层
 
@@ -10,8 +10,8 @@ core/                   协议无关，两代 opencode 通用
 └─ http-shell.ts        路由表 / CORS / readBody / json
 
 adapters/               协议差异全部隔离在这里
-├─ opencode-v1.ts       SDK 1.3.2 事件 → BrowserEvent   （两个 app 在用）
-└─ opencode-v2.ts       /api/event 事件 → BrowserEvent   （Keel 在用）
+├─ opencode-v1.ts       SDK 1.3.2 事件 → BrowserEvent   （当前主用）
+└─ opencode-v2.ts       /api/event 事件 → BrowserEvent   （v2 协议适配）
 
 types.ts                统一输出契约 BrowserEvent
 ```

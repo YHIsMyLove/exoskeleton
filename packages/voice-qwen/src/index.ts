@@ -1,7 +1,6 @@
 export {
   configFromEnv,
   createQwenVoice,
-  VoiceError,
   type QwenVoice,
   type QwenVoiceConfig,
   type QwenVoiceInfo,
@@ -9,5 +8,6 @@ export {
   type SynthesizeResult,
   type TranscribeInput,
   type TranscribeResult,
+  VoiceError,
   type VoiceFetch,
 } from "./qwen.js";

@@ -183,7 +183,11 @@ export function createQwenVoice(config: QwenVoiceConfig): QwenVoice {
       }
       if (!res.ok) {
         const message = readMessage(payload) || raw.slice(0, 300) || `HTTP ${res.status}`;
-        throw new VoiceError("QWEN_VOICE_HTTP_ERROR", `通义千问语音接口返回 ${res.status}：${message}`, res.status);
+        throw new VoiceError(
+          "QWEN_VOICE_HTTP_ERROR",
+          `通义千问语音接口返回 ${res.status}：${message}`,
+          res.status,
+        );
       }
       return { res, payload, raw };
     } finally {
@@ -231,7 +235,11 @@ export function createQwenVoice(config: QwenVoiceConfig): QwenVoice {
     try {
       const res = await fetchImpl(url, { signal: guard.signal });
       if (!res.ok) {
-        throw new VoiceError("QWEN_VOICE_AUDIO_DOWNLOAD", `下载合成音频失败：HTTP ${res.status}`, res.status);
+        throw new VoiceError(
+          "QWEN_VOICE_AUDIO_DOWNLOAD",
+          `下载合成音频失败：HTTP ${res.status}`,
+          res.status,
+        );
       }
       const contentType = res.headers.get("content-type") || "audio/wav";
       const audio = new Uint8Array(await res.arrayBuffer());
@@ -264,8 +272,7 @@ export function createQwenVoice(config: QwenVoiceConfig): QwenVoice {
     const audioField = isRecord(output.audio) ? output.audio : null;
     const url = audioField && typeof audioField.url === "string" ? audioField.url : undefined;
     const data = audioField && typeof audioField.data === "string" ? audioField.data : undefined;
-    const requestId =
-      typeof payload.request_id === "string" ? payload.request_id : undefined;
+    const requestId = typeof payload.request_id === "string" ? payload.request_id : undefined;
 
     if (url) {
       const downloaded = await downloadAudio(url, signal);
@@ -306,8 +313,7 @@ export function createQwenVoice(config: QwenVoiceConfig): QwenVoice {
 
 /** 从环境变量读配置（只读不打印 Key）。 */
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): QwenVoiceConfig {
-  const apiKey =
-    env.DASHSCOPE_API_KEY ?? env.QWEN_VOICE_API_KEY ?? env.QWEN_API_KEY ?? "";
+  const apiKey = env.DASHSCOPE_API_KEY ?? env.QWEN_VOICE_API_KEY ?? env.QWEN_API_KEY ?? "";
   return {
     apiKey,
     baseUrl: env.DASHSCOPE_BASE_URL ?? env.EXO_VOICE_BASE_URL ?? DEFAULT_BASE_URL,

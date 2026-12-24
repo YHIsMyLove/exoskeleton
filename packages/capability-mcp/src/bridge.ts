@@ -10,7 +10,7 @@ import {
 } from "./config.js";
 import { isLoopbackHost, isOriginAllowed, isTokenValid, readTokenFromUrl } from "./ws-security.js";
 
-/** 页面回执：apps/map 的 `{id, ok, result, message}`；新版页面可带标准错误码。 */
+/** 页面回执：Demo 页面的 `{id, ok, result, message}`；新版页面可带标准错误码。 */
 export interface PageReply {
   ok: boolean;
   result?: unknown;
@@ -70,7 +70,7 @@ export type LiveBridge = Bridge & {
   handleUpgrade?(req: IncomingMessage, socket: Duplex, head: Buffer): void;
 };
 
-const NO_PAGE = "地图页面未连接，请确认 apps/map 已打开";
+const NO_PAGE = "地图页面未连接，请确认 Demo 页面已打开";
 
 /** 页面 hello：`{type:"hello",role:"page",app?,source?,capabilities:[{id,kind?}],visible?}`；不合格的帧按普通回执处理。 */
 interface PageHello {
@@ -329,7 +329,7 @@ export async function startBridge(
       pages.delete(socket);
       if (active === socket) active = undefined;
       // 还有别的存活页面就回落过去；一个都没了才算真断线
-      if (pickPage() === undefined) failPending("地图页面已断开，请重新打开 apps/map");
+      if (pickPage() === undefined) failPending("地图页面已断开，请重新打开 Demo 页面");
     });
   });
 

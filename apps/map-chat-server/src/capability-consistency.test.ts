@@ -22,7 +22,7 @@ const inputOf = (overrides: {
   frontend?: string[];
   pending?: string[];
 }) => ({
-  sourceFile: "apps/map/capabilities.json",
+  sourceFile: "apps/demo/capabilities/map/capabilities.json",
   spec: { capabilities: overrides.spec },
   wiki: {
     file: "apps/map-chat-server/.cap-wiki/_capability-index.json",
@@ -33,7 +33,7 @@ const inputOf = (overrides: {
     ids: overrides.prompt ?? overrides.spec.map((item) => item.id),
   },
   frontend: {
-    file: "apps/map/src/exo-map.ts",
+    file: "apps/demo/src/exo-map.ts",
     ids: overrides.frontend ?? overrides.spec.map((item) => item.id),
   },
   pending: overrides.pending

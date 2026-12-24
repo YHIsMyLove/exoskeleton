@@ -1,0 +1,514 @@
+{
+  "name": "Exoskeleton 通用 Cesium 能力地图",
+  "version": "2.0",
+  "capabilities": [
+    {
+      "id": "camera_fly_to",
+      "name": "相机飞行到目标",
+      "domain": "camera",
+      "description": "把相机飞到指定地点并保持俯视高度，带过渡动画。",
+      "whenToUse": "用户说去某地、定位到某个位置或飞到某个坐标时使用。",
+      "params": [
+        {
+          "name": "target",
+          "type": "string",
+          "required": true,
+          "description": "仅支持「经度,纬度」，如 `108.94,34.27`；地名需地理编码服务，当前不支持"
+        },
+        {
+          "name": "height",
+          "type": "number",
+          "required": false,
+          "description": "观察高度（米），缺省 1200；与复位视角 HOME_VIEW（20000 米）不同——复位看全城，飞行定位看目标近景。要全城视野请显式传 height"
+        },
+        {
+          "name": "heading",
+          "type": "number",
+          "required": false,
+          "description": "朝向角（度），0=正北，顺时针为正；缺省 0"
+        },
+        {
+          "name": "pitch",
+          "type": "number",
+          "required": false,
+          "description": "俯仰角（度），-90=垂直俯视；缺省 -90"
+        },
+        {
+          "name": "roll",
+          "type": "number",
+          "required": false,
+          "description": "翻滚角（度），缺省 0"
+        },
+        {
+          "name": "duration",
+          "type": "number",
+          "required": false,
+          "description": "飞行时长（秒），0=立即到位；缺省 1"
+        }
+      ],
+      "example": "飞到 108.94,34.27，高度 1200，朝向 90 度，俯仰 -60 度",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "飞行完成后的真实相机状态（经纬度/高度/heading/pitch/roll）。"
+    },
+    {
+      "id": "camera_set_view",
+      "name": "设置相机视角",
+      "domain": "camera",
+      "description": "切换到预设视角或按显式角度调整姿态，不改变观察中心。",
+      "whenToUse": "用户要求正射、朝北、俯视，或指定具体朝向/俯仰时使用。",
+      "params": [
+        {
+          "name": "view",
+          "type": "string",
+          "required": false,
+          "description": "预设视角：`top`（垂直俯视）或 `north`（朝北俯视）；可省略，改为显式角度"
+        },
+        {
+          "name": "heading",
+          "type": "number",
+          "required": false,
+          "description": "朝向角（度），覆盖预设值；0=正北"
+        },
+        {
+          "name": "pitch",
+          "type": "number",
+          "required": false,
+          "description": "俯仰角（度），覆盖预设值；-90=垂直俯视"
+        },
+        {
+          "name": "roll",
+          "type": "number",
+          "required": false,
+          "description": "翻滚角（度），覆盖预设值"
+        },
+        {
+          "name": "duration",
+          "type": "number",
+          "required": false,
+          "description": "过渡时长（秒），0=立即生效；缺省 0"
+        }
+      ],
+      "example": "切成正射视角；或 heading=45, pitch=-60",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "实际生效的视角与真实相机状态。"
+    },
+    {
+      "id": "camera_get_view",
+      "name": "读取当前相机",
+      "domain": "camera",
+      "description": "读取相机当前的经纬度、高度与姿态。",
+      "whenToUse": "需要知道当前看的是哪里，或为后续操作记录视角时使用。",
+      "params": [],
+      "example": "现在看的是哪里",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "相机经纬度、高度、朝向与俯仰角。"
+    },
+    {
+      "id": "camera_orbit",
+      "name": "环绕飞行",
+      "domain": "camera",
+      "description": "以目标点为中心按指定半径、俯角、圈数环绕飞行；由原生 Cesium 相机逐帧 lookAt 驱动，可被 camera_stop 中断。",
+      "whenToUse": "用户说环绕、绕一圈、围着某处转、360 度看看、四周看看时使用。",
+      "params": [
+        {
+          "name": "target",
+          "type": "string",
+          "required": true,
+          "description": "环绕中心「经度,纬度」，如 `108.94,34.27`"
+        },
+        {
+          "name": "radius",
+          "type": "number",
+          "required": false,
+          "description": "相机到中心的距离（米），缺省 1000；越大看得越远"
+        },
+        {
+          "name": "height",
+          "type": "number",
+          "required": false,
+          "description": "环绕中心高度（米），缺省 0"
+        },
+        {
+          "name": "pitch",
+          "type": "number",
+          "required": false,
+          "description": "俯角（度），缺省 -35；-90 为垂直俯视"
+        },
+        {
+          "name": "seconds",
+          "type": "number",
+          "required": false,
+          "description": "总时长（秒），缺省 20"
+        },
+        {
+          "name": "turns",
+          "type": "number",
+          "required": false,
+          "description": "环绕圈数，缺省 1"
+        },
+        {
+          "name": "direction",
+          "type": "string",
+          "required": false,
+          "enum": ["cw", "ccw"],
+          "description": "旋转方向：`cw` 顺时针（缺省）/ `ccw` 逆时针"
+        }
+      ],
+      "example": "以 107.638,35.734 为中心环绕一圈，半径 1000 米",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "是否已开始环绕，以及中心点、半径、高度、俯角、时长、圈数、方向。"
+    },
+    {
+      "id": "camera_stop",
+      "name": "停止相机运动",
+      "domain": "camera",
+      "description": "停止当前环绕动画或相机飞行，相机停在当前位置。",
+      "whenToUse": "用户说停下、停止飞行、别转了时使用。",
+      "params": [],
+      "example": "停下，别转了",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "停止后的真实相机状态。"
+    },
+    {
+      "id": "camera_zoom_in",
+      "name": "相机拉近",
+      "domain": "camera",
+      "description": "朝当前视点方向拉近相机，可选步长。",
+      "whenToUse": "用户说放大、靠近一点、拉近时使用。",
+      "params": [
+        {
+          "name": "step",
+          "type": "number",
+          "required": false,
+          "description": "缩放步长，缺省 1"
+        }
+      ],
+      "example": "拉近一点",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "拉近后的真实相机状态。"
+    },
+    {
+      "id": "camera_zoom_out",
+      "name": "相机拉远",
+      "domain": "camera",
+      "description": "朝当前视点反方向拉远相机。",
+      "whenToUse": "用户说缩小、拉远、看全貌时使用。",
+      "params": [],
+      "example": "缩小看看全貌",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "拉远后的真实相机状态。"
+    },
+    {
+      "id": "camera_zoom_to_bbox",
+      "name": "缩放到指定范围",
+      "domain": "camera",
+      "description": "按经纬度范围（bbox）调整相机视野，使整个矩形范围可见。",
+      "whenToUse": "用户说缩到这个范围、看看这片区域，或给出了四至坐标时使用。",
+      "params": [
+        {
+          "name": "bbox",
+          "type": "string",
+          "required": true,
+          "description": "范围四至：`west,south,east,north`（最小经度,最小纬度,最大经度,最大纬度），如 `107.66,35.66,107.68,35.68`"
+        },
+        {
+          "name": "duration",
+          "type": "number",
+          "required": false,
+          "description": "飞行时长（秒），0=立即到位；缺省 1"
+        }
+      ],
+      "example": "缩放到 107.66,35.66,107.68,35.68",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "请求的四至与缩放后的真实相机状态。"
+    },
+    {
+      "id": "camera_reset",
+      "name": "重置相机",
+      "domain": "camera",
+      "description": "把相机恢复到初始视角。",
+      "whenToUse": "用户说回到初始视角、复位时使用。",
+      "params": [],
+      "example": "回到初始视角",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "复位后的真实相机状态。"
+    },
+    {
+      "id": "layer_load",
+      "name": "加载图层",
+      "domain": "layer",
+      "description": "按显式图层源描述（type/url/options）通用加载图层：支持 imagery 影像瓦片模板、wms 服务、3dtiles 三维瓦片、geojson 数据；不依赖后端业务目录。",
+      "whenToUse": "上层或用户给出明确的图层类型与地址并要求加载显示时使用。",
+      "params": [
+        {
+          "name": "type",
+          "type": "string",
+          "required": true,
+          "enum": ["imagery", "wms", "3dtiles", "geojson"],
+          "description": "图层类型：`imagery` 影像瓦片模板 / `wms` WMS 服务 / `3dtiles` 3D Tiles 模型 / `geojson` GeoJSON 数据"
+        },
+        {
+          "name": "url",
+          "type": "string",
+          "required": true,
+          "description": "图层资源地址（影像模板、WMS 服务地址、3DTiles tileset.json、GeoJSON 地址）"
+        },
+        {
+          "name": "layerId",
+          "type": "string",
+          "required": false,
+          "description": "可选图层 id；缺省按类型自动生成，后续用该 id 操作图层"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "description": "可选图层显示名，缺省用 layerId"
+        },
+        {
+          "name": "options",
+          "type": "string",
+          "required": false,
+          "description": "可选 JSON 字符串：imagery 支持 {minimumLevel,maximumLevel,tileWidth,tileHeight,rectangle,credit,subdomains}；wms 需 {layers,parameters,minimumLevel,maximumLevel,rectangle}；3dtiles 支持 {maximumScreenSpaceError,dynamicScreenSpaceError,skipLevelOfDetail,preloadWhenHidden,cullRequestsWhileMoving}；geojson 支持 {clampToGround,markerSize,markerColor,strokeWidth,strokeColor,fillColor}"
+        }
+      ],
+      "example": "加载影像图层，type=imagery，url=https://example.com/tiles/{z}/{x}/{y}.png",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 20000,
+      "returns": "已加载图层的 id、名称、类型与场景计数；加载失败明确报 UPSTREAM_UNREACHABLE。"
+    },
+    {
+      "id": "layer_unload",
+      "name": "卸载图层",
+      "domain": "layer",
+      "description": "按 layerId 从场景移除并销毁已加载的通用图层。",
+      "whenToUse": "用户要求关闭、移除某个已加载图层时使用。",
+      "params": [
+        {
+          "name": "layerId",
+          "type": "string",
+          "required": true,
+          "description": "场景里已加载的图层 id，可用 layer_list 获取"
+        }
+      ],
+      "example": "卸载 img-grid 图层",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 15000,
+      "returns": "卸载后的场景计数；图层不在场景中报 INVALID_PARAMS。"
+    },
+    {
+      "id": "layer_list",
+      "name": "列出图层",
+      "domain": "layer",
+      "description": "列出当前场景已加载的通用图层 id、名称、类型、可见性与不透明度。",
+      "whenToUse": "需要知道有哪些图层，或按 id 查找图层时使用。",
+      "params": [],
+      "example": "现在有哪些图层",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "图层摘要数组（id/name/type/visible/opacity）。"
+    },
+    {
+      "id": "layer_set_visible",
+      "name": "设置图层可见性",
+      "domain": "layer",
+      "description": "设置指定图层可见或隐藏（影像、3DTiles、GeoJSON 均支持）。",
+      "whenToUse": "用户要求显示、打开、隐藏或关闭某个已加载图层时使用。",
+      "params": [
+        {
+          "name": "layerId",
+          "type": "string",
+          "required": true,
+          "description": "图层 id，可用 layer_list 获取"
+        },
+        {
+          "name": "visible",
+          "type": "boolean",
+          "required": true,
+          "description": "true=显示，false=隐藏"
+        }
+      ],
+      "example": "隐藏 img-grid 图层",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "图层 id 与设置后的可见性。"
+    },
+    {
+      "id": "layer_set_opacity",
+      "name": "设置图层透明度",
+      "domain": "layer",
+      "description": "设置指定图层的不透明度；仅影像图层支持，其他类型明确报 INVALID_PARAMS。",
+      "whenToUse": "用户要求某影像图层半透明、淡化或调不透明度时使用。",
+      "params": [
+        {
+          "name": "layerId",
+          "type": "string",
+          "required": true,
+          "description": "图层 id，可用 layer_list 获取"
+        },
+        {
+          "name": "opacity",
+          "type": "number",
+          "required": true,
+          "description": "不透明度，0~1"
+        }
+      ],
+      "example": "把 img-grid 图层透明度调到 0.5",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "图层 id 与设置后的不透明度。"
+    },
+    {
+      "id": "geometry_load",
+      "name": "加载几何",
+      "domain": "geometry",
+      "description": "把明确的 GeoJSON 几何或要素加载为场景中可独立管理的几何 dataSource，可带样式选项。",
+      "whenToUse": "用户或上层给出 GeoJSON 几何/要素并要求显示时使用。",
+      "params": [
+        {
+          "name": "geometryId",
+          "type": "string",
+          "required": false,
+          "description": "可选几何 id；缺省自动生成，后续用该 id 操作"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "description": "可选显示名，缺省用 geometryId"
+        },
+        {
+          "name": "geojson",
+          "type": "string",
+          "required": true,
+          "description": "GeoJSON 字符串（Geometry / Feature / FeatureCollection）"
+        },
+        {
+          "name": "options",
+          "type": "string",
+          "required": false,
+          "description": "可选 JSON 字符串样式：{markerSize,markerColor,strokeWidth,strokeColor,fillColor,clampToGround,heightReference}；heightReference 支持 CLAMP_TO_GROUND（等价 clampToGround=true）"
+        }
+      ],
+      "example": "加载一个 GeoJSON 点：{\"type\":\"Point\",\"coordinates\":[107.638,35.734]}；options={\"clampToGround\":true} 可贴地显示",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 15000,
+      "returns": "几何 id、名称、类型与要素数量；非法 GeoJSON 报 INVALID_PARAMS。"
+    },
+    {
+      "id": "terrain_height",
+      "name": "查询地形高程",
+      "domain": "terrain",
+      "description": "按经纬度采样当前地图地形高程（米），用于给图标点/标绘设置正确高度或判断地面高度。",
+      "whenToUse": "加载图标点/标绘需要贴地高度、用户问某处地面海拔，或避免几何埋在 1200m 地形下时使用；采样失败会明确报错，不返回 0 冒充。",
+      "params": [
+        {
+          "name": "lon",
+          "type": "number",
+          "required": true,
+          "description": "经度（WGS84/CGCS2000），如 107.638"
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": true,
+          "description": "纬度（WGS84/CGCS2000），如 35.734"
+        }
+      ],
+      "example": "107.638,35.734 的地面海拔是多少",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 15000,
+      "returns": "lon、lat、height（地形高程，米）、sampled=true；无地形数据或采样失败报 UPSTREAM_UNREACHABLE。"
+    },
+    {
+      "id": "geometry_remove",
+      "name": "移除几何",
+      "domain": "geometry",
+      "description": "按 geometryId 移除并销毁已加载的几何。",
+      "whenToUse": "用户要求移除某条已加载几何时使用。",
+      "params": [
+        {
+          "name": "geometryId",
+          "type": "string",
+          "required": true,
+          "description": "几何 id，可用 geometry_list 获取"
+        }
+      ],
+      "example": "移除 geometry-1",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "已移除的几何 id 与剩余数量；不存在报 INVALID_PARAMS。"
+    },
+    {
+      "id": "geometry_clear",
+      "name": "清空几何",
+      "domain": "geometry",
+      "description": "清除通过 geometry_load 加载的全部几何，不影响业务图层。",
+      "whenToUse": "用户要求清空、擦除已加载几何时使用。",
+      "params": [],
+      "example": "把加载的几何都清空",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "移除数量与剩余数量。"
+    },
+    {
+      "id": "geometry_list",
+      "name": "列出几何",
+      "domain": "geometry",
+      "description": "列出当前场景通过 geometry_load 加载的全部几何及要素数量。",
+      "whenToUse": "需要知道有哪些已加载几何或按 id 查找时使用。",
+      "params": [],
+      "example": "现在有哪些几何",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "几何摘要数组（id/name/type/entities/visible）。"
+    }
+  ]
+}

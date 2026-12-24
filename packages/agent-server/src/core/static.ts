@@ -1,5 +1,5 @@
 /**
- * 单目录静态托管：从 tools/static-server.mjs 抽出的可 import 版本。
+ * 单目录静态托管：带防穿越校验的可复用静态文件 handler。
  * 只做「读文件 + MIME + 防穿越」，不负责 listen；gateway 与旧静态服务共用同一套规则。
  */
 import fs from "node:fs";

@@ -49,30 +49,30 @@ interface Target {
 
 const TARGETS: Target[] = [
   {
-    name: "apps/map（map-chat-server 运行时真源）",
-    specFile: "apps/map/capabilities.json",
+    name: "apps/demo 2D OpenLayers 能力（map-chat-server 运行时真源）",
+    specFile: "apps/demo/capabilities/map/capabilities.json",
     wikiFile: "apps/map-chat-server/.cap-wiki/_capability-index.json",
-    frontendFiles: [{ file: "apps/map/src/exo-map.ts", interfaceName: "ExoApi" }],
+    frontendFiles: [{ file: "apps/demo/src/exo-map.ts", interfaceName: "ExoApi" }],
     registration: {
-      file: "apps/map/src/main.ts",
+      file: "apps/demo/src/main.ts",
       pattern: /window\.exoMap\s*=\s*Object\.fromEntries\(/,
       message: "页面没有把 api 注册到 window.exoMap",
     },
     pending: [],
   },
   {
-    name: "apps/cesium-map（独立 Cesium 前端真源）",
-    specFile: "apps/cesium-map/capabilities.json",
-    wikiFile: "apps/cesium-map/.cap-wiki/_capability-index.json",
+    name: "apps/demo 3D Cesium 能力",
+    specFile: "apps/demo/capabilities/cesium/capabilities.json",
+    wikiFile: "apps/demo/.cap-wiki/cesium/_capability-index.json",
     frontendFiles: [
-      { file: "apps/cesium-map/src/exo-camera.ts", interfaceName: "ExoCesiumCamera" },
-      { file: "apps/cesium-map/src/exo-layer.ts", interfaceName: "ExoCesiumLayer" },
-      { file: "apps/cesium-map/src/exo-geometry.ts", interfaceName: "ExoCesiumGeometry" },
-      { file: "apps/cesium-map/src/exo-terrain.ts", interfaceName: "ExoCesiumTerrain" },
+      { file: "apps/demo/src/cesium/exo-camera.ts", interfaceName: "ExoCesiumCamera" },
+      { file: "apps/demo/src/cesium/exo-layer.ts", interfaceName: "ExoCesiumLayer" },
+      { file: "apps/demo/src/cesium/exo-geometry.ts", interfaceName: "ExoCesiumGeometry" },
+      { file: "apps/demo/src/cesium/exo-terrain.ts", interfaceName: "ExoCesiumTerrain" },
     ],
     registration: {
-      file: "apps/cesium-map/src/main.ts",
-      pattern: /capabilities:\s*helloCapabilities/,
+      file: "apps/demo/src/main.ts",
+      pattern: /capabilities:\s*cesiumCaps/,
       message: "页面没有把已实现能力通过 hello 自报给 bridge",
     },
     pending: CESIUM_PENDING,

@@ -1,6 +1,6 @@
 {
   "name": "@exoskeleton/capability-mcp",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -28,5 +28,6 @@
   "devDependencies": {
     "@types/ws": "^8.18.2",
     "vitest": "^4.1.10"
-  }
+  },
+  "license": "Apache-2.0"
 }

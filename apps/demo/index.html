@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>exoskeleton · 2D / 3D 地图助手 Demo</title>
+    <script>
+      window.CESIUM_BASE_URL = "/cesium/";
+    </script>
+    <link rel="stylesheet" href="/cesium/Widgets/widgets.css" />
+    <script src="./config.js"></script>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <strong>exoskeleton</strong>
+          <span>2D / 3D 地图助手 Demo</span>
+        </div>
+        <div class="modes">
+          <button type="button" data-mode="split" class="active">双屏</button>
+          <button type="button" data-mode="2d">2D</button>
+          <button type="button" data-mode="3d">3D</button>
+        </div>
+        <span id="status-2d" class="status off">○ 2D 未连接</span>
+        <span id="status-3d" class="status off">○ 3D 未连接</span>
+      </header>
+
+      <main class="workspace">
+        <section class="maps" data-mode="split" aria-label="地图">
+          <div class="map-pane pane-2d">
+            <section id="map2d" class="map" aria-label="二维地图"></section>
+            <span class="pane-label">2D · OpenLayers</span>
+          </div>
+          <div class="map-pane pane-3d">
+            <section id="map3d" class="map" aria-label="三维地图"></section>
+            <span class="pane-label">3D · Cesium</span>
+          </div>
+        </section>
+
+        <aside class="sidebar">
+          <section class="quick" aria-label="快捷能力">
+            <button type="button" data-source="map" data-cap="zoom_in" data-params='{"delta":1}'>
+              2D 放大
+            </button>
+            <button type="button" data-source="map" data-cap="locate" data-params='{"lon":116.391,"lat":39.907}'>
+              2D 定位北京
+            </button>
+            <button type="button" data-source="cesium" data-cap="camera_reset">
+              3D 复位
+            </button>
+            <button type="button" data-source="cesium" data-cap="camera_fly_to" data-params='{"target":"116.391,39.907","height":1200}'>
+              3D 飞北京
+            </button>
+          </section>
+          <div id="assistant" class="assistant"></div>
+          <section class="log-panel">
+            <h2>操作日志</h2>
+            <div id="log"></div>
+          </section>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

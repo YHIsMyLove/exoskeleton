@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import type http from "node:http";
 import type { ToolRuntime } from "@exoskeleton/capability-mcp";
-import { VoiceError, configFromEnv, createQwenVoice } from "@exoskeleton/voice-qwen";
+import { configFromEnv, createQwenVoice, VoiceError } from "@exoskeleton/voice-qwen";
 import { createHub, type Hub } from "./events.js";
 import { APP, loadSystemPrompt, MODEL, type Opencode, TURN_CONTEXT_FILE } from "./opencode.js";
 import { isAuthorized, readApiKeyHeader, resolveAuthPolicy } from "./security.js";
@@ -234,7 +234,8 @@ export function createChatApp(opencode: Opencode): ChatApp {
         try {
           const result = await voice.synthesize({
             text,
-            voice: typeof body.voice === "string" && body.voice.trim() ? body.voice.trim() : undefined,
+            voice:
+              typeof body.voice === "string" && body.voice.trim() ? body.voice.trim() : undefined,
             languageType:
               typeof body.languageType === "string" && body.languageType.trim()
                 ? body.languageType.trim()

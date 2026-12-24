@@ -175,7 +175,10 @@ export function createTdtClient(options: TdtClientOptions) {
     return text;
   }
 
-  async function requestJson(path: string, query: Record<string, string | number>): Promise<JsonRecord> {
+  async function requestJson(
+    path: string,
+    query: Record<string, string | number>,
+  ): Promise<JsonRecord> {
     const text = await request(path, query);
     try {
       const parsed: unknown = JSON.parse(text);
@@ -275,7 +278,8 @@ export function createTdtClient(options: TdtClientOptions) {
     const json = await requestJson("/geocoder", {
       ds: JSON.stringify({ keyWord: address }),
     });
-    if (json.status !== "0") throw new Error(`天地图地理编码失败：${String(json.msg ?? "未知错误")}`);
+    if (json.status !== "0")
+      throw new Error(`天地图地理编码失败：${String(json.msg ?? "未知错误")}`);
     if (!isRecord(json.location)) throw new Error("天地图地理编码响应缺少 location");
     const location = json.location;
     return {
@@ -295,7 +299,8 @@ export function createTdtClient(options: TdtClientOptions) {
       postStr: JSON.stringify({ lon, lat }),
       type: "geocode",
     });
-    if (json.status !== "0") throw new Error(`天地图逆地理编码失败：${String(json.msg ?? "未知错误")}`);
+    if (json.status !== "0")
+      throw new Error(`天地图逆地理编码失败：${String(json.msg ?? "未知错误")}`);
     if (!isRecord(json.result)) throw new Error("天地图逆地理编码响应缺少 result");
     return json.result;
   }

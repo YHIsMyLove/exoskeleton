@@ -6,7 +6,10 @@ import { describe, expect, it } from "vitest";
 import { generate } from "./generate.js";
 
 /** S1 的真实 spec：8 个能力 / 5 个域（view/layer/draw/nav/basemap）。 */
-const SPEC = join(dirname(fileURLToPath(import.meta.url)), "../../../apps/map/capabilities.json");
+const SPEC = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../apps/demo/capabilities/map/capabilities.json",
+);
 const CAPABILITY_MAX_CHARS = 400;
 const PAGE_MAX_BYTES = 2048;
 
@@ -17,7 +20,7 @@ function idsFromDomainPages(pages: string[]): string[] {
   return pages.flatMap((page) => [...page.matchAll(/^- \[([^\]]+)\] /gm)].map((m) => m[1] ?? ""));
 }
 
-describe("generate（真实 apps/map/capabilities.json 端到端）", () => {
+describe("generate（真实 Demo 2D capabilities.json 端到端）", () => {
   it("产出完整目录树，md ids ≡ json ids，全部卡预算", async () => {
     const out = await mkdtemp(join(tmpdir(), "capability-core-"));
     try {

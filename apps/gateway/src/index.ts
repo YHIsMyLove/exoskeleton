@@ -73,8 +73,8 @@ function installShutdown(server: http.Server, close?: () => void): void {
 
 async function main(): Promise<void> {
   for (const [label, dir] of [
-    ["对话页", APP.webChatDir],
-    ["地图页", APP.webMapDir],
+    ["Demo", APP.webChatDir],
+    ["Demo(备用入口)", APP.webMapDir],
   ] as const) {
     if (!fs.existsSync(path.join(dir, "index.html"))) {
       console.warn(`[gateway] ${label}构建产物缺失：${dir}（先 pnpm build），静态请求会 404`);
@@ -199,7 +199,7 @@ async function main(): Promise<void> {
 
   const shownHost = APP.host === "0.0.0.0" ? "127.0.0.1" : APP.host;
   console.log(`[gateway] http://${shownHost}:${APP.gatewayPort}`);
-  console.log(`[gateway] / 对话页 · /map/ 地图页 · /api/* 旧接口 · /bridge WS · /agui AG-UI`);
+  console.log(`[gateway] / Demo（2D + 3D + 助手） · /api/* · /bridge WS · /agui AG-UI`);
 
   // M2：registry 是唯一真源。加载失败时 /api 与 /bridge 都不启动（fail-closed），静态页仍可用。
   const firstLoad = await reloadRegistry();

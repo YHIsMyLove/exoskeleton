@@ -1,7 +1,8 @@
 {
   "name": "@exoskeleton/map-chat-server",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/app.js",
   "types": "./dist/app.d.ts",
@@ -28,7 +29,7 @@
     }
   },
   "scripts": {
-    "gen": "node -e \"process.argv.splice(2,process.argv.length,'--spec',process.env.EXO_SPEC||'../map/capabilities.json','--out',process.env.EXO_WIKI_OUT||'.cap-wiki');import('../../packages/capability-core/dist/cli.js')\"",
+    "gen": "node -e \"process.argv.splice(2,process.argv.length,'--spec',process.env.EXO_SPEC||'../demo/capabilities/map/capabilities.json','--out',process.env.EXO_WIKI_OUT||'.cap-wiki');import('../../packages/capability-core/dist/cli.js')\"",
     "check:capabilities": "tsx src/check-capabilities.ts",
     "predev": "pnpm gen",
     "dev": "tsx watch src/index.ts",

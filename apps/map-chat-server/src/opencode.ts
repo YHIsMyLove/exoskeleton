@@ -12,9 +12,9 @@ import {
   createMcpServer,
   createToolRuntime,
   loadConfig,
+  type McpAggregator,
   readCapabilityIndex,
   startBridge,
-  type McpAggregator,
   type ToolRuntime,
 } from "@exoskeleton/capability-mcp";
 import { type Config, createOpencode, type OpencodeClient } from "@opencode-ai/sdk";
@@ -53,36 +53,33 @@ export const WIKI_DIR =
 export const CAPABILITY_INDEX = path.join(WIKI_DIR, "_capability-index.json");
 /** 本轮用户原话的跨进程侧信道：子进程 MCP 读它算白名单（进程内模式用 runtime 内存值）。 */
 export const TURN_CONTEXT_FILE = path.join(WIKI_DIR, ".turn-context.txt");
-/** 必须与被服务的前端（apps/map 或 apps/cesium-map）里的 WS_URL 一致。 */
+/** 必须与被服务的前端（apps/demo）里的 WS_URL 一致。 */
 const WS_PORT = process.env.EXO_WS_PORT ?? "8099";
 
 /**
- * 模型配置：一律从环境变量读，代码里只留默认值（旧的 local-qwen 本机模型）。
- * 换模型 = 改 systemd 的 EnvironmentFile，不改代码、不重新打包。
+ * 模型配置：一律从环境变量读，按自己的 OpenAI 兼容服务填写 .env.local。
  */
-// CONFIG：默认接 127.0.0.1:9000 的 openai（your-model），不再用本机 qwen/opencode。
-// 一律从环境变量读，代码里只留默认值；换模型改 systemd EnvironmentFile，不改代码。
 const PROVIDER_ID = process.env.EXO_PROVIDER_ID ?? "openai";
 const MODEL_ID = process.env.EXO_MODEL ?? "your-model";
 const PROVIDER_NAME = process.env.EXO_PROVIDER_NAME ?? PROVIDER_ID;
 const BASE_URL = process.env.EXO_BASE_URL ?? "http://127.0.0.1:9000/v1";
-// CONFIG：密钥只从环境变量读，缺省为空，绝不硬编码；缺密钥时启动 warn（下方）。
+// 密钥只从环境变量读，缺省为空，绝不硬编码；缺密钥时启动 warn（下方）。
 const API_KEY = process.env.EXO_API_KEY ?? "";
 if (!API_KEY) {
   console.warn(
-    "[opencode] 警告：EXO_API_KEY 未设置，openai 请求将鉴权失败；请用 EnvironmentFile 注入。",
+    "[opencode] 警告：EXO_API_KEY 未设置，模型请求将鉴权失败；请配置 .env.local 或环境变量。",
   );
 }
 const CONTEXT_LIMIT = Number(process.env.EXO_CONTEXT ?? 32768);
 const OUTPUT_LIMIT = Number(process.env.EXO_MAX_OUTPUT ?? 2048);
 /**
- * CONFIG：关思考统一走 openai 的 reasoning_effort='none'（实测唯一有效）。
- * EXO_DISABLE_THINKING 默认 0：不再发 qwen 的 chat_template_kwargs.enable_thinking（openai 无效）。
+ * 关思考默认走 reasoning_effort（OpenAI 兼容服务常用；留空则不发送）。
+ * EXO_DISABLE_THINKING=1 时才发 qwen 风格的 chat_template_kwargs.enable_thinking。
  */
-const DISABLE_THINKING = process.env.EXO_DISABLE_THINKING === "1"; // 仅显式 1 才发 enable_thinking（兼容旧机）
+const DISABLE_THINKING = process.env.EXO_DISABLE_THINKING === "1";
 const REASONING_EFFORT = process.env.EXO_REASONING_EFFORT ?? "none";
 
-/** provider / model 两级共用的请求选项：openai 用 reasoning_effort 关思考，不发 enable_thinking/thinking */
+/** provider / model 两级共用的请求选项：按需带 reasoning_effort / enable_thinking */
 const REQUEST_OPTIONS = {
   ...(DISABLE_THINKING ? { chat_template_kwargs: { enable_thinking: false } } : {}),
   ...(REASONING_EFFORT ? { reasoning_effort: REASONING_EFFORT } : {}),
@@ -93,7 +90,7 @@ export const MODEL = { providerID: PROVIDER_ID, modelID: MODEL_ID } as const;
 /**
  * 能力目录直接写进系统提示（不再让模型 read 文件）。
  *
- * 2026-11-26 真机：opencode 的 read 工具在非工作目录 /opt/exoskeleton-chat/wiki 上
+ * 真机经验：opencode 的 read 工具在非工作目录的 wiki 路径上
  * 会一直 running 不返回，整轮卡死。deepseek 64k 上下文完全放得下 35 条目录，
  * 把「读 wiki → 找 id → 调工具」压成「看目录 → 直接调」，少 4~5 次工具往返。
  *
@@ -131,11 +128,12 @@ export function buildCatalog(file = process.env.EXO_CAPABILITY_INDEX ?? CAPABILI
 /**
  * 系统提示词外置文件：不参与打包/编译，每次 /api/chat 现读，改完文件即时生效（不用重启/重构建）。
  * 默认 `apps/map-chat-server/system-prompt.md`，可用 `EXO_SYSTEM_PROMPT_FILE` 指到外部路径
- * （例如服务器上的 `/opt/exoskeleton-chat/system-prompt.md`）。文件内 `{{CATALOG}}` 会被当前能力目录替换：
+ * （例如 `/opt/exoskeleton-chat/system-prompt.md`）。文件内 `{{CATALOG}}` 会被当前能力目录替换：
  * ≤80 条全量平铺，>80 条按本轮用户原话 top-k 召回（promptCatalog）。
  */
 export const SYSTEM_PROMPT_FILE =
-  process.env.EXO_SYSTEM_PROMPT_FILE?.trim() || path.join(ROOT, "apps/map-chat-server/system-prompt.md");
+  process.env.EXO_SYSTEM_PROMPT_FILE?.trim() ||
+  path.join(ROOT, "apps/map-chat-server/system-prompt.md");
 
 export function loadSystemPrompt(query = ""): string {
   let template: string;

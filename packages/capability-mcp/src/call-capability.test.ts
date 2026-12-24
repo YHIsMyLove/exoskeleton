@@ -26,7 +26,7 @@ const textOf = (reply: ToolReply): string => reply.content.map((item) => item.te
 /** 没连页面的 bridge：用来测纯校验分支（绝不能真的转发出去）。 */
 const noPageBridge: Bridge = {
   port: 0,
-  call: () => Promise.resolve({ ok: false, message: "地图页面未连接，请确认 apps/map 已打开" }),
+  call: () => Promise.resolve({ ok: false, message: "地图页面未连接，请确认 Demo 页面已打开" }),
   close: () => Promise.resolve(),
 };
 
@@ -161,7 +161,7 @@ describe("call_capability", () => {
 
     const page = await connectPage(bridge.port, (raw) => {
       const req = raw as { id: string; name: string; params: Record<string, unknown> };
-      // 模拟 apps/map：收到请求就调 window.exoMap[name](params)，回传同 id
+      // 模拟 Demo 页面：收到请求就调 window.exoMap[name](params)，回传同 id
       expect(req.name).toBe("camera_zoom_in");
       expect(req.params).toEqual({ delta: 2 });
       page.send(
@@ -332,7 +332,7 @@ describe("call_capability", () => {
     })) as ToolReply;
 
     expect(reply.isError).toBe(true);
-    expect(textOf(reply)).toBe("地图页面未连接，请确认 apps/map 已打开");
+    expect(textOf(reply)).toBe("地图页面未连接，请确认 Demo 页面已打开");
   });
 
   it("超时：页面不回执时按 EXO_WS_TIMEOUT_MS 返回 isError", async () => {
@@ -400,7 +400,7 @@ describe("call_capability", () => {
       arguments: { id: "camera_zoom_in", params: {} },
     })) as ToolReply;
     expect(second.isError).toBe(true);
-    expect(textOf(second)).toBe("地图页面未连接，请确认 apps/map 已打开");
+    expect(textOf(second)).toBe("地图页面未连接，请确认 Demo 页面已打开");
     expect(hits1).toEqual([]);
   });
 

@@ -1,8 +1,8 @@
 # @exoskeleton/capability-mcp
 
 单工具的 stdio MCP server：对外只暴露 `call_capability(id, params)`。执行后端不是 HTTP，
-而是一个 WS server —— 把请求转给已连接的 `apps/map` 页面，由页面调 `window.exoMap[id](params)`
-并回传 `{id, ok, result, message}`。
+而是一个 WS server —— 把请求转给已连接的 `apps/demo` 页面，由页面调 `window.exoMap[id](params)`
+或 Cesium 能力函数并回传 `{id, ok, result, message}`。
 
 ```bash
 pnpm --filter @exoskeleton/capability-mcp build
@@ -20,7 +20,7 @@ EXO_CAPABILITY_INDEX=<wiki 目录>/_capability-index.json node packages/capabili
 | `EXO_TURN_CONTEXT_FILE` | 否 | — | 子进程模式的跨进程侧信道：读该文件作为本轮用户原话 |
 | `EXO_AUDIT_LOG` | 否 | — | `call_capability` 审计日志路径（JSON Lines）；留空写 stderr。参数里的 token/key/secret 等字段脱敏为 `[REDACTED]` |
 | `EXO_RATE_LIMIT_PER_MINUTE` | 否 | `60` | 每会话每分钟调用上限；无会话时按来源计数，超限返回 `RATE_LIMITED` |
-| `EXO_WS_PORT` | 否 | `8099` | WS server 端口，须与 `apps/map` 的 WS_URL 一致 |
+| `EXO_WS_PORT` | 否 | `8099` | 独立运行时的 WS server 端口；gateway 内嵌时走同端口 `/bridge` |
 | `EXO_WS_HOST` | 否 | `EXO_HOST` → `127.0.0.1` | WS 监听地址；非回环地址必须配握手令牌，否则拒绝启动 |
 | `EXO_SERVER_API_KEY` / `EXO_API_KEY` | 非本机必填 | — | WS 握手令牌；绝不写日志、不进回包 |
 | `EXO_WS_ORIGINS` | 否 | — | Origin 白名单（逗号分隔）；留空只放行本机回环来源，外部页面必须显式列出 |

@@ -1,17 +1,26 @@
 #!/usr/bin/env node
 import { pathToFileURL } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import {
-  composeBridge,
-  createMcpAggregatorFromEnv,
-  type McpAggregator,
-} from "./aggregate.js";
+import { composeBridge, createMcpAggregatorFromEnv, type McpAggregator } from "./aggregate.js";
 import { startBridge } from "./bridge.js";
 import { readCapabilityIndex } from "./capability-index.js";
 import { loadConfig } from "./config.js";
 import { createMcpServer } from "./server.js";
 import { createToolRuntime } from "./tool.js";
 
+// 供 in-process 托管（方案 A）直接 import：本文件被 import 时不得有任何副作用
+export {
+  type AggregateConfig,
+  type AggregateServerConfig,
+  composeBridge,
+  createAggregatorFromClients,
+  createMcpAggregator,
+  createMcpAggregatorFromEnv,
+  loadAggregateConfig,
+  type McpAggregator,
+  type McpToolClient,
+  parseAggregateConfig,
+} from "./aggregate.js";
 export {
   AUDIT_SCHEMA_VERSION,
   type AuditActor,
@@ -30,21 +39,12 @@ export {
   summarizeParams,
 } from "./audit.js";
 export type { Bridge, LiveBridge, PageInfo, PageReply } from "./bridge.js";
-// 供 in-process 托管（方案 A）直接 import：本文件被 import 时不得有任何副作用
-export {
-  type AggregateConfig,
-  type AggregateServerConfig,
-  composeBridge,
-  createAggregatorFromClients,
-  createMcpAggregator,
-  createMcpAggregatorFromEnv,
-  loadAggregateConfig,
-  type McpAggregator,
-  type McpToolClient,
-  parseAggregateConfig,
-} from "./aggregate.js";
 export { startBridge } from "./bridge.js";
-export { type CapabilityIndex, type CapabilityIndexEntry, readCapabilityIndex } from "./capability-index.js";
+export {
+  type CapabilityIndex,
+  type CapabilityIndexEntry,
+  readCapabilityIndex,
+} from "./capability-index.js";
 export { type CapabilityConfig, ConfigError, type KindTimeouts, loadConfig } from "./config.js";
 export {
   createRateLimiter,

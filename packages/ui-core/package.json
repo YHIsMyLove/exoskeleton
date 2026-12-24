@@ -1,6 +1,6 @@
 {
   "name": "@exoskeleton/ui-core",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -24,5 +24,6 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "vitest": "^4.1.10"
-  }
+  },
+  "license": "Apache-2.0"
 }

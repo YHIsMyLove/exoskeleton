@@ -44,11 +44,15 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "tdt_addr_to_geocode",
-    description: "天地图地理编码：把完整地址解析为经纬度（CGCS2000/WGS84），返回 lon、lat、score、level。",
+    description:
+      "天地图地理编码：把完整地址解析为经纬度（CGCS2000/WGS84），返回 lon、lat、score、level。",
     inputSchema: {
       type: "object",
       properties: {
-        address: { type: "string", description: "待解析的完整地址，如「北京市海淀区朔州西路」" },
+        address: {
+          type: "string",
+          description: "待解析的完整地址，如「北京市海淀区中关村大街」",
+        },
       },
       required: ["address"],
     },
@@ -85,7 +89,8 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "tdt_bus_plan",
-    description: "天地图公交路线规划：按起点、终点坐标查询公交/地铁换乘线路；返回 resultCode（0=正常）与 results 线路列表。",
+    description:
+      "天地图公交路线规划：按起点、终点坐标查询公交/地铁换乘线路；返回 resultCode（0=正常）与 results 线路列表。",
     inputSchema: {
       type: "object",
       properties: {

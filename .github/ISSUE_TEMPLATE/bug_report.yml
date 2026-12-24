@@ -1,0 +1,41 @@
+name: Bug Report / 缺陷报告
+description: 报告可复现的问题
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题描述
+      description: 实际发生了什么？期望是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 运行 pnpm build && pnpm start
+        2. 打开 http://127.0.0.1:4097/
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: 环境
+      placeholder: "OS / Node / pnpm / opencode 版本 / 浏览器"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图
+      description: 请先脱敏，不要贴出密钥、token、内网地址。
+      render: text
+  - type: checkboxes
+    id: secret
+    attributes:
+      label: 确认
+      options:
+        - label: 我已确认内容不包含真实密钥、token 或个人敏感信息
+          required: true

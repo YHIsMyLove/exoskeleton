@@ -41,7 +41,7 @@
 ```ts
 import { loadSpec, validateSpec } from "@exoskeleton/capability-spec";
 
-const result = loadSpec("apps/map/capabilities.json");
+const result = loadSpec("apps/demo/capabilities/map/capabilities.json");
 if (result.ok) console.log(result.spec.capabilities.length);
 else console.error(result.errors);
 

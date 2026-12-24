@@ -32,10 +32,7 @@ export interface AggregateConfig {
 /** 聚合器只需要的最小 MCP client 面（测试可注入替代实现）。 */
 export interface McpToolClient {
   listTools(): Promise<{ tools: Tool[] }>;
-  callTool(params: {
-    name: string;
-    arguments?: Record<string, unknown>;
-  }): Promise<CallToolResult>;
+  callTool(params: { name: string; arguments?: Record<string, unknown> }): Promise<CallToolResult>;
   close(): Promise<void>;
 }
 
@@ -69,7 +66,10 @@ export function parseAggregateConfig(raw: unknown): AggregateConfig {
     if (command !== undefined && (typeof command !== "string" || command.trim() === "")) {
       throw new ConfigError(`MCP 聚合配置 servers.${name}.command 必须是非空字符串`);
     }
-    if (args !== undefined && (!Array.isArray(args) || args.some((arg) => typeof arg !== "string"))) {
+    if (
+      args !== undefined &&
+      (!Array.isArray(args) || args.some((arg) => typeof arg !== "string"))
+    ) {
       throw new ConfigError(`MCP 聚合配置 servers.${name}.args 必须是字符串数组`);
     }
     if (
@@ -102,7 +102,9 @@ export function parseAggregateConfig(raw: unknown): AggregateConfig {
 }
 
 /** 从 env.EXO_MCP_AGGREGATE_CONFIG 读配置；未配置返回 undefined。 */
-export function loadAggregateConfig(env: NodeJS.ProcessEnv = process.env): AggregateConfig | undefined {
+export function loadAggregateConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): AggregateConfig | undefined {
   const file = env.EXO_MCP_AGGREGATE_CONFIG?.trim();
   if (!file) return undefined;
   let raw: unknown;
@@ -171,7 +173,11 @@ export async function createAggregatorFromClients(
           return { ok: true, result: null, message: `来自 MCP ${route.server} 的 ${id}` };
         }
         try {
-          return { ok: true, result: JSON.parse(text), message: `来自 MCP ${route.server} 的 ${id}` };
+          return {
+            ok: true,
+            result: JSON.parse(text),
+            message: `来自 MCP ${route.server} 的 ${id}`,
+          };
         } catch {
           return { ok: true, result: text, message: `来自 MCP ${route.server} 的 ${id}` };
         }

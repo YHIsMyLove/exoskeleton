@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint, typecheck, build and test
+        shell: pwsh
+        run: |
+          pnpm lint
+          pnpm typecheck
+          pnpm build
+          pnpm test
+
+      - name: Build offline package
+        shell: pwsh
+        run: |
+          $ocPrefix = Join-Path $env:RUNNER_TEMP "oc1193"
+          npm i opencode-ai@1.19.3 --prefix $ocPrefix
+          $ocBin = Join-Path $ocPrefix "node_modules\opencode-ai\bin"
+          pwsh -File tools\pack-offline.ps1 -SkipBuild -OpenCodeBinDir $ocBin -OutRoot dist-offline
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag already exists, uploading assets"
+          } else {
+            gh release create $tag --generate-notes --title "exoskeleton $tag"
+          }
+          Get-ChildItem dist-offline\exoskeleton-demo-*.zip* | ForEach-Object {
+            gh release upload $tag $_.FullName --clobber
+          }

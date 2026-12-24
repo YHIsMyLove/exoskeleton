@@ -1,12 +1,10 @@
-// 一键启动：默认只起 gateway（单进程单端口 4097，静态页 + /api + /bridge）。
-// EXO_LEGACY_LAUNCH=1 回滚到旧多端口：静态页（地图 5175 / 对话 5176）+ 后端（4098，WS 8099）。
-// 配置统一读包根 exo.config.json；env 仍可覆盖（见 docs/deployment.md 的开关表）。
+// 一键启动：起 gateway（单进程单端口 4097，静态页 + /api + /agui + /bridge）。
+// 配置统一读包根 exo.config.json；env 仍可覆盖（见 docs/configuration.md）。
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { startStaticServer } from "./static-server.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const configFile = process.env.EXO_CONFIG_FILE?.trim() || path.join(ROOT, "exo.config.json");
@@ -17,30 +15,13 @@ if (!fs.existsSync(configFile)) {
 }
 const config = JSON.parse(fs.readFileSync(configFile, "utf8"));
 
-const legacyLaunch = process.env.EXO_LEGACY_LAUNCH === "1";
 const gatewayPort = Number(
   process.env.EXO_PORT ?? config.gateway?.port ?? config.server?.port ?? 4097,
 );
-const serverPort = Number(config.server?.port ?? 4098);
 const host = process.env.EXO_HOST ?? config.gateway?.host ?? config.server?.host ?? "127.0.0.1";
-const mapPort = Number(config.frontend?.mapPort ?? 5175);
-const chatPort = Number(config.frontend?.chatPort ?? 5176);
 /** /api/health 就绪等待上限；opencode + MCP 冷启动通常 5–20s。 */
 const startTimeoutMs = Number(process.env.EXO_START_TIMEOUT_MS ?? 120_000);
-
-/** 静态页根目录：显式 env 最优先，其次包内/开发树的 apps/*\/dist。 */
-const pick = (envName, packed, source) => {
-  const explicit = process.env[envName]?.trim();
-  if (explicit) return path.resolve(ROOT, explicit);
-  const packedPath = path.join(ROOT, packed);
-  if (fs.existsSync(path.join(packedPath, "index.html"))) return packedPath;
-  return path.join(ROOT, source);
-};
-
-const mapRoot = pick("EXO_WEB_MAP_DIR", "web/map", "apps/map/dist");
-const chatRoot = pick("EXO_WEB_CHAT_DIR", "web/chat", "apps/map-chat/dist");
 const gatewayEntry = path.join(ROOT, "apps/gateway/dist/index.js");
-const serverEntry = path.join(ROOT, "apps/map-chat-server/dist/index.js");
 
 const open = process.argv.includes("--open");
 const children = [];
@@ -66,7 +47,7 @@ async function main() {
   // 先用 capabilities.json 重新生成 wiki：改了能力清单，重启即生效
   const spec = path.resolve(
     ROOT,
-    process.env.EXO_SPEC ?? config.capabilities?.specFile ?? "apps/map/capabilities.json",
+    process.env.EXO_SPEC ?? config.capabilities?.specFile ?? "apps/demo/capabilities/map/capabilities.json",
   );
   const wiki = path.resolve(
     ROOT,
@@ -82,7 +63,6 @@ async function main() {
     process.exit(1);
   }
 
-  if (legacyLaunch) return startLegacy();
   return startGateway();
 }
 
@@ -99,55 +79,22 @@ async function startGateway() {
   const health = await waitHealthy(gatewayPort, host, startTimeoutMs);
 
   const shownHost = host === "0.0.0.0" ? "127.0.0.1" : host;
-  const chatUrl = `http://${shownHost}:${gatewayPort}/`;
-  const mapUrl = `http://${shownHost}:${gatewayPort}/map/`;
+  const demoUrl = `http://${shownHost}:${gatewayPort}/`;
   console.log(
     [
       "",
       "  exoskeleton · 单端口 gateway（已就绪）",
-      `  对话页   ${chatUrl}`,
-      `  地图页   ${mapUrl}`,
+      `  Demo     ${demoUrl}`,
       `  能力桥   ws://${shownHost}:${gatewayPort}/bridge`,
       `  健康     ${JSON.stringify(health)}`,
       `  配置     ${configFile}`,
-      `  回滚     设 EXO_LEGACY_LAUNCH=1 走旧多端口`,
       "",
       "  Ctrl+C 停止全部进程。",
       "",
     ].join("\n"),
   );
 
-  if (open) {
-    void openBrowser(chatUrl);
-    void openBrowser(mapUrl);
-  }
-}
-
-async function startLegacy() {
-  const mapSrv = await startStaticServer({ root: mapRoot, port: mapPort, host, label: "地图页" });
-  const chatSrv = await startStaticServer({ root: chatRoot, port: chatPort, host, label: "对话页" });
-  spawnChild(serverEntry, {}, "server");
-  installSignals();
-
-  console.log(
-    [
-      "",
-      "  exoskeleton · 旧多端口（EXO_LEGACY_LAUNCH=1）",
-      `  地图页   ${mapSrv.url}`,
-      `  对话页   ${chatSrv.url}`,
-      `  后端     http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${serverPort}  (WS ${config.ws?.port ?? 8099})`,
-      `  配置     ${configFile}`,
-      "",
-      "  Ctrl+C 停止全部进程。",
-      "",
-    ].join("\n"),
-  );
-
-  if (open) {
-    await waitHealthy(serverPort, host, startTimeoutMs).catch(() => {});
-    void openBrowser(mapSrv.url);
-    void openBrowser(chatSrv.url);
-  }
+  if (open) void openBrowser(demoUrl);
 }
 
 function installSignals() {

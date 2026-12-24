@@ -12,8 +12,6 @@
     { "path": "packages/ui-core" },
     { "path": "packages/ui-vue" },
     { "path": "packages/cli" },
-    { "path": "apps/bench" },
-    { "path": "apps/chat-server" },
     { "path": "apps/map-chat-server" },
     { "path": "apps/gateway" }
   ]

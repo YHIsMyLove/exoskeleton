@@ -1,0 +1,188 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  font:
+    13px / 1.5 system-ui,
+    sans-serif;
+  color: #1f2328;
+  background: #f6f8fa;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  background: #ffffff;
+  border-bottom: 1px solid #d0d7de;
+}
+
+.brand {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.brand span {
+  color: #59636e;
+  font-size: 12px;
+}
+
+.modes {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.modes button,
+.quick button {
+  padding: 4px 10px;
+  font: inherit;
+  color: #1f2328;
+  cursor: pointer;
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+}
+
+.modes button.active {
+  color: #ffffff;
+  background: #0969da;
+  border-color: #0969da;
+}
+
+.status {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.status.on {
+  color: #1a7f37;
+}
+
+.status.off {
+  color: #cf222e;
+}
+
+.workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.maps {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 1fr;
+  min-width: 0;
+}
+
+.maps[data-mode="2d"] {
+  grid-template-columns: 1fr;
+}
+
+.maps[data-mode="2d"] .pane-3d,
+.maps[data-mode="3d"] .pane-2d {
+  display: none;
+}
+
+.map-pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid #d0d7de;
+}
+
+.map-pane:last-child {
+  border-right: 0;
+}
+
+.map {
+  position: absolute;
+  inset: 0;
+}
+
+.pane-label {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 2;
+  padding: 2px 6px;
+  color: #ffffff;
+  font-size: 11px;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 380px;
+  padding: 10px;
+  overflow: hidden;
+  background: #ffffff;
+  border-left: 1px solid #d0d7de;
+}
+
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.assistant {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+}
+
+.log-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: 34%;
+  min-height: 80px;
+  overflow: hidden;
+}
+
+.log-panel h2 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: #59636e;
+}
+
+#log {
+  flex: 1;
+  padding: 6px 8px;
+  overflow: auto;
+  font:
+    11px / 1.5 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+}
