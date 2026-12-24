@@ -23,7 +23,7 @@ export {
   type ToolRuntime,
 } from "./tool.js";
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const config = loadConfig();
   const index = readCapabilityIndex(config.indexFile, { allowUnindexed: config.allowUnindexed });
   // 协议参数从 config 注入；只改这一行接线，不改任何既有行为
