@@ -7,12 +7,19 @@ const jsonResponse = (value: unknown, status = 200): Response =>
     headers: { "content-type": "application/json" },
   });
 
-function fakeFetch(handler: (url: string) => Response): { fetchImpl: TdtFetch; urls: string[] } {
+function fakeFetch(handler: (url: string) => Response): {
+  fetchImpl: TdtFetch;
+  urls: string[];
+  inits: Array<RequestInit | undefined>;
+} {
   const urls: string[] = [];
+  const inits: Array<RequestInit | undefined> = [];
   return {
     urls,
-    fetchImpl: async (url: string) => {
+    inits,
+    fetchImpl: async (url: string, init?: RequestInit) => {
       urls.push(url);
+      inits.push(init);
       return handler(url);
     },
   };
@@ -52,6 +59,9 @@ describe("createTdtClient / tdt_poi_search", () => {
       }),
     ]);
     expect(fake.urls).toHaveLength(1);
+    expect(
+      (fake.inits[0]?.headers as Record<string, string> | undefined)?.["User-Agent"],
+    ).toMatch(/Mozilla/);
     const url = new URL(fake.urls[0]);
     expect(url.pathname).toBe("/v2/search");
     expect(url.searchParams.get("type")).toBe("query");

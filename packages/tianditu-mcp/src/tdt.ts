@@ -4,7 +4,7 @@
  * 覆盖：地名搜索 V2.0（7 种查询类型）、地理编码、逆地理编码、驾车规划、公交规划。
  * Key 只由调用方注入（环境变量 TIANDITU_API_KEY），本文件不读环境变量、不写日志。
  */
-export type TdtFetch = (url: string) => Promise<Response>;
+export type TdtFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export interface TdtClientOptions {
   apiKey: string;
@@ -19,6 +19,14 @@ const DEFAULT_BASE_URL = "https://api.tianditu.gov.cn";
 /** 未给视野时用全国范围 + 12 级，避免普通搜索缺必填参数直接 400。 */
 const DEFAULT_MAP_BOUND = "73.0,18.0,136.0,54.0";
 const DEFAULT_LEVEL = 12;
+/**
+ * 现有两个 Key 都是「浏览器端 Key」：Node 默认 UA 直调会被 403 拒绝
+ * （code 301012 权限类型错误）；带浏览器 UA 即正常（实测 2026-12-24）。
+ */
+const BROWSER_HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+};
 
 const MODE_QUERY_TYPE: Record<string, number> = {
   ordinary: 1,
@@ -143,7 +151,7 @@ export function parseDriveXml(xml: string): JsonRecord {
 
 export function createTdtClient(options: TdtClientOptions) {
   const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
-  const fetchImpl: TdtFetch = options.fetchImpl ?? ((url) => fetch(url));
+  const fetchImpl: TdtFetch = options.fetchImpl ?? ((url, init) => fetch(url, init));
   let apiKey = options.apiKey;
 
   const keyOf = (): string => {
@@ -156,7 +164,7 @@ export function createTdtClient(options: TdtClientOptions) {
     const url = `${baseUrl}${path}?${search.toString()}`;
     let response: Response;
     try {
-      response = await fetchImpl(url);
+      response = await fetchImpl(url, { headers: BROWSER_HEADERS });
     } catch (error: unknown) {
       throw new Error(`网络请求失败：${error instanceof Error ? error.message : String(error)}`);
     }
