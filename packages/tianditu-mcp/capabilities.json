@@ -1,0 +1,215 @@
+{
+  "name": "天地图 Web 服务能力",
+  "version": "1.0",
+  "capabilities": [
+    {
+      "id": "tdt_poi_search",
+      "name": "天地图地名搜索",
+      "domain": "tianditu",
+      "description": "天地图地名搜索 V2.0：按关键词检索 POI，覆盖普通、地名、视野内、周边、多边形、行政区划区域、数据分类、统计八种查询模式。返回名称、地址、经纬度、类型及统计信息。",
+      "whenToUse": "用户要找地名、学校、医院、商铺等 POI 坐标，按周边/行政区/多边形/分类搜地点，或做 POI 统计时使用。只查候选，不动地图。",
+      "params": [
+        {
+          "name": "keyword",
+          "type": "string",
+          "required": true,
+          "description": "搜索关键字，如「庆化实验学校」「医院」"
+        },
+        {
+          "name": "mode",
+          "type": "string",
+          "required": false,
+          "enum": ["ordinary", "place", "view", "around", "polygon", "division", "category", "statistics"],
+          "description": "查询类型，缺省 ordinary：ordinary 普通搜索 / place 地名搜索 / view 视野内搜索 / around 周边搜索 / polygon 多边形搜索 / division 行政区划区域搜索 / category 数据分类搜索 / statistics 统计搜索"
+        },
+        {
+          "name": "mapBound",
+          "type": "string",
+          "required": false,
+          "description": "查询范围「minx,miny,maxx,maxy」；ordinary/place 未传默认全国范围"
+        },
+        {
+          "name": "level",
+          "type": "number",
+          "required": false,
+          "description": "查询级别 1-18；ordinary/place/view 缺省 12"
+        },
+        {
+          "name": "pointLonlat",
+          "type": "string",
+          "required": false,
+          "description": "周边搜索中心点「经度,纬度」，around 模式必填"
+        },
+        {
+          "name": "queryRadius",
+          "type": "number",
+          "required": false,
+          "description": "周边搜索半径（米），around 模式必填，最大 10000"
+        },
+        {
+          "name": "polygon",
+          "type": "string",
+          "required": false,
+          "description": "多边形范围「lon1,lat1;lon2,lat2;lon3,lat3」，polygon 模式必填"
+        },
+        {
+          "name": "specify",
+          "type": "string",
+          "required": false,
+          "description": "行政区划国标码（9 位，如 156621000），division/category/statistics 模式必填"
+        },
+        {
+          "name": "dataTypes",
+          "type": "string",
+          "required": false,
+          "description": "分类名称或分类编码，多个用英文逗号分隔"
+        },
+        {
+          "name": "show",
+          "type": "number",
+          "required": false,
+          "description": "1=基本信息，2=详细信息"
+        },
+        {
+          "name": "start",
+          "type": "number",
+          "required": false,
+          "description": "起始位置，缺省 0"
+        },
+        {
+          "name": "count",
+          "type": "number",
+          "required": false,
+          "description": "返回条数，缺省 10，最大 300"
+        }
+      ],
+      "example": "搜索「庆化实验学校」，mode=ordinary",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 15000,
+      "returns": "total 总数、items 候选（name/address/lonlat/lon/lat/poiType/typeName 等）、prompt 提示、statistics/area/lineData（对应模式）；接口错误明确报错。"
+    },
+    {
+      "id": "tdt_addr_to_geocode",
+      "name": "天地图地理编码",
+      "domain": "tianditu",
+      "description": "把完整地址解析为经纬度（CGCS2000/WGS84），返回 lon、lat、score、level。",
+      "whenToUse": "用户给出详细地址要查坐标，或需要把地址转换为经纬度再调用地图能力时使用。",
+      "params": [
+        {
+          "name": "address",
+          "type": "string",
+          "required": true,
+          "description": "待解析的完整地址，如「北京市海淀区朔州西路」"
+        }
+      ],
+      "example": "地理编码「北京市海淀区朔州西路」",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 15000,
+      "returns": "lon、lat、score 置信度（0-100）、level 匹配级别、keyWord。"
+    },
+    {
+      "id": "tdt_geocode_to_addr",
+      "name": "天地图逆地理编码",
+      "domain": "tianditu",
+      "description": "根据经纬度查询对应地址描述、所在行政区划、道路与附近 POI。",
+      "whenToUse": "用户问某个坐标/位置是什么地方、属于哪个区、附近有什么时使用。",
+      "params": [
+        {
+          "name": "lon",
+          "type": "number",
+          "required": true,
+          "description": "经度"
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": true,
+          "description": "纬度"
+        }
+      ],
+      "example": "107.64224,35.7362 这里是哪里",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 15000,
+      "returns": "formatted_address 格式化地址、addressComponent（省市区/道路/附近 POI）与 location。"
+    },
+    {
+      "id": "tdt_drive_plan",
+      "name": "天地图驾车路线规划",
+      "domain": "tianditu",
+      "description": "按起点、终点坐标规划驾车路线，返回距离、耗时与分段导航指令，可带途经点。",
+      "whenToUse": "用户要求规划驾车路线、查两地开车距离/时间、途经某地时使用。",
+      "params": [
+        {
+          "name": "origin",
+          "type": "string",
+          "required": true,
+          "description": "起点「经度,纬度」"
+        },
+        {
+          "name": "destination",
+          "type": "string",
+          "required": true,
+          "description": "终点「经度,纬度」"
+        },
+        {
+          "name": "style",
+          "type": "string",
+          "required": false,
+          "enum": ["fastest", "shortest", "avoid_highway", "walking"],
+          "description": "路线策略，缺省 fastest"
+        },
+        {
+          "name": "midpoints",
+          "type": "string",
+          "required": false,
+          "description": "途经点「经度,纬度;经度,纬度」，最多 10 个"
+        }
+      ],
+      "example": "从 107.638,35.734 驾车到 107.63527,35.70127",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 20000,
+      "returns": "origin/destination、distanceKm 总距离、durationSeconds 总耗时、routes 分段导航（strguide/streetName/nextStreetName/tollStatus/turnlatlon）、mapInfo。"
+    },
+    {
+      "id": "tdt_bus_plan",
+      "name": "天地图公交路线规划",
+      "domain": "tianditu",
+      "description": "按起点、终点坐标查询公交/地铁换乘方案；返回 resultCode（0=正常）与 results 线路列表。",
+      "whenToUse": "用户要求查公交、地铁、换乘路线时使用。",
+      "params": [
+        {
+          "name": "origin",
+          "type": "string",
+          "required": true,
+          "description": "起点「经度,纬度」"
+        },
+        {
+          "name": "destination",
+          "type": "string",
+          "required": true,
+          "description": "终点「经度,纬度」"
+        },
+        {
+          "name": "linetype",
+          "type": "string",
+          "required": false,
+          "description": "线路类型，缺省 1（较快捷），可用 2/3/4 等天地图 linetype 值"
+        }
+      ],
+      "example": "查从 107.638,35.734 到 107.63527,35.70127 的公交",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 20000,
+      "returns": "resultCode、message 说明、results 换乘方案（各分段线路、站点、距离、时间）。"
+    }
+  ]
+}

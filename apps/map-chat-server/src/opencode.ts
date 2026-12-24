@@ -4,11 +4,14 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  composeBridge,
+  createMcpAggregatorFromEnv,
   createMcpServer,
   createToolRuntime,
   loadConfig,
   readCapabilityIndex,
   startBridge,
+  type McpAggregator,
   type ToolRuntime,
 } from "@exoskeleton/capability-mcp";
 import { type Config, createOpencode, type OpencodeClient } from "@opencode-ai/sdk";
@@ -158,11 +161,19 @@ export async function startMcpHost(): Promise<{
   process.env.EXO_TURN_CONTEXT_FILE ??= TURN_CONTEXT_FILE;
   const config = loadConfig();
   const index = readCapabilityIndex(config.indexFile, { allowUnindexed: config.allowUnindexed });
-  const bridge = await startBridge(config.port, config.timeoutMs, {
+  const pageBridge = await startBridge(config.port, config.timeoutMs, {
     index,
     kindTimeouts: config.kindTimeouts,
     maxCallTimeoutMs: config.maxCallTimeoutMs,
   });
+  let aggregator: McpAggregator | undefined;
+  try {
+    aggregator = await createMcpAggregatorFromEnv();
+  } catch (error: unknown) {
+    await pageBridge.close();
+    throw error;
+  }
+  const bridge = composeBridge(pageBridge, aggregator);
   const runtime = createToolRuntime(bridge, index);
   const { StreamableHTTPServerTransport } = await import(
     "@modelcontextprotocol/sdk/server/streamableHttp.js"
@@ -192,7 +203,9 @@ export async function startMcpHost(): Promise<{
     host.listen(0, MCP_HOST, resolve);
   });
   const port = (host.address() as net.AddressInfo).port;
-  process.stderr.write(`[map-chat-server] mcp=${MCP_HOST}:${port} ws=${bridge.port}\n`);
+  process.stderr.write(
+    `[map-chat-server] mcp=${MCP_HOST}:${port} ws=${bridge.port} mcp_tools=${aggregator ? aggregator.toolNames().length : 0}\n`,
+  );
   return {
     url: `http://${MCP_HOST}:${port}/mcp`,
     runtime,
@@ -251,6 +264,12 @@ export async function startOpencode(): Promise<Opencode> {
               EXO_CAPABILITY_INDEX: CAPABILITY_INDEX,
               EXO_WS_PORT: WS_PORT,
               EXO_TURN_CONTEXT_FILE: TURN_CONTEXT_FILE,
+              ...(process.env.EXO_MCP_AGGREGATE_CONFIG
+                ? { EXO_MCP_AGGREGATE_CONFIG: process.env.EXO_MCP_AGGREGATE_CONFIG }
+                : {}),
+              ...(process.env.TIANDITU_API_KEY
+                ? { TIANDITU_API_KEY: process.env.TIANDITU_API_KEY }
+                : {}),
             },
             enabled: true,
           },
