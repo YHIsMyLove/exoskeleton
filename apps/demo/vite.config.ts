@@ -15,6 +15,7 @@ export default defineConfig({
       "/api": "http://127.0.0.1:4097",
       "/agui": "http://127.0.0.1:4097",
       "/bridge": { target: "ws://127.0.0.1:4097", ws: true },
+      "/voice": { target: "ws://127.0.0.1:4097", ws: true },
     },
   },
 });

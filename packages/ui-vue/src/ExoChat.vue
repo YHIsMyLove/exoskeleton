@@ -15,7 +15,7 @@ import {
   t,
 } from "@exoskeleton/ui-core";
 import { computed, ref } from "vue";
-import { useExoChat } from "./useExoChat.js";
+import { type UseExoChatReturn, useExoChat } from "./useExoChat.js";
 
 const props = withDefaults(
   defineProps<{
@@ -26,6 +26,8 @@ const props = withDefaults(
     locale?: Locale;
     title?: string;
     runTimeoutMs?: number;
+    /** 外部共享的会话实例（与语音组件共用）；传入后忽略 agent/endpoint/threadId。 */
+    chat?: UseExoChatReturn;
   }>(),
   {
     endpoint: "/agui/agent/exo/run",
@@ -34,13 +36,16 @@ const props = withDefaults(
   },
 );
 
-const agent = props.agent ?? createHttpAgent({ endpoint: props.endpoint, agentId: "exo" });
-const { state, send, approve, reject, retry, newThread } = useExoChat({
-  agent,
-  ...(props.threadId === undefined ? {} : { threadId: props.threadId }),
-  locale: props.locale,
-  ...(props.runTimeoutMs === undefined ? {} : { runTimeoutMs: props.runTimeoutMs }),
-});
+const localChat = props.chat
+  ? null
+  : useExoChat({
+      agent: props.agent ?? createHttpAgent({ endpoint: props.endpoint, agentId: "exo" }),
+      ...(props.threadId === undefined ? {} : { threadId: props.threadId }),
+      locale: props.locale,
+      ...(props.runTimeoutMs === undefined ? {} : { runTimeoutMs: props.runTimeoutMs }),
+    });
+const activeChat = (props.chat ?? localChat) as UseExoChatReturn;
+const { state, send, approve, reject, retry, newThread } = activeChat;
 
 const draft = ref("");
 const pendingApproval = computed(() => hasPendingApproval(state.value));
@@ -94,6 +99,8 @@ defineSlots<{
     label: (key: MessageKey) => string;
   }) => unknown;
   empty?: () => unknown;
+  /** 语音条等工具区域，渲染在错误条与输入框之间。 */
+  toolbar?: () => unknown;
 }>();
 </script>
 
@@ -223,6 +230,8 @@ defineSlots<{
         {{ label("action.retry") }}
       </button>
     </div>
+
+    <slot name="toolbar" />
 
     <form class="exo-chat__composer" @submit.prevent="submit">
       <textarea

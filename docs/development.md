@@ -21,7 +21,7 @@ pnpm install
 | `pnpm build` | 全 workspace 构建（`apps/demo` 会先复制 Cesium 静态资源到 `public/cesium`） |
 | `pnpm test` | 能力一致性校验 + 全 workspace 测试 |
 | `pnpm check:capabilities` | 校验 capabilities.json ↔ wiki ↔ prompt ↔ 前端注册一致 |
-| `pnpm --filter @exoskeleton/demo dev` | 启动 Demo 开发服务器（5175，代理 `/api`、`/agui`、`/bridge` 到 4097） |
+| `pnpm --filter @exoskeleton/demo dev` | 启动 Demo 开发服务器（5175，代理 `/api`、`/agui`、`/bridge`、`/voice` 到 4097） |
 | `pnpm start` | 启动单端口 gateway（先执行 `tools/start.mjs` 的 wiki 生成与就绪等待） |
 
 本地没有把 pnpm 放进 PATH 时，可用 `corepack pnpm <cmd>` 逐条执行脚本。
@@ -29,10 +29,11 @@ pnpm install
 ## 3. 模块地图
 
 - `apps/demo`：统一本地 Demo。2D 代码在 `src/exo-map.ts`，3D 代码在 `src/cesium/`，入口 `src/main.ts`，能力真源在 `capabilities/{map,cesium}/capabilities.json`。
-- `apps/gateway`：单端口网关。路由分流在 `src/routing.ts`，registry 在 `src/registry/`，审计在 `src/audit/`，AG-UI 挂载在 `src/agui/`。
+- `apps/gateway`：单端口网关。路由分流在 `src/routing.ts`，registry 在 `src/registry/`，审计在 `src/audit/`，AG-UI 挂载在 `src/agui/`，语音协议与千问 adapter 在 `src/voice/`（`/voice` WebSocket）。
 - `apps/map-chat-server`：模型后端。`src/opencode.ts` 管理 opencode 子进程与模型配置，`src/app.ts` 提供 `/api/chat`、`/api/events`、`/api/confirm`、`/api/voice/*`。
+- `packages/voice-core`：EXO Voice Protocol 消息类型、停止意图匹配、PCM/WAV 工具、任务线队列与打断状态机。
 - `packages/capability-*`：能力声明 → 校验 → 合并/索引/目录 → 运行时的公共链路。
-- `packages/ui-*` / `packages/cli`：前端组件与脚手架。
+- `packages/ui-*` / `packages/cli`：前端组件与脚手架（`ExoChat`、`ExoVoiceBar`、`useVoiceLoop`）。
 
 ## 4. 新增或修改一条地图能力
 

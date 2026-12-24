@@ -10,5 +10,5 @@
     "sourceMap": false
   },
   "include": ["src/**/*.ts", "src/**/*.vue"],
-  "references": [{ "path": "../ui-core" }]
+  "references": [{ "path": "../ui-core" }, { "path": "../voice-core" }]
 }

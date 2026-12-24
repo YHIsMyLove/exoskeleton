@@ -20,6 +20,7 @@ export interface UseExoChatOptions extends Omit<ExoChatOptions, "agent"> {
 export interface UseExoChatReturn {
   state: ShallowRef<ExoChatState>;
   send: (text: string) => Promise<void>;
+  abort: () => void;
   approve: (interruptId: string) => Promise<void>;
   reject: (interruptId: string) => Promise<void>;
   retry: () => Promise<void>;
@@ -46,6 +47,7 @@ export function useExoChat(options: UseExoChatOptions): UseExoChatReturn {
   return {
     state,
     send: (text) => chat.send(text),
+    abort: () => chat.abort(),
     approve: (interruptId) => chat.approve(interruptId),
     reject: (interruptId) => chat.reject(interruptId),
     retry: () => chat.retry(),

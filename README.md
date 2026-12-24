@@ -12,8 +12,9 @@
 - **能力即声明**：每份 `capabilities.json` 是唯一真源，自动校验、生成 wiki / 索引 / prompt 目录 / 工具视图。
 - **2D + 3D 统一 Demo**：OpenLayers 二维地图（8 条能力）与 Cesium 三维地球（19 条能力）同页协作，由 AI 助手经能力桥调用。
 - **安全默认**：三级审批（读 / 写 / 破坏性）、一次性确认 token 与回执、限流、JSONL 审计、对外 MCP 默认零工具。
-- **单进程单端口**：`apps/gateway` 在 `4097` 端口聚合静态页、`/api/*`、`/agui`（AG-UI + CopilotKit）、`/bridge` WebSocket 与 MCP host。
-- **可选扩展**：天地图 MCP 工具聚合、通义千问语音能力（ASR/TTS）。
+- **单进程单端口**：`apps/gateway` 在 `4097` 端口聚合静态页、`/api/*`、`/agui`（AG-UI + CopilotKit）、`/bridge` 能力桥、`/voice` 语音协议与 MCP host。
+- **实时语音 loop**：自有 EXO Voice Protocol + 可插拔语音 adapter（已实现千问 ASR/TTS）；双线并行（执行中说话排队）、明确“停下”或手动打断、播报时开口即停播报。
+- **可选扩展**：天地图 MCP 工具聚合。
 
 ## 架构一览
 
@@ -46,10 +47,11 @@ packages/
   core/             OpenAPI 解析与能力生成
   mcp/              宿主侧 call_api MCP（可独立使用）
   tianditu-mcp/     天地图 MCP 工具
-  ui-core/          无框架对话控制器与状态机
-  ui-vue/           Vue 3 对话组件（ExoChat）
+  ui-core/          无框架对话控制器与状态机（send / abort / 审批）
+  ui-vue/           Vue 3 组件（ExoChat、ExoVoiceBar、useVoiceLoop）
+  voice-core/       EXO Voice Protocol、停止意图、PCM 工具与任务线队列
   cli/              前端接入脚手架（exo add ui）
-  voice-qwen/       通义千问 ASR/TTS 客户端
+  voice-qwen/       通义千问 ASR/TTS 客户端（语音 adapter 后端）
 docs/               架构、开发、配置、部署文档
 tools/              启动器与离线打包脚本
 ```

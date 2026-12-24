@@ -8,6 +8,7 @@ describe("gateway 单端口分流", () => {
     expect(classifyPath("/api/events")).toBe("api");
     expect(classifyPath("/api")).toBe("api");
     expect(classifyPath("/bridge")).toBe("bridge");
+    expect(classifyPath("/voice")).toBe("voice");
     expect(classifyPath("/map")).toBe("map");
     expect(classifyPath("/map/")).toBe("map");
     expect(classifyPath("/map/assets/index.js")).toBe("map");
@@ -19,6 +20,7 @@ describe("gateway 单端口分流", () => {
   it("相似前缀不会误判（/apix、/bridge/x、/mapx）", () => {
     expect(classifyPath("/apix")).toBe("chat");
     expect(classifyPath("/bridge/x")).toBe("chat");
+    expect(classifyPath("/voice/x")).toBe("chat");
     expect(classifyPath("/mapx")).toBe("chat");
   });
 });

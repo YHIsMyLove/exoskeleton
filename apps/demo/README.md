@@ -16,7 +16,8 @@ pnpm --filter @exoskeleton/demo test
 
 - 顶部：双屏 / 2D / 3D 切换、2D 与 3D 能力桥连接状态。
 - 主区：左侧 OpenLayers 2D，右侧 Cesium 3D（静态资源走本地 `/cesium/`，不依赖外网 CDN）。
-- 侧栏：快捷能力按钮、外骨骼助手（`@exoskeleton/ui-vue` 的 `ExoChat`，走 `/agui`）、操作日志。
+- 侧栏：快捷能力按钮、外骨骼助手（`@exoskeleton/ui-vue` 的 `ExoChat` 走 `/agui`，`ExoVoiceBar` 走 `/voice` 实时语音 loop，二者共享同一会话）、操作日志。
+- 语音 loop：常驻聆听 → 本地 VAD 断句 → 网关 `/voice`（EXO Voice Protocol）→ 千问 adapter ASR/TTS；Agent 执行中普通说话排队，说“停下/取消”或点“打断”才取消当前任务；TTS 播报时用户开口即停播报。需在 `.env.local` 配置 `DASHSCOPE_API_KEY`（或 `QWEN_VOICE_API_KEY`）。
 
 ## 能力真源
 

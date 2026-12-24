@@ -21,7 +21,8 @@
 │  ├─ GET  /api/registry*       注册表查询/重载（仅本机，默认关闭重载）      │
 │  ├─ GET  /api/audit           审计查询（仅本机）                          │
 │  ├─ GET  /                    Demo 静态页（apps/demo/dist）              │
-│  └─ UPGRADE /bridge           页面能力桥（WebSocket noServer）            │
+│  ├─ UPGRADE /bridge           页面能力桥（WebSocket noServer）            │
+│  └─ UPGRADE /voice            语音协议 WS → VoiceAdapter（千问等）        │
 │                                                                         │
 │ registry → capability-index → { catalog / views / bridge / policy / audit } │
 │ chat-service → agent-runtime → opencode 子进程（宿主预装 1.19.x）          │
@@ -54,9 +55,10 @@
 | `capability-core` | `packages/capability-core` | 注册表合并、搜索、prompt 目录、wiki 生成、工具视图 |
 | `capability-mcp` | `packages/capability-mcp` | 能力桥、策略、限流、审计、MCP 服务与聚合 |
 | `agent-server` | `packages/agent-server` | opencode SDK 适配与 SSE 公共层 |
-| `ui-core` / `ui-vue` | `packages/ui-core`、`packages/ui-vue` | headless 会话状态机与 Vue 对话组件 |
+| `ui-core` / `ui-vue` | `packages/ui-core`、`packages/ui-vue` | headless 会话状态机与 Vue 对话/语音条组件 |
+| `voice-core` | `packages/voice-core` | EXO Voice Protocol、停止意图、PCM 工具、任务线队列状态机 |
 | `cli` | `packages/cli` | 前端接入脚手架 `exo add ui` |
-| `tianditu-mcp` / `voice-qwen` | `packages/*` | 可选外部扩展（天地图工具、语音客户端） |
+| `tianditu-mcp` / `voice-qwen` | `packages/*` | 可选外部扩展（天地图工具、千问语音 adapter 后端） |
 
 ## 5. 关键取舍
 
@@ -64,3 +66,4 @@
 - **能力真源唯一**：`capabilities.json` 是唯一真源，prompt 目录与工具视图都只是它的纯投影，不维护第二套 id 表。
 - **安全默认保守**：对外 MCP 零工具、未知来源 fail-closed、非本机监听强制 API Key、写/破坏性操作需要人工确认。
 - **本地 Demo 自备模型**：不内置任何线上服务地址或密钥；模型 URL / 模型名 / Key 全部由 `.env.local` 配置。
+- **语音协议自有标准**：浏览器只认 `/voice` 的 EXO Voice Protocol；语音线（常驻监听/ASR/TTS）与任务线（Agent run）解耦。执行中普通说话排队、明确“停下”或手动打断才取消当前 run；TTS 播报时用户开口即停播报。换语音实现只写服务端 `VoiceAdapter`。

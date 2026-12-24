@@ -49,6 +49,8 @@ export interface ExoChatController {
   getState(): ExoChatState;
   subscribe(listener: (state: ExoChatState) => void): () => void;
   send(text: string): Promise<void>;
+  /** 打断当前 run：取消订阅/请求、冻结流式消息、拒绝待审批，回到 idle 可立即发新命令。 */
+  abort(): void;
   /** 批准后以新 run 提交 resume；执行成功才把卡片标为 approved。 */
   approve(interruptId: string): Promise<void>;
   reject(interruptId: string): Promise<void>;
@@ -87,6 +89,8 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let lastInput: RunAgentInput | null = null;
   let destroyed = false;
+  /** 当前 execute Promise 的 resolve；abort/新 run 时必须让它收尾，避免调用方永久挂起。 */
+  let resolveActiveRun: (() => void) | null = null;
 
   const publish = (next: ExoChatState): void => {
     if (next === state) return;
@@ -110,6 +114,9 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
     subscription?.unsubscribe();
     subscription = null;
     options.agent.abortRun?.();
+    const settle = resolveActiveRun;
+    resolveActiveRun = null;
+    settle?.();
   };
 
   const buildInput = (resume?: ResumeEntry[]): RunAgentInput => ({
@@ -126,6 +133,8 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
   const execute = (input: RunAgentInput, attempt = 0): Promise<void> =>
     new Promise((resolve) => {
       cancelActiveRun();
+      const settleThisRun = (): void => resolve();
+      resolveActiveRun = settleThisRun;
       lastInput = input;
       publish({ ...state, status: "streaming", error: null });
 
@@ -136,6 +145,7 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
         if (settled) return;
         settled = true;
         clearRunTimer();
+        if (resolveActiveRun === settleThisRun) resolveActiveRun = null;
         resolve();
       };
 
@@ -146,7 +156,13 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
           retryTimer = setTimeout(
             () => {
               retryTimer = null;
-              if (!destroyed) void execute(input, attempt + 1).then(resolve, resolve);
+              if (destroyed) {
+                resolve();
+                return;
+              }
+              // 下一轮 execute 会接管 resolveActiveRun；先清空避免它取消上一轮时提前 resolve 外层
+              resolveActiveRun = null;
+              void execute(input, attempt + 1).then(resolve, resolve);
             },
             baseDelayMs * 2 ** attempt,
           );
@@ -264,6 +280,30 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
         error: null,
       });
       await execute(buildInput());
+    },
+
+    abort() {
+      if (destroyed) return;
+      const busy =
+        state.status === "streaming" ||
+        state.status === "reconnecting" ||
+        state.status === "awaiting-approval";
+      if (!busy) return;
+      cancelActiveRun();
+      publish({
+        ...state,
+        status: "idle",
+        error: null,
+        runId: null,
+        messages: state.messages.map((message) =>
+          message.role === "assistant" && message.status === "streaming"
+            ? { ...message, status: "done" as const }
+            : message,
+        ),
+        approvals: state.approvals.map((approval) =>
+          approval.status === "pending" ? { ...approval, status: "rejected" as const } : approval,
+        ),
+      });
     },
 
     approve(interruptId) {

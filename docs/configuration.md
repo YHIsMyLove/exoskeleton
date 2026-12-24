@@ -46,13 +46,19 @@
 | `EXO_MCP_AGGREGATE_CONFIG` | 空 | 外部 stdio MCP 聚合配置 JSON 路径（如天地图） |
 | `TIANDITU_API_KEY` | 空 | 天地图 MCP 工具的 API Key |
 
-## 4. 语音（可选）
+## 4. 语音（实时语音 loop）
+
+浏览器固定连网关 `/voice` WebSocket（EXO Voice Protocol），底层语音实现通过服务端 adapter 接入；当前提供千问 adapter（批量 ASR/TTS），后续接豆包/自建实时模型只需新增 adapter，不改前端协议。
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `DASHSCOPE_API_KEY` / `QWEN_VOICE_API_KEY` | 空 | 语音服务密钥；留空时 `/api/voice/*` 返回 `VOICE_NOT_CONFIGURED` |
-| `DASHSCOPE_BASE_URL` | `https://dashscope.aliyuncs.com` | DashScope 兼容端点 |
+| `EXO_VOICE_PROVIDER` | `qwen` | 服务端语音 adapter；当前实现 `qwen` |
+| `DASHSCOPE_API_KEY` / `QWEN_VOICE_API_KEY` | 空 | 语音服务密钥；留空时 `/voice` 的 `session.ready.configured=false`，页面禁用语音按钮 |
+| `DASHSCOPE_BASE_URL` / `EXO_VOICE_BASE_URL` | `https://dashscope.aliyuncs.com` | 千问默认端点根地址 |
+| `EXO_VOICE_ASR_URL` / `EXO_VOICE_TTS_URL` | 空（走 DashScope） | 自建 ASR/TTS 服务完整端点 URL |
 | `EXO_VOICE_ASR_MODEL` / `EXO_VOICE_TTS_MODEL` / `EXO_VOICE_TTS_VOICE` | `qwen3-asr-flash` / `qwen3-tts-flash` / `Cherry` | 语音模型与音色 |
+
+语音交互规则：任务执行中普通说话进入队列不打断；明确说“停下/取消/别说了”或点“打断”才取消当前任务、清队列并停播；TTS 播报时用户一开口即停播报并进入聆听。旧 `/api/voice/*` 接口仍保留可用。
 
 ## 5. `exo.config.json`
 

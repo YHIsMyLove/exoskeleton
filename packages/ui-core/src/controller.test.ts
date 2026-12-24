@@ -7,6 +7,7 @@ type Script = (input: RunAgentInput, subscriber: Subscriber<BaseEvent>) => void;
 
 class FakeAgent implements AguiAgent {
   readonly inputs: RunAgentInput[] = [];
+  aborts = 0;
   private readonly scripts: Script[];
 
   constructor(scripts: Script[]) {
@@ -19,6 +20,10 @@ class FakeAgent implements AguiAgent {
     return new Observable<BaseEvent>((subscriber) => {
       script(input, subscriber);
     });
+  }
+
+  abortRun(): void {
+    this.aborts += 1;
   }
 }
 
@@ -217,6 +222,77 @@ describe("ExoChat 控制器", () => {
     chat.newThread();
     expect(chat.getState().messages).toHaveLength(0);
     expect(chat.getState().threadId).not.toBe("thread-1");
+  });
+
+  it("abort：取消进行中的 run、冻结流式消息，并可立即发新命令", async () => {
+    const streaming: Script = (input, subscriber) => {
+      subscriber.next(started(input));
+      subscriber.next({
+        type: "TEXT_MESSAGE_START",
+        messageId: "m1",
+        role: "assistant",
+      } as BaseEvent);
+      subscriber.next({
+        type: "TEXT_MESSAGE_CONTENT",
+        messageId: "m1",
+        delta: "部分回复",
+      } as BaseEvent);
+    };
+    const secondRun: Script = (input, subscriber) => {
+      subscriber.next(started(input));
+      subscriber.next({
+        type: "TEXT_MESSAGE_START",
+        messageId: "m2",
+        role: "assistant",
+      } as BaseEvent);
+      subscriber.next({
+        type: "TEXT_MESSAGE_CONTENT",
+        messageId: "m2",
+        delta: "已定位",
+      } as BaseEvent);
+      subscriber.next({ type: "TEXT_MESSAGE_END", messageId: "m2" } as BaseEvent);
+      subscriber.next(finished(input));
+      subscriber.complete();
+    };
+    const agent = new FakeAgent([streaming, secondRun]);
+    const chat = create(agent);
+
+    const first = chat.send("放大");
+    expect(chat.getState().status).toBe("streaming");
+    chat.abort();
+    await first;
+
+    const aborted = chat.getState();
+    expect(aborted.status).toBe("idle");
+    expect(aborted.error).toBeNull();
+    expect(aborted.messages.find((message) => message.role === "assistant")).toMatchObject({
+      content: "部分回复",
+      status: "done",
+    });
+    expect(agent.aborts).toBeGreaterThan(0);
+
+    await chat.send("定位北京");
+    const secondReply = chat
+      .getState()
+      .messages.filter((message) => message.role === "assistant")
+      .at(-1);
+    // 第二轮用新 messageId（真实 AG-UI 每次 run 的 messageId 不同）
+    expect(secondReply).toMatchObject({ id: "m2", content: "已定位" });
+  });
+
+  it("abort：拒绝待审批操作，随后可以发送新命令", async () => {
+    const agent = new FakeAgent([interruptRun, textRun("新命令完成")]);
+    const chat = create(agent);
+    await chat.send("放大");
+    expect(chat.getState().status).toBe("awaiting-approval");
+
+    chat.abort();
+    const aborted = chat.getState();
+    expect(aborted.status).toBe("idle");
+    expect(aborted.approvals.every((approval) => approval.status === "rejected")).toBe(true);
+
+    await chat.send("换个底图");
+    expect(chat.getState().messages.at(-1)?.content).toBe("新命令完成");
   });
 
   it("setLocale 重新本地化当前错误", async () => {

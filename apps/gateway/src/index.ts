@@ -40,6 +40,8 @@ import {
 import { type LoadedRegistry, loadRegistry, registrySummary } from "./registry/load.js";
 import { handleRegistryRoute } from "./registry/routes.js";
 import { classifyPath } from "./routing.js";
+import { createQwenVoiceAdapter } from "./voice/qwen-adapter.js";
+import { createVoiceServer } from "./voice/server.js";
 
 const TEXT = { "content-type": "text/plain; charset=utf-8" } as const;
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
@@ -83,6 +85,8 @@ async function main(): Promise<void> {
 
   const chatStatic = createStaticHandler({ root: APP.webChatDir });
   const mapStatic = createStaticHandler({ root: APP.webMapDir, mountPath: "/map" });
+  /** 语音协议入口独立于 opencode；即使 opencode 未就绪也先可握手并返回配置状态。 */
+  const voiceServer = createVoiceServer({ adapter: createQwenVoiceAdapter(process.env) });
 
   // M3：审计唯一落点是按日 JSONL；工具层写失败时默认 fail-closed（EXO_AUDIT_FAIL_OPEN=1 可放开）。
   const auditDir = auditDirOf();
@@ -176,6 +180,7 @@ async function main(): Promise<void> {
         serveStatic(chatStatic, req, res);
         return;
       case "bridge":
+      case "voice":
         // 普通 HTTP 打到 WS 路径：明确提示 upgrade，而不是落到静态 404
         res.writeHead(426, { ...TEXT, upgrade: "websocket" }).end("upgrade required");
         return;
@@ -183,7 +188,12 @@ async function main(): Promise<void> {
   });
 
   server.on("upgrade", (req, socket, head) => {
-    if (classifyPath(pathnameOf(req)) === "bridge" && bridgeUpgrade) {
+    const kind = classifyPath(pathnameOf(req));
+    if (kind === "voice") {
+      voiceServer.handleUpgrade(req, socket, head);
+      return;
+    }
+    if (kind === "bridge" && bridgeUpgrade) {
       bridgeUpgrade(req, socket, head);
       return;
     }
@@ -199,7 +209,7 @@ async function main(): Promise<void> {
 
   const shownHost = APP.host === "0.0.0.0" ? "127.0.0.1" : APP.host;
   console.log(`[gateway] http://${shownHost}:${APP.gatewayPort}`);
-  console.log(`[gateway] / Demo（2D + 3D + 助手） · /api/* · /bridge WS · /agui AG-UI`);
+  console.log(`[gateway] / Demo（2D + 3D + 助手） · /api/* · /bridge WS · /voice WS · /agui AG-UI`);
 
   // M2：registry 是唯一真源。加载失败时 /api 与 /bridge 都不启动（fail-closed），静态页仍可用。
   const firstLoad = await reloadRegistry();
@@ -207,7 +217,7 @@ async function main(): Promise<void> {
     startupError = `registry 加载失败：${firstLoad.errors.join("；")}`;
     aguiReason = startupError;
     console.error(`[gateway] ${startupError}`);
-    installShutdown(server);
+    installShutdown(server, () => voiceServer.close());
     return;
   }
   console.log(`[gateway] registry ${JSON.stringify(registrySummary(firstLoad))}`);
@@ -227,7 +237,10 @@ async function main(): Promise<void> {
     console.log(`[gateway] opencode 就绪：${opencode.url}`);
 
     // opencode 子进程不关就会变成孤儿继续占端口，必须和 HTTP server 一起收。
-    installShutdown(server, () => opencode.close());
+    installShutdown(server, () => {
+      voiceServer.close();
+      opencode.close();
+    });
   } catch (error) {
     startupError = error instanceof Error ? error.message : String(error);
     aguiReason = startupError;
@@ -235,6 +248,7 @@ async function main(): Promise<void> {
       `[gateway] opencode 未就绪，/api/* 返回 503（/bridge 与静态页不受影响）：${startupError}`,
     );
     installShutdown(server, () => {
+      voiceServer.close();
       if (mcpHost) void mcpHost.close();
     });
   }

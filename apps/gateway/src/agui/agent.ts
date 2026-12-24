@@ -20,6 +20,8 @@ export interface AguiClient {
   session: {
     create(input?: unknown): Promise<{ data?: { id?: string } }>;
     promptAsync(input: unknown): Promise<{ error?: unknown }>;
+    /** opencode SDK 的会话中止；取消前端 run 时尽力叫停后台执行。 */
+    abort?(input: unknown): Promise<unknown>;
   };
   event: {
     subscribe(input: unknown): Promise<{ stream?: AsyncIterable<unknown> }>;
@@ -125,6 +127,7 @@ export class ExoAgent extends AbstractAgent {
   run(input: RunAgentInput): Observable<BaseEvent> {
     return new Observable<BaseEvent>((subscriber) => {
       let stopped = false;
+      let settled = false;
       const emit = (event: BaseEvent): void => {
         if (!stopped) subscriber.next(event);
       };
@@ -142,10 +145,21 @@ export class ExoAgent extends AbstractAgent {
           } as BaseEvent);
         })
         .finally(() => {
+          settled = true;
           if (!stopped) subscriber.complete();
         });
       return () => {
+        if (stopped) return;
         stopped = true;
+        if (settled) return;
+        // 前端 abort 后立刻尽力叫停 opencode 会话，避免旧任务在后台继续调工具
+        const sessionID = this.threadSessions.get(input.threadId);
+        const abort = this.options.client.session.abort;
+        if (sessionID && abort) {
+          void Promise.resolve(
+            abort.call(this.options.client.session, { path: { id: sessionID } }),
+          ).catch(() => undefined);
+        }
       };
     });
   }

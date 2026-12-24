@@ -21,7 +21,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@exoskeleton/ui-core": "workspace:*"
+    "@exoskeleton/ui-core": "workspace:*",
+    "@exoskeleton/voice-core": "workspace:*"
   },
   "peerDependencies": {
     "vue": "^3.5.0"

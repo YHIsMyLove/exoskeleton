@@ -20,10 +20,14 @@
     "@exoskeleton/capability-mcp": "workspace:*",
     "@exoskeleton/capability-spec": "workspace:*",
     "@exoskeleton/map-chat-server": "workspace:*",
-    "rxjs": "7.8.1"
+    "@exoskeleton/voice-core": "workspace:*",
+    "@exoskeleton/voice-qwen": "workspace:*",
+    "rxjs": "7.8.1",
+    "ws": "^8.18.2"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/ws": "^8.18.2",
     "vitest": "^4.1.10"
   }
 }
