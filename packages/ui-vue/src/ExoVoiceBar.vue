@@ -7,17 +7,21 @@ import { computed, onMounted } from "vue";
 import type { UseExoChatReturn } from "./useExoChat.js";
 import { useVoiceLoop } from "./voice/useVoiceLoop.js";
 
-const props = defineProps<{
-  chat: UseExoChatReturn;
-  wsUrl?: string;
-  tts?: boolean;
-  onLog?: (line: string) => void;
-}>();
+const props = withDefaults(
+  defineProps<{
+    chat: UseExoChatReturn;
+    wsUrl?: string;
+    tts?: boolean;
+    onLog?: (line: string) => void;
+  }>(),
+  // Boolean prop 缺省会被 Vue 补成 false；默认播报必须显式给 true。
+  { tts: true },
+);
 
 const loop = useVoiceLoop({
   chat: props.chat,
   ...(props.wsUrl === undefined ? {} : { wsUrl: props.wsUrl }),
-  ...(props.tts === undefined ? {} : { tts: props.tts }),
+  tts: props.tts,
   ...(props.onLog === undefined ? {} : { onLog: props.onLog }),
 });
 

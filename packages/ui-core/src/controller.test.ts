@@ -224,6 +224,35 @@ describe("ExoChat 控制器", () => {
     expect(chat.getState().threadId).not.toBe("thread-1");
   });
 
+  it("正常 run 的启动/完成不会误调 abortRun", async () => {
+    const textWithId =
+      (id: string, text: string): Script =>
+      (input, subscriber) => {
+        subscriber.next(started(input));
+        subscriber.next({
+          type: "TEXT_MESSAGE_START",
+          messageId: id,
+          role: "assistant",
+        } as BaseEvent);
+        subscriber.next({ type: "TEXT_MESSAGE_CONTENT", messageId: id, delta: text } as BaseEvent);
+        subscriber.next({ type: "TEXT_MESSAGE_END", messageId: id } as BaseEvent);
+        subscriber.next(finished(input));
+        subscriber.complete();
+      };
+    const agent = new FakeAgent([textWithId("m1", "一"), textWithId("m2", "二")]);
+    const chat = create(agent);
+
+    await chat.send("第一条");
+    await chat.send("第二条");
+
+    const lastAssistant = chat
+      .getState()
+      .messages.filter((message) => message.role === "assistant")
+      .at(-1);
+    expect(lastAssistant?.content).toBe("二");
+    expect(agent.aborts).toBe(0);
+  });
+
   it("abort：取消进行中的 run、冻结流式消息，并可立即发新命令", async () => {
     const streaming: Script = (input, subscriber) => {
       subscriber.next(started(input));

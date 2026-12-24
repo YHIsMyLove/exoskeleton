@@ -89,6 +89,8 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let lastInput: RunAgentInput | null = null;
   let destroyed = false;
+  /** 当前是否有仍存活的 run；只有它还活着才需要调 agent.abortRun()。 */
+  let runAlive = false;
   /** 当前 execute Promise 的 resolve；abort/新 run 时必须让它收尾，避免调用方永久挂起。 */
   let resolveActiveRun: (() => void) | null = null;
 
@@ -111,9 +113,11 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
   const cancelActiveRun = (): void => {
     clearRunTimer();
     clearRetryTimer();
+    const wasAlive = runAlive;
+    runAlive = false;
     subscription?.unsubscribe();
     subscription = null;
-    options.agent.abortRun?.();
+    if (wasAlive) options.agent.abortRun?.();
     const settle = resolveActiveRun;
     resolveActiveRun = null;
     settle?.();
@@ -144,12 +148,14 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
       const finish = (): void => {
         if (settled) return;
         settled = true;
+        runAlive = false;
         clearRunTimer();
         if (resolveActiveRun === settleThisRun) resolveActiveRun = null;
         resolve();
       };
 
       const fail = (error: unknown): void => {
+        runAlive = false;
         if (eventsSeen === 0 && attempt < attempts) {
           // 首帧前失败才自动重连：已经吐过事件的流无法续传，重发会重复内容
           publish({ ...state, status: "reconnecting", error: null });
@@ -192,6 +198,7 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
       };
 
       armTimeout();
+      runAlive = true;
       try {
         subscription = options.agent.run(input).subscribe({
           next: (event) => {
@@ -208,6 +215,7 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
             fail(error);
           },
           complete: () => {
+            runAlive = false;
             clearRunTimer();
             if (state.status === "streaming" || state.status === "reconnecting") {
               publish({
