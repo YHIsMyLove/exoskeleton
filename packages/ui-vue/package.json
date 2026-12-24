@@ -28,15 +28,15 @@
   },
   "devDependencies": {
     "@ag-ui/core": "1.0.5",
-    "@types/node": "^22.0.0",
-    "@vitejs/plugin-vue": "^6.1.1",
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.2",
     "@vue/test-utils": "^2.6.0",
     "happy-dom": "^21.0.4",
     "rxjs": "7.8.1",
-    "vite": "^7.3.8",
-    "vitest": "^4.1.10",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2",
     "vue": "^3.5.47",
-    "vue-tsc": "^3.4.1"
+    "vue-tsc": "^3.4.4"
   },
   "license": "Apache-2.0"
 }
