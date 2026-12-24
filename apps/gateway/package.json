@@ -22,7 +22,7 @@
     "@exoskeleton/map-chat-server": "workspace:*",
     "@exoskeleton/voice-core": "workspace:*",
     "@exoskeleton/voice-qwen": "workspace:*",
-    "rxjs": "7.8.1",
+    "rxjs": "7.8.2",
     "ws": "^8.18.2"
   },
   "devDependencies": {

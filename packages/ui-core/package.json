@@ -19,7 +19,7 @@
   "dependencies": {
     "@ag-ui/client": "1.0.5",
     "@ag-ui/core": "1.0.5",
-    "rxjs": "7.8.1"
+    "rxjs": "7.8.2"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
