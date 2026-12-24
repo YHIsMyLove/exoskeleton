@@ -12,8 +12,8 @@
 corepack enable
 pnpm install
 pnpm lint
-pnpm typecheck
 pnpm build
+pnpm typecheck
 pnpm test
 ```
 
@@ -22,7 +22,7 @@ pnpm test
 1. Fork 仓库并从 `main` 创建分支（如 `feat/xxx`、`fix/xxx`）；
 2. 保持改动聚焦，一个 PR 只做一件事；不要顺手重排无关文件；
 3. 新增/修改能力时同步更新对应 `capabilities.json`、前端实现与测试，`pnpm check:capabilities` 必须通过；
-4. 提交前至少跑通 `pnpm lint && pnpm typecheck && pnpm build && pnpm test`；
+4. 提交前至少跑通 `pnpm lint && pnpm build && pnpm typecheck && pnpm test`；
 5. 提交信息建议沿用 Conventional Commits（参考 `git log` 现有风格，如 `feat(demo): ...`、`fix(gateway): ...`）；
 6. 发起 Pull Request，说明动机、改动点、验证方式与已知限制。
 

@@ -93,8 +93,8 @@ pnpm start          # 等价于 node tools/start.mjs，或直接双击 start.bat
 
 ```bash
 pnpm lint          # Biome 检查
-pnpm typecheck     # 全仓类型检查
 pnpm build         # 全仓构建（demo 会自动复制 Cesium 静态资源）
+pnpm typecheck     # 全仓类型检查（需先 build 生成 workspace 类型声明）
 pnpm test          # 能力一致性校验 + 全仓测试
 pnpm check:capabilities
 ```
