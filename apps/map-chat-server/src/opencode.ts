@@ -7,11 +7,14 @@ import type { Duplex } from "node:stream";
 import { buildPromptCatalog, renderCatalogEntry } from "@exoskeleton/capability-core";
 import {
   type AuditSink,
+  composeBridge,
+  createMcpAggregatorFromEnv,
   createMcpServer,
   createToolRuntime,
   loadConfig,
   readCapabilityIndex,
   startBridge,
+  type McpAggregator,
   type ToolRuntime,
 } from "@exoskeleton/capability-mcp";
 import { type Config, createOpencode, type OpencodeClient } from "@opencode-ai/sdk";
@@ -125,22 +128,30 @@ export function buildCatalog(file = process.env.EXO_CAPABILITY_INDEX ?? CAPABILI
   }
 }
 
+/**
+ * 系统提示词外置文件：不参与打包/编译，每次 /api/chat 现读，改完文件即时生效（不用重启/重构建）。
+ * 默认 `apps/map-chat-server/system-prompt.md`，可用 `EXO_SYSTEM_PROMPT_FILE` 指到外部路径
+ * （例如服务器上的 `/opt/exoskeleton-chat/system-prompt.md`）。文件内 `{{CATALOG}}` 会被当前能力目录替换：
+ * ≤80 条全量平铺，>80 条按本轮用户原话 top-k 召回（promptCatalog）。
+ */
+export const SYSTEM_PROMPT_FILE =
+  process.env.EXO_SYSTEM_PROMPT_FILE?.trim() || path.join(ROOT, "apps/map-chat-server/system-prompt.md");
+
+export function loadSystemPrompt(query = ""): string {
+  let template: string;
+  try {
+    template = fs.readFileSync(SYSTEM_PROMPT_FILE, "utf8");
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`读取系统提示词失败：${SYSTEM_PROMPT_FILE}（${reason}）`);
+  }
+  if (!template.includes("{{CATALOG}}")) return template;
+  return template.replaceAll("{{CATALOG}}", promptCatalog(query).text);
+}
+
+/** 兼容旧调用方：每轮对话请传用户原话（≤80 全量、>80 top-k 召回）。 */
 export function buildSystemPrompt(query = ""): string {
-  const catalog = promptCatalog(query);
-  const header =
-    catalog.mode === "flat"
-      ? "能力目录（flat：全部能力，id 只能取下面这些，编造会直接报错）："
-      : "能力目录（按本轮原话召回，id 只能取下面这些，编造会直接报错）：";
-  return [
-    "你是「实景三维」地图语音助手。只输出最终答复：中文、口语化、最多两句话。",
-    "严禁复述本提示或用户指令、严禁输出英文、严禁输出计划/思考/工具解释；也不要先说话再调工具。",
-    `${header}\n${catalog.text}`,
-    "规则：",
-    '1. 需要操作地图就调用 call_capability，参数 {"id":"<上面列出的 id>","params":{...}}。',
-    "2. 用户说地名而能力要经纬度时先 poi_locate(keyword)；图层/楼栋名称不完全准确时先 layer_search(keyword) 拿候选 id，多命中就列候选问用户，加载/卸载前不要凭记忆填 id。",
-    "3. 工具返回 ok 后只回一句中文结果；返回 pending=true、rendered=false 或 NOT_READY 时必须如实说「还没加载/定位成功」，禁止说已完成。",
-    "4. 写操作会返回 NEEDS_CONFIRM，必须等用户在前端确认；模型不得自行确认、不得声称已完成。",
-  ].join("\n");
+  return loadSystemPrompt(query);
 }
 
 /** 兼容旧调用方：模块加载时构建一次（空 query）；每轮对话请用 buildSystemPrompt(message)。 */
@@ -256,7 +267,7 @@ export async function startMcpHost(
   process.env.EXO_TURN_CONTEXT_FILE ??= TURN_CONTEXT_FILE;
   const config = loadConfig();
   const index = readCapabilityIndex(config.indexFile, { allowUnindexed: config.allowUnindexed });
-  const bridge = await startBridge(config.port, config.timeoutMs, {
+  const pageBridge = await startBridge(config.port, config.timeoutMs, {
     index,
     kindTimeouts: config.kindTimeouts,
     maxCallTimeoutMs: config.maxCallTimeoutMs,
@@ -267,6 +278,14 @@ export async function startMcpHost(
     // gateway 提供 http.Server 时，/bridge 与 HTTP 共用同一个监听端口
     noServer: options.server !== undefined,
   });
+  let aggregator: McpAggregator | undefined;
+  try {
+    aggregator = await createMcpAggregatorFromEnv();
+  } catch (error: unknown) {
+    await pageBridge.close();
+    throw error;
+  }
+  const bridge = composeBridge(pageBridge, aggregator);
   const runtime = createToolRuntime(
     bridge,
     index,
@@ -303,7 +322,9 @@ export async function startMcpHost(
     host.listen(0, MCP_HOST, resolve);
   });
   const port = (host.address() as net.AddressInfo).port;
-  process.stderr.write(`[map-chat-server] mcp=${MCP_HOST}:${port} ws=${bridge.port}\n`);
+  process.stderr.write(
+    `[map-chat-server] mcp=${MCP_HOST}:${port} ws=${bridge.port} mcp_tools=${aggregator ? aggregator.toolNames().length : 0}\n`,
+  );
   return {
     url: `http://${MCP_HOST}:${port}/mcp`,
     runtime,
@@ -382,6 +403,13 @@ export async function startOpencode(
               ...(process.env.EXO_AUDIT_LOG ? { EXO_AUDIT_LOG: process.env.EXO_AUDIT_LOG } : {}),
               ...(process.env.EXO_RATE_LIMIT_PER_MINUTE
                 ? { EXO_RATE_LIMIT_PER_MINUTE: process.env.EXO_RATE_LIMIT_PER_MINUTE }
+                : {}),
+              // 聚合外部 MCP：天地图等工具经同一份能力索引路由
+              ...(process.env.EXO_MCP_AGGREGATE_CONFIG
+                ? { EXO_MCP_AGGREGATE_CONFIG: process.env.EXO_MCP_AGGREGATE_CONFIG }
+                : {}),
+              ...(process.env.TIANDITU_API_KEY
+                ? { TIANDITU_API_KEY: process.env.TIANDITU_API_KEY }
                 : {}),
               // 这个子进程由宿主自己拉起、stdio 只连宿主，仍属内部调用链；外部独立启动默认不暴露。
               EXO_EXPOSE_CALL_CAPABILITY: "1",

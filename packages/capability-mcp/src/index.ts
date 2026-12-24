@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 import { pathToFileURL } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import {
+  composeBridge,
+  createMcpAggregatorFromEnv,
+  type McpAggregator,
+} from "./aggregate.js";
 import { startBridge } from "./bridge.js";
 import { readCapabilityIndex } from "./capability-index.js";
 import { loadConfig } from "./config.js";
@@ -26,12 +31,20 @@ export {
 } from "./audit.js";
 export type { Bridge, LiveBridge, PageInfo, PageReply } from "./bridge.js";
 // 供 in-process 托管（方案 A）直接 import：本文件被 import 时不得有任何副作用
-export { startBridge } from "./bridge.js";
 export {
-  type CapabilityIndex,
-  type CapabilityIndexEntry,
-  readCapabilityIndex,
-} from "./capability-index.js";
+  type AggregateConfig,
+  type AggregateServerConfig,
+  composeBridge,
+  createAggregatorFromClients,
+  createMcpAggregator,
+  createMcpAggregatorFromEnv,
+  loadAggregateConfig,
+  type McpAggregator,
+  type McpToolClient,
+  parseAggregateConfig,
+} from "./aggregate.js";
+export { startBridge } from "./bridge.js";
+export { type CapabilityIndex, type CapabilityIndexEntry, readCapabilityIndex } from "./capability-index.js";
 export { type CapabilityConfig, ConfigError, type KindTimeouts, loadConfig } from "./config.js";
 export {
   createRateLimiter,
@@ -55,11 +68,11 @@ export {
   type ToolRuntimeOptions,
 } from "./tool.js";
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const config = loadConfig();
   const index = readCapabilityIndex(config.indexFile, { allowUnindexed: config.allowUnindexed });
   // 协议参数从 config 注入；只改这一行接线，不改任何既有行为
-  const bridge = await startBridge(config.port, config.timeoutMs, {
+  const pageBridge = await startBridge(config.port, config.timeoutMs, {
     index,
     kindTimeouts: config.kindTimeouts,
     maxCallTimeoutMs: config.maxCallTimeoutMs,
@@ -68,9 +81,18 @@ async function main(): Promise<void> {
     requireToken: config.requireToken,
     allowedOrigins: config.allowedOrigins,
   });
+  let aggregator: McpAggregator | undefined;
+  try {
+    aggregator = await createMcpAggregatorFromEnv();
+  } catch (error: unknown) {
+    await pageBridge.close();
+    throw error;
+  }
+  const bridge = composeBridge(pageBridge, aggregator);
   // 只报监听地址、端口与能力数，没有任何敏感信息（令牌不落日志）
+  const mcpTools = aggregator ? aggregator.toolNames().length : 0;
   process.stderr.write(
-    `[exo-cap-mcp] ws=${config.host}:${bridge.port} capabilities=${index?.ids.length ?? 0} tools=${config.exposeCallCapability ? 1 : 0}\n`,
+    `[exo-cap-mcp] ws=${config.host}:${bridge.port} capabilities=${index?.ids.length ?? 0} tools=${config.exposeCallCapability ? 1 : 0} mcp_tools=${mcpTools}\n`,
   );
 
   const runtime = createToolRuntime(bridge, index);

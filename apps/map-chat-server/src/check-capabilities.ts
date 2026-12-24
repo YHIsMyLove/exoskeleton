@@ -22,23 +22,8 @@ import { buildCatalog } from "./opencode.js";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PROMPT_FILE = "apps/map-chat-server/src/opencode.ts";
 
-/** 已声明、但 Cesium 前端尚未实现的 14 条；实现后必须从这里删除。 */
-const CESIUM_PENDING = [
-  "draw_start",
-  "draw_clear",
-  "draw_get_result",
-  "draw_export_geojson",
-  "measure_start",
-  "measure_get_result",
-  "measure_stop",
-  "measure_clear",
-  "query_feature",
-  "query_bim_node",
-  "query_statistics",
-  "data_login",
-  "data_list",
-  "data_detail",
-];
+/** 已声明、但 Cesium 前端尚未实现的能力；当前 19 条已全部实现，留空。 */
+const CESIUM_PENDING: string[] = [];
 
 interface FrontendSource {
   file: string;
@@ -81,8 +66,9 @@ const TARGETS: Target[] = [
     wikiFile: "apps/cesium-map/.cap-wiki/_capability-index.json",
     frontendFiles: [
       { file: "apps/cesium-map/src/exo-camera.ts", interfaceName: "ExoCesiumCamera" },
-      { file: "apps/cesium-map/src/exo-io.ts", interfaceName: "ExoCesiumIo" },
-      { file: "apps/cesium-map/src/exo-cesium.ts", interfaceName: "ExoCesium" },
+      { file: "apps/cesium-map/src/exo-layer.ts", interfaceName: "ExoCesiumLayer" },
+      { file: "apps/cesium-map/src/exo-geometry.ts", interfaceName: "ExoCesiumGeometry" },
+      { file: "apps/cesium-map/src/exo-terrain.ts", interfaceName: "ExoCesiumTerrain" },
     ],
     registration: {
       file: "apps/cesium-map/src/main.ts",
@@ -210,13 +196,18 @@ async function checkTarget(target: Target): Promise<{ issues: Issue[]; count: nu
 
 const issues: Issue[] = [];
 const promptSource = await readFile(join(ROOT, PROMPT_FILE), "utf8");
-// M2 起目录按本轮原话经 promptCatalog() 注入；静态断言改为检查模板确实插入了运行时候选文本
-if (!/\$\{catalog\.text\}/.test(promptSource)) {
+const promptTemplateFile = "apps/map-chat-server/system-prompt.md";
+const promptTemplate = await readFile(join(ROOT, promptTemplateFile), "utf8");
+// 外置提示词模板必须留 {{CATALOG}} 占位，且运行时用 promptCatalog(query) 的候选文本替换
+if (
+  !promptSource.includes("promptCatalog(query).text") ||
+  !promptTemplate.includes("{{CATALOG}}")
+) {
   issues.push({
-    file: PROMPT_FILE,
+    file: promptTemplateFile,
     id: "",
     kind: "prompt-source",
-    message: "SYSTEM_PROMPT 没有插入 promptCatalog() 的目录文本，能力目录可能被写死",
+    message: "提示词模板没有通过 {{CATALOG}} 插入 promptCatalog() 的目录文本，能力目录可能被写死",
   });
 }
 let total = 0;

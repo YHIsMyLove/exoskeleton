@@ -20,7 +20,7 @@ describe("监听地址鉴权", () => {
   it("非本机无 key 拒绝：0.0.0.0 且未配置密钥时启动即失败", () => {
     expect(isLoopbackHost("0.0.0.0")).toBe(false);
     expect(() => resolveAuthPolicy("0.0.0.0", {})).toThrow(AuthConfigError);
-    expect(() => resolveAuthPolicy("127.0.0.1", { EXO_API_KEY: "  " })).toThrow(
+    expect(() => resolveAuthPolicy("203.0.113.10", { EXO_API_KEY: "  " })).toThrow(
       /必须配置 EXO_SERVER_API_KEY/,
     );
     // 本地模型占位值 "none" 不是有效密钥

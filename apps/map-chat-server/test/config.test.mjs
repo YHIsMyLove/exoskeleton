@@ -1,5 +1,5 @@
 // CONFIG：语音助手 openai 接入契约（零新依赖，node --test 原生断言）
-// 验证「默认指向 127.0.0.1:9000 / your-model / reasoning_effort:none / 密钥不硬编码」不被回归。
+// 验证「默认指向 openai / your-model / reasoning_effort:none / 密钥与内网地址不硬编码」不被回归。
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
@@ -14,8 +14,9 @@ const adapter = readFileSync(
 const envExample = readFileSync(new URL("../../.env.example", appRoot), "utf8");
 
 describe("CONFIG 语音助手 openai 接入", () => {
-  it("默认 BASE_URL 指向 127.0.0.1:9000 的 openai /v1", () => {
-    assert.match(opencode, /EXO_BASE_URL \?\? "http:\/\/192\.168\.3\.127.0.0.1:9000\/v1"/);
+  it("默认 BASE_URL 用本机占位 openai /v1，真实地址走环境变量", () => {
+    assert.match(opencode, /EXO_BASE_URL \?\? "http:\/\/127\.0\.0\.1:9000\/v1"/);
+    assert.doesNotMatch(opencode, /192\.168\./);
   });
 
   it("默认模型 your-model", () => {
@@ -41,11 +42,12 @@ describe("CONFIG 语音助手 openai 接入", () => {
     assert.match(adapter, /kind === "reasoning"/);
   });
 
-  it(".env.example 列出 openai 地址/模型/密钥/关思考四项，无真实密钥", () => {
-    assert.match(envExample, /EXO_BASE_URL=http:\/\/192\.168\.3\.127.0.0.1:9000\/v1/);
+  it(".env.example 列出 openai 地址/模型/密钥/关思考四项，无真实密钥与内网地址", () => {
+    assert.match(envExample, /EXO_BASE_URL=http:\/\/127\.0\.0\.1:9000\/v1/);
     assert.match(envExample, /EXO_MODEL=your-model/);
     assert.match(envExample, /EXO_API_KEY=\s*#/);
     assert.match(envExample, /EXO_REASONING_EFFORT=none/);
     assert.doesNotMatch(envExample, /EXO_API_KEY=sk-/);
+    assert.doesNotMatch(envExample, /192\.168\./);
   });
 });

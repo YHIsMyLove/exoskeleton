@@ -6,6 +6,8 @@
     { "path": "packages/capability-core" },
     { "path": "packages/capability-mcp" },
     { "path": "packages/agent-server" },
+    { "path": "packages/tianditu-mcp" },
+    { "path": "packages/voice-qwen" },
     { "path": "packages/mcp" },
     { "path": "packages/ui-core" },
     { "path": "packages/ui-vue" },

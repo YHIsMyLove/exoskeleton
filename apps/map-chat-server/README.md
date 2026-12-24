@@ -27,7 +27,7 @@ pnpm check:capabilities   # 仓库根；已接入 pnpm test
 | --- | --- |
 | MCP | 默认**进程内托管**：本进程起 bridge（`EXO_WS_PORT=8099`）+ runtime + `StreamableHTTPServerTransport`（无状态，**每请求一套 server+transport**），opencode 以 `type:"remote"` 连 127.0.0.1 随机端口；`EXO_MCP_INPROC=0` 退回 `dist/index.js` 子进程老路，本轮原话经 `EXO_TURN_CONTEXT_FILE` 传给子进程 |
 | WIKI_DIR | `apps/map-chat-server/.cap-wiki`（`EXO_WIKI_DIR`） |
-| SYSTEM_PROMPT | 写明 wiki 绝对路径 + 读序 SKILL→index→domains→apis + 工具名 `call_capability` |
+| SYSTEM_PROMPT | 外置文件：默认 `apps/map-chat-server/system-prompt.md`，用 `EXO_SYSTEM_PROMPT_FILE` 可指向外部路径（如 `/opt/exoskeleton-chat/system-prompt.md`）；每次 `/api/chat` 现读，不参与打包/编译，改文件即时生效；`{{CATALOG}}` 替换为当前能力索引目录 |
 | provider | `local-qwen/qwen3.5-4b`，`chat_template_kwargs.enable_thinking=false` |
 | 模型地址 | `EXO_BASE_URL`，默认 `http://127.0.0.1:8090/v1` |
 | 监听 / CORS | `EXO_HOST`（默认 `127.0.0.1`）、`EXO_SERVER_PORT`（默认 4098）/ `EXO_CORS_ORIGINS`（默认 5176 + 5177 的 localhost 与 127.0.0.1 四个） |
@@ -46,6 +46,21 @@ pnpm check:capabilities   # 仓库根；已接入 pnpm test
 
 `POST /api/chat`、`GET /api/events?sessionId=`、`GET /api/health`（`ready` 看 `mcp["exo-cap"]`），
 事件形状与一期 `chat-server` 完全相同（`delta` / `tool` / `status` / `done` / `error`）。
+
+## 语音能力（通义千问）
+
+由 `@exoskeleton/voice-qwen` 提供，Key 只读服务端环境变量，不写进浏览器：
+
+| 路由 | 说明 |
+| --- | --- |
+| `GET /api/voice/health` | `{provider:"qwen", configured, asrModel, ttsModel, voice, baseUrl}`（不含 Key） |
+| `POST /api/voice/asr` | body `{audio: dataURI \| URL, language?, enableItn?}` → `{ok, text, requestId?}`，请求体上限 20MB |
+| `POST /api/voice/tts` | body `{text, voice?, languageType?}` → 音频二进制（`audio/wav` 等） |
+
+环境变量：`DASHSCOPE_API_KEY`（必填）、`DASHSCOPE_BASE_URL`（默认 `https://dashscope.aliyuncs.com`）、
+`EXO_VOICE_ASR_MODEL`（默认 `qwen3-asr-flash`）、`EXO_VOICE_TTS_MODEL`（默认 `qwen3-tts-flash`）、
+`EXO_VOICE_TTS_VOICE`（默认 `Cherry`）、`EXO_VOICE_TIMEOUT_MS`（默认 60000）。
+未配置 Key 时 `/api/voice/asr|tts` 返回 503 `VOICE_NOT_CONFIGURED`，`/api/health` 的 `voice.configured=false`。
 
 `POST /api/confirm`：body `{token, params?}`，必须带 `X-Confirm-Session: <sessionId>`；
 **token 与触发它的会话绑定**——只有那个会话的头能确认，换会话一律 403。

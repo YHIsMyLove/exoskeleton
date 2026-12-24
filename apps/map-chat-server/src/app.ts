@@ -6,8 +6,9 @@
 import fs from "node:fs";
 import type http from "node:http";
 import type { ToolRuntime } from "@exoskeleton/capability-mcp";
+import { VoiceError, configFromEnv, createQwenVoice } from "@exoskeleton/voice-qwen";
 import { createHub, type Hub } from "./events.js";
-import { APP, buildSystemPrompt, MODEL, type Opencode, TURN_CONTEXT_FILE } from "./opencode.js";
+import { APP, loadSystemPrompt, MODEL, type Opencode, TURN_CONTEXT_FILE } from "./opencode.js";
 import { isAuthorized, readApiKeyHeader, resolveAuthPolicy } from "./security.js";
 
 export type ChatApp = {
@@ -90,16 +91,35 @@ export function createChatApp(opencode: Opencode): ChatApp {
     }
   }
 
-  function readBody(req: http.IncomingMessage): Promise<string> {
+  function readBody(req: http.IncomingMessage, limit = 64 * 1024): Promise<string> {
     return new Promise((resolve, reject) => {
       let data = "";
+      let tooLarge = false;
       req.on("data", (chunk) => {
+        if (tooLarge) return;
         data += chunk;
-        if (data.length > 64 * 1024) reject(new Error("请求体过大"));
+        if (data.length > limit) {
+          tooLarge = true;
+          reject(new Error("请求体过大"));
+        }
       });
-      req.on("end", () => resolve(data));
+      req.on("end", () => {
+        if (!tooLarge) resolve(data);
+      });
       req.on("error", reject);
     });
+  }
+
+  /** 语音能力：通义千问 ASR / TTS，Key 只从环境变量读，不打印。 */
+  const voice = createQwenVoice(configFromEnv(process.env));
+  const VOICE_ASR_BODY_LIMIT = 20 * 1024 * 1024;
+
+  function voiceError(res: http.ServerResponse, error: unknown): void {
+    if (error instanceof VoiceError) {
+      json(res, error.status ?? 500, { error: error.message, code: error.code });
+      return;
+    }
+    json(res, 500, { error: error instanceof Error ? error.message : String(error) });
   }
 
   /**
@@ -139,6 +159,7 @@ export function createChatApp(opencode: Opencode): ChatApp {
       configFile: APP.configFile,
       mcp,
       mcpError,
+      voice: voice.info(),
       sseClients: hub.clientCount(),
     };
   }
@@ -162,6 +183,72 @@ export function createChatApp(opencode: Opencode): ChatApp {
       if (url.pathname === "/api/health" && req.method === "GET") {
         const body = await health();
         json(res, body.ready ? 200 : 503, body);
+        return;
+      }
+
+      if (url.pathname === "/api/voice/health" && req.method === "GET") {
+        json(res, 200, voice.info());
+        return;
+      }
+
+      if (url.pathname === "/api/voice/asr" && req.method === "POST") {
+        let body: { audio?: unknown; language?: unknown; enableItn?: unknown };
+        try {
+          body = JSON.parse((await readBody(req, VOICE_ASR_BODY_LIMIT)) || "{}") as typeof body;
+        } catch (error) {
+          return json(res, 400, {
+            error:
+              error instanceof Error && error.message === "请求体过大"
+                ? "音频过大（上限 20MB）"
+                : "请求体不是合法 JSON",
+            code: "INVALID_BODY",
+          });
+        }
+        const audio = typeof body.audio === "string" ? body.audio.trim() : "";
+        if (!audio) return json(res, 400, { error: "缺少 audio", code: "INVALID_PARAMS" });
+        try {
+          const result = await voice.transcribe({
+            audio,
+            language:
+              typeof body.language === "string" && body.language.trim()
+                ? body.language.trim()
+                : undefined,
+            enableItn: typeof body.enableItn === "boolean" ? body.enableItn : undefined,
+          });
+          json(res, 200, { ok: true, ...result });
+        } catch (error) {
+          voiceError(res, error);
+        }
+        return;
+      }
+
+      if (url.pathname === "/api/voice/tts" && req.method === "POST") {
+        let body: { text?: unknown; voice?: unknown; languageType?: unknown };
+        try {
+          body = JSON.parse((await readBody(req)) || "{}") as typeof body;
+        } catch {
+          return json(res, 400, { error: "请求体不是合法 JSON", code: "INVALID_BODY" });
+        }
+        const text = typeof body.text === "string" ? body.text.trim() : "";
+        if (!text) return json(res, 400, { error: "缺少 text", code: "INVALID_PARAMS" });
+        try {
+          const result = await voice.synthesize({
+            text,
+            voice: typeof body.voice === "string" && body.voice.trim() ? body.voice.trim() : undefined,
+            languageType:
+              typeof body.languageType === "string" && body.languageType.trim()
+                ? body.languageType.trim()
+                : undefined,
+          });
+          res.writeHead(200, {
+            "content-type": result.contentType,
+            "content-length": result.audio.byteLength,
+            "cache-control": "no-store",
+          });
+          res.end(Buffer.from(result.audio));
+        } catch (error) {
+          voiceError(res, error);
+        }
         return;
       }
 
@@ -234,8 +321,8 @@ export function createChatApp(opencode: Opencode): ChatApp {
           body: {
             parts: [{ type: "text", text: message }],
             model: { ...MODEL },
-            // 每轮按用户原话重新召回能力目录：≤80 全量、>80 top-k
-            system: buildSystemPrompt(message),
+            // 每次请求现读外置提示词，并按本轮用户原话重新召回能力目录：≤80 全量、>80 top-k
+            system: loadSystemPrompt(message),
           },
         });
         if (sent.error) return json(res, 502, { sessionId, error: String(sent.error) });
