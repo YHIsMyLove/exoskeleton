@@ -17,7 +17,7 @@
     "@exoskeleton/ui-vue": "workspace:*",
     "cesium": "1.140.0",
     "ol": "^10.3.0",
-    "vue": "^3.5.47"
+    "vue": "^3.5.48"
   },
   "devDependencies": {
     "@exoskeleton/capability-spec": "workspace:*",
