@@ -64,8 +64,8 @@ importers:
         specifier: 1.0.5
         version: 1.0.5(zod@4.6.7)
       '@copilotkit/runtime':
-        specifier: 2.0.0-rc.75
-        version: 2.0.0-rc.75(@types/express@5.0.6)(debug@4.4.3)(express@5.3.0)
+        specifier: 2.0.0-rc.81
+        version: 2.0.0-rc.81(@types/express@5.0.6)(debug@4.4.3)(express@5.3.0)
       '@exoskeleton/agent-server':
         specifier: workspace:*
         version: link:../../packages/agent-server
@@ -441,8 +441,8 @@ packages:
   '@cfworker/json-schema@4.1.8':
     resolution: {integrity: sha512-VwbbNDbsYFimYnp9xSdm37HwWj8EAomlWWdPB37wzxUF6CREMB5jXvJB2+/EwLiOVmbyotefzWekLWCwVhMM8Q==}
 
-  '@copilotkit/channels-core@0.14.0-rc.6':
-    resolution: {integrity: sha512-gKXmDXtU7YYl7011SNPBqzEKUnUmbHaq1NC+ukBqZ8g6Mn16wbtxFmpS8nfeF7Q4S944/RSQfJjp60xDjOrPaA==}
+  '@copilotkit/channels-core@0.14.0-rc.12':
+    resolution: {integrity: sha512-ll0C2v8mkHLypFJ9LKjf4OJvlqNNDkGTuHYViWtviUlinSnmVOhX6RkKNadLnVh2nuKADqvrQwdc4YicgBSAZQ==}
     engines: {node: ^20.19.3 || >=22.13.0}
     peerDependencies:
       react: '>=18'
@@ -453,16 +453,16 @@ packages:
       takumi-js:
         optional: true
 
-  '@copilotkit/channels-intelligence@0.14.0-rc.6':
-    resolution: {integrity: sha512-Vrf3kG5/Pi35wtpQVhT0rvWOpwrUixFqYHqaz3uAJAaHwM5vvzA55S9Wq5I5IZoPYopmJoTbof+ONxkPtWHLlQ==}
+  '@copilotkit/channels-intelligence@0.14.0-rc.12':
+    resolution: {integrity: sha512-w0ncHQhBjtpE8OaBC37D6FMItl5GJ5/pFYNZTA+G9DaS4l+8Y1Osn8hEzio0/1kjVfYlykYXVYfws7kpPL7lGg==}
     engines: {node: ^20.19.3 || >=22.13.0}
 
-  '@copilotkit/channels-slack@0.14.0-rc.6':
-    resolution: {integrity: sha512-byvjS4RlIbLEebmqqAGCeYaIMOdp5WzPEMTIwlR7AzCVADlHWxBc4t7ClNHpk66w2SsjCGtMyoigbTmPhSFREQ==}
+  '@copilotkit/channels-slack@0.14.0-rc.12':
+    resolution: {integrity: sha512-NuDLXYKcKikc8MfAe/kyg0o/VYd14lKsY4gWr6FlIgb3db/aJC18u4TVXTQbMlMurhPK9+grIs+mbHGHq1vTmA==}
     engines: {node: ^20.19.3 || >=22.13.0}
 
-  '@copilotkit/channels-teams@0.14.0-rc.6':
-    resolution: {integrity: sha512-iEvaTqpu8weJocwULpUvquzQsVSkOOqqkETHF18yvNnRQ3EShiI4O2/pSUECF0fGEjA4KCSVeSZJ+Bd0/f5q+A==}
+  '@copilotkit/channels-teams@0.14.0-rc.12':
+    resolution: {integrity: sha512-J+affitJx1PtvOCn7Ay+VTOtI3dyr226+WOp4B/DYkDJbM58FT0XfhNtOoGEilLbM9whGu8BAKR6VfF0FXgClA==}
     engines: {node: ^20.19.3 || >=22.13.0}
     peerDependencies:
       '@microsoft/agents-activity': ^1.5.3
@@ -476,8 +476,8 @@ packages:
       express:
         optional: true
 
-  '@copilotkit/channels-ui@0.14.0-rc.6':
-    resolution: {integrity: sha512-U5xH1+VC8WPXHng65CvFA/4LlBh3XvtBLStPRTyTg5xecdvdjBHZqZgUbJac8O2mBC9Ib+2J/pgM23pBzvR8og==}
+  '@copilotkit/channels-ui@0.14.0-rc.12':
+    resolution: {integrity: sha512-R4ciE7FwOinpeauXiNsDKIb5GUlg6k1uEBZpTpZIbgmPupzjq4MlcN+cUzNSNfzzOo3z18LCPq4IFs+ED+Q3Tg==}
     engines: {node: ^20.19.3 || >=22.13.0}
 
   '@copilotkit/core@2.0.0-rc.75':
@@ -512,8 +512,8 @@ packages:
     peerDependencies:
       '@ag-ui/client': ^1.0.2
 
-  '@copilotkit/runtime@2.0.0-rc.75':
-    resolution: {integrity: sha512-IFax7R7t1c4chfWDUqvVkgoNgil0NkF+OBhnaOttl5QiT5QCUnk33Z7NLaoAwQaEiNlAeakXPKi2bLD4QJn4ZQ==}
+  '@copilotkit/runtime@2.0.0-rc.81':
+    resolution: {integrity: sha512-zo1a80P7ZITc9xLJMCUU6xPBbsrmG5W0cQyMkeRjSWj59gaMxiFmY/7h1plWZh7nilxYKIPS0I1aK0kiT8lfnA==}
     engines: {node: ^20.19.3 || >=22.13.0}
     peerDependencies:
       ai: '>=6.0.104'
@@ -523,6 +523,12 @@ packages:
 
   '@copilotkit/shared@2.0.0-rc.75':
     resolution: {integrity: sha512-9Iisd/2MESfXBfG/BOivMPjOvP4MKYhyyn3/J877VsEYdYTu/tQOsmKkSGuchUGw0ePYfz5dmMBk0E7q39nI3w==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@ag-ui/core': ^1.0.2
+
+  '@copilotkit/shared@2.0.0-rc.81':
+    resolution: {integrity: sha512-WmOdmPqz+A9GqHTfHaptOP271WXA5NbD7uRel83KEKyyRlU/49ZatnI5ImFaUzDJfHUcqyBx2tm1NWdltkUqSw==}
     engines: {node: '>=20'}
     peerDependencies:
       '@ag-ui/core': ^1.0.2
@@ -1068,8 +1074,26 @@ packages:
     resolution: {integrity: sha512-4uUPhjj7BpYuiitADf51aS3YeCg/LLTw3vdLgFmFmE7spHe1Bm1BGwFP+HtzAUV0rA8xYVVLNp5mnvcE2BRmkg==}
     engines: {node: '>=20'}
 
+  '@standard_ui/a2ui@0.6.0':
+    resolution: {integrity: sha512-Id13Bl9CLABUt9jiTTaJzvf1aGTR9SEir8bvvBhnymOHJ9t3IqmtZHrdJnYO8kCgmRz2cnFsDZ1rJXgiz/UX2g==}
+    engines: {node: '>=20'}
+
   '@standard_ui/ag-ui@0.5.1':
     resolution: {integrity: sha512-NbPlDq6+ff83isjGGlVNe9/ZhlEvijBFq7YjGoi2fiOUZlQE39QCMvrvFZtKuBvxgP3IMIDWGJgRUbrkDEOFzg==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@ag-ui/client': ^1.0.0
+      '@ag-ui/core': ^1.0.0
+      rxjs: ^7.8.0
+      zod: ^3.25.18 || ^4.0.0
+    peerDependenciesMeta:
+      '@ag-ui/client':
+        optional: true
+      rxjs:
+        optional: true
+
+  '@standard_ui/ag-ui@0.6.0':
+    resolution: {integrity: sha512-kx2P4XFL5hzwLzl4LR7BQ3QT44DkD7WLwppDlWeQGyIpCT0Et7cyxz96vnrIxFV0xrR7GvOuxh702bHQxuQQ8A==}
     engines: {node: '>=20'}
     peerDependencies:
       '@ag-ui/client': ^1.0.0
@@ -1088,8 +1112,23 @@ packages:
     peerDependencies:
       zod: ^3.25.18 || ^4.0.0
 
+  '@standard_ui/client@0.6.0':
+    resolution: {integrity: sha512-ecD3njvNSjrDaGAF16NnxX75T/cfaDWl//8FMrkdJ9rBAyI+GNJBAMssP6gjxKp/QK79HPy/e7CxkES2E865GQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      zod: ^3.25.18 || ^4.0.0
+
   '@standard_ui/core@0.5.1':
     resolution: {integrity: sha512-ZNiJPN1T7PPZ/Aw9Fc+l59QtICObo7spDGbcl9Jsu6VuQ9VepLnUhxnuyI4QxQ5Fba0WqfTrN1dJrm/Gdtt5tg==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      zod: ^3.25.18 || ^4.0.0
+    peerDependenciesMeta:
+      zod:
+        optional: true
+
+  '@standard_ui/core@0.6.0':
+    resolution: {integrity: sha512-ktevQ26+U6A2hRQRfXiPQzHCZGhwSyZUlJLE+K5fzY7IG/xYVdWlvYv/1rFilUukZOVsFIPBg4fjzX4y69TGNg==}
     engines: {node: '>=20'}
     peerDependencies:
       zod: ^3.25.18 || ^4.0.0
@@ -2605,22 +2644,22 @@ snapshots:
 
   '@cfworker/json-schema@4.1.8': {}
 
-  '@copilotkit/channels-core@0.14.0-rc.6(zod@4.6.7)':
+  '@copilotkit/channels-core@0.14.0-rc.12(zod@4.6.7)':
     dependencies:
       '@ag-ui/client': 1.0.5(zod@4.6.7)
       '@ag-ui/core': 1.0.5(zod@4.6.7)
-      '@copilotkit/channels-ui': 0.14.0-rc.6
-      '@copilotkit/shared': 2.0.0-rc.75(@ag-ui/core@1.0.5(zod@4.6.7))
+      '@copilotkit/channels-ui': 0.14.0-rc.12
+      '@copilotkit/shared': 2.0.0-rc.81(@ag-ui/core@1.0.5(zod@4.6.7))
     transitivePeerDependencies:
       - zod
 
-  '@copilotkit/channels-intelligence@0.14.0-rc.6(@types/express@5.0.6)(debug@4.4.3)(express@5.3.0)(zod@4.6.7)':
+  '@copilotkit/channels-intelligence@0.14.0-rc.12(@types/express@5.0.6)(debug@4.4.3)(express@5.3.0)(zod@4.6.7)':
     dependencies:
       '@ag-ui/client': 1.0.5(zod@4.6.7)
-      '@copilotkit/channels-core': 0.14.0-rc.6(zod@4.6.7)
-      '@copilotkit/channels-slack': 0.14.0-rc.6(@types/express@5.0.6)(debug@4.4.3)(zod@4.6.7)
-      '@copilotkit/channels-teams': 0.14.0-rc.6(express@5.3.0)(zod@4.6.7)
-      '@copilotkit/channels-ui': 0.14.0-rc.6
+      '@copilotkit/channels-core': 0.14.0-rc.12(zod@4.6.7)
+      '@copilotkit/channels-slack': 0.14.0-rc.12(@types/express@5.0.6)(debug@4.4.3)(zod@4.6.7)
+      '@copilotkit/channels-teams': 0.14.0-rc.12(express@5.3.0)(zod@4.6.7)
+      '@copilotkit/channels-ui': 0.14.0-rc.12
       phoenix: 1.8.18
     transitivePeerDependencies:
       - '@microsoft/agents-activity'
@@ -2635,12 +2674,12 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@copilotkit/channels-slack@0.14.0-rc.6(@types/express@5.0.6)(debug@4.4.3)(zod@4.6.7)':
+  '@copilotkit/channels-slack@0.14.0-rc.12(@types/express@5.0.6)(debug@4.4.3)(zod@4.6.7)':
     dependencies:
       '@ag-ui/client': 1.0.5(zod@4.6.7)
       '@ag-ui/core': 1.0.5(zod@4.6.7)
-      '@copilotkit/channels-core': 0.14.0-rc.6(zod@4.6.7)
-      '@copilotkit/channels-ui': 0.14.0-rc.6
+      '@copilotkit/channels-core': 0.14.0-rc.12(zod@4.6.7)
+      '@copilotkit/channels-ui': 0.14.0-rc.12
       '@slack/bolt': 4.7.3(@types/express@5.0.6)(debug@4.4.3)
       '@slack/types': 2.22.0
       '@slack/web-api': 7.19.0(debug@4.4.3)
@@ -2655,12 +2694,12 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@copilotkit/channels-teams@0.14.0-rc.6(express@5.3.0)(zod@4.6.7)':
+  '@copilotkit/channels-teams@0.14.0-rc.12(express@5.3.0)(zod@4.6.7)':
     dependencies:
       '@ag-ui/client': 1.0.5(zod@4.6.7)
       '@ag-ui/core': 1.0.5(zod@4.6.7)
-      '@copilotkit/channels-core': 0.14.0-rc.6(zod@4.6.7)
-      '@copilotkit/channels-ui': 0.14.0-rc.6
+      '@copilotkit/channels-core': 0.14.0-rc.12(zod@4.6.7)
+      '@copilotkit/channels-ui': 0.14.0-rc.12
       rxjs: 7.8.1
     optionalDependencies:
       express: 5.3.0
@@ -2669,7 +2708,7 @@ snapshots:
       - takumi-js
       - zod
 
-  '@copilotkit/channels-ui@0.14.0-rc.6': {}
+  '@copilotkit/channels-ui@0.14.0-rc.12': {}
 
   '@copilotkit/core@2.0.0-rc.75':
     dependencies:
@@ -2709,7 +2748,7 @@ snapshots:
       - react-dom
       - supports-color
 
-  '@copilotkit/runtime@2.0.0-rc.75(@types/express@5.0.6)(debug@4.4.3)(express@5.3.0)':
+  '@copilotkit/runtime@2.0.0-rc.81(@types/express@5.0.6)(debug@4.4.3)(express@5.3.0)':
     dependencies:
       '@ag-ui/a2ui-middleware': 0.0.16(@ag-ui/client@1.0.5(zod@4.6.7))(rxjs@7.8.1)
       '@ag-ui/client': 1.0.5(zod@4.6.7)
@@ -2718,14 +2757,14 @@ snapshots:
       '@ag-ui/mcp-apps-middleware': 0.1.1(@ag-ui/client@1.0.5(zod@4.6.7))(@cfworker/json-schema@4.1.8)(rxjs@7.8.1)(zod@4.6.7)
       '@ag-ui/mcp-middleware': 0.0.2(@ag-ui/client@1.0.5(zod@4.6.7))(@cfworker/json-schema@4.1.8)(rxjs@7.8.1)(zod@4.6.7)
       '@cfworker/json-schema': 4.1.8
-      '@copilotkit/channels-core': 0.14.0-rc.6(zod@4.6.7)
-      '@copilotkit/channels-intelligence': 0.14.0-rc.6(@types/express@5.0.6)(debug@4.4.3)(express@5.3.0)(zod@4.6.7)
+      '@copilotkit/channels-core': 0.14.0-rc.12(zod@4.6.7)
+      '@copilotkit/channels-intelligence': 0.14.0-rc.12(@types/express@5.0.6)(debug@4.4.3)(express@5.3.0)(zod@4.6.7)
       '@copilotkit/license-verifier': 0.5.0
-      '@copilotkit/shared': 2.0.0-rc.75(@ag-ui/core@1.0.5(zod@4.6.7))
+      '@copilotkit/shared': 2.0.0-rc.81(@ag-ui/core@1.0.5(zod@4.6.7))
       '@modelcontextprotocol/sdk': 1.29.0(@cfworker/json-schema@4.1.8)(zod@4.6.7)
       '@remix-run/node-fetch-server': 0.13.3
-      '@standard_ui/a2ui': 0.5.1(zod@4.6.7)
-      '@standard_ui/ag-ui': 0.5.1(@ag-ui/client@1.0.5(zod@4.6.7))(@ag-ui/core@1.0.5(zod@4.6.7))(rxjs@7.8.1)(zod@4.6.7)
+      '@standard_ui/a2ui': 0.6.0(zod@4.6.7)
+      '@standard_ui/ag-ui': 0.6.0(@ag-ui/client@1.0.5(zod@4.6.7))(@ag-ui/core@1.0.5(zod@4.6.7))(rxjs@7.8.1)(zod@4.6.7)
       '@tanstack/ai': 1.13.1(zod@4.6.7)
       fflate: 0.8.4
       phoenix: 1.8.18
@@ -2746,6 +2785,15 @@ snapshots:
       - utf-8-validate
 
   '@copilotkit/shared@2.0.0-rc.75(@ag-ui/core@1.0.5(zod@4.6.7))':
+    dependencies:
+      '@ag-ui/client': 1.0.5(zod@4.6.7)
+      '@ag-ui/core': 1.0.5(zod@4.6.7)
+      '@copilotkit/license-verifier': 0.5.0
+      '@standard-schema/spec': 1.1.0
+      partial-json: 0.1.7
+      zod: 4.6.7
+
+  '@copilotkit/shared@2.0.0-rc.81(@ag-ui/core@1.0.5(zod@4.6.7))':
     dependencies:
       '@ag-ui/client': 1.0.5(zod@4.6.7)
       '@ag-ui/core': 1.0.5(zod@4.6.7)
@@ -3158,6 +3206,12 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
+  '@standard_ui/a2ui@0.6.0(zod@4.6.7)':
+    dependencies:
+      '@standard_ui/core': 0.6.0(zod@4.6.7)
+    transitivePeerDependencies:
+      - zod
+
   '@standard_ui/ag-ui@0.5.1(@ag-ui/client@1.0.5(zod@4.6.7))(@ag-ui/core@1.0.5(zod@4.6.7))(rxjs@7.8.1)(zod@4.6.7)':
     dependencies:
       '@ag-ui/core': 1.0.5(zod@4.6.7)
@@ -3168,12 +3222,31 @@ snapshots:
       '@ag-ui/client': 1.0.5(zod@4.6.7)
       rxjs: 7.8.1
 
+  '@standard_ui/ag-ui@0.6.0(@ag-ui/client@1.0.5(zod@4.6.7))(@ag-ui/core@1.0.5(zod@4.6.7))(rxjs@7.8.1)(zod@4.6.7)':
+    dependencies:
+      '@ag-ui/core': 1.0.5(zod@4.6.7)
+      '@standard_ui/client': 0.6.0(zod@4.6.7)
+      '@standard_ui/core': 0.6.0(zod@4.6.7)
+      zod: 4.6.7
+    optionalDependencies:
+      '@ag-ui/client': 1.0.5(zod@4.6.7)
+      rxjs: 7.8.1
+
   '@standard_ui/client@0.5.1(zod@4.6.7)':
     dependencies:
       '@standard_ui/core': 0.5.1(zod@4.6.7)
       zod: 4.6.7
 
+  '@standard_ui/client@0.6.0(zod@4.6.7)':
+    dependencies:
+      '@standard_ui/core': 0.6.0(zod@4.6.7)
+      zod: 4.6.7
+
   '@standard_ui/core@0.5.1(zod@4.6.7)':
+    optionalDependencies:
+      zod: 4.6.7
+
+  '@standard_ui/core@0.6.0(zod@4.6.7)':
     optionalDependencies:
       zod: 4.6.7
 
