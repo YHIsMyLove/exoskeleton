@@ -49,9 +49,9 @@ interface Target {
 
 const TARGETS: Target[] = [
   {
-    name: "apps/demo 2D OpenLayers 能力（map-chat-server 运行时真源）",
+    name: "apps/demo 2D OpenLayers 能力",
     specFile: "apps/demo/capabilities/map/capabilities.json",
-    wikiFile: "apps/map-chat-server/.cap-wiki/_capability-index.json",
+    wikiFile: "apps/demo/.cap-wiki/map/_capability-index.json",
     frontendFiles: [{ file: "apps/demo/src/exo-map.ts", interfaceName: "ExoApi" }],
     registration: {
       file: "apps/demo/src/main.ts",
