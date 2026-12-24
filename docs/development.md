@@ -45,7 +45,7 @@ pnpm install
 
 GitHub Actions `.github/workflows/ci.yml` 在 push / pull_request 上执行：
 
-- **Ubuntu**：`lint → typecheck → build → test`
+- **Ubuntu**：`lint → build → typecheck → test`
 - **Windows**：`build → test`
 
 另有 CodeQL（JS/TS）与 Dependency Review。所有检查必须通过才能合并到 `main`。

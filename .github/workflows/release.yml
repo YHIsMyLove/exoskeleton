@@ -34,8 +34,8 @@ jobs:
         shell: pwsh
         run: |
           pnpm lint
-          pnpm typecheck
           pnpm build
+          pnpm typecheck
           pnpm test
 
       - name: Build offline package
