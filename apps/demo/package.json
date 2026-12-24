@@ -15,7 +15,7 @@
   "dependencies": {
     "@copilotkit/vue": "2.0.0-rc.75",
     "@exoskeleton/ui-vue": "workspace:*",
-    "cesium": "1.140.0",
+    "cesium": "1.148.1",
     "ol": "^10.3.0",
     "vue": "^3.5.47"
   },
