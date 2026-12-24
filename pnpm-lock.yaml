@@ -33,9 +33,15 @@ importers:
         specifier: 1.140.0
         version: 1.140.0
     devDependencies:
+      '@exoskeleton/capability-spec':
+        specifier: workspace:*
+        version: link:../../packages/capability-spec
       vite:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@22.20.5)(lightningcss@1.33.0)(tsx@4.23.15)
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.12(@types/node@22.20.5)(vite@7.3.8(@types/node@22.20.5)(lightningcss@1.33.0)(tsx@4.23.15))
 
   apps/chat:
     devDependencies:

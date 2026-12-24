@@ -308,8 +308,7 @@ export function createToolRuntime(
 
     // 本轮检索闸门：默认按用户原话限定可调 id。
     // EXO_TURN_GATE=off 时只保留「id 必须存在于索引」+ 危险确认，模糊指代交给模型
-    // （2026-11-26 真机：「加载西峰区倾斜」关键词检索为空，模型已正确 layer_tree→layer_load
-    //  却被只读兜底拦掉）。
+    // （2026-11-26 真机：关键词检索为空时，模型已选对能力 id 却被只读兜底拦掉）。
     if ((env.EXO_TURN_GATE ?? "search") !== "off") {
       const allowance = allowanceFor(index, userText || readTurnFile());
       if (!allowance.ids.has(id)) {
