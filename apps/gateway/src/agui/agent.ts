@@ -82,22 +82,35 @@ function replyText(result: { content: Array<{ type: string; text?: string }>; is
   return result.content.map((part) => (part.type === "text" ? (part.text ?? "") : "")).join("\n");
 }
 
-type NextResult = IteratorResult<unknown> | "timeout";
+type NextResult = IteratorResult<unknown> | "timeout" | "aborted";
 
-/** 单步读取带超时：opencode 卡住时 run 必须能收尾，不能吊死客户端。 */
+/** 单步读取带超时/取消：opencode 卡住或被 stop 时必须能立刻收尾，不能吊死客户端。 */
 async function nextWithTimeout(
   iterator: AsyncIterator<unknown>,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<NextResult> {
+  if (signal?.aborted) return "aborted";
   let timer: NodeJS.Timeout | undefined;
+  let onAbort: (() => void) | undefined;
   const timeout = new Promise<"timeout">((resolve) => {
     timer = setTimeout(() => resolve("timeout"), timeoutMs);
     timer.unref();
   });
+  const racers: Array<Promise<NextResult>> = [iterator.next(), timeout];
+  if (signal) {
+    racers.push(
+      new Promise<"aborted">((resolve) => {
+        onAbort = () => resolve("aborted");
+        signal.addEventListener("abort", onAbort, { once: true });
+      }),
+    );
+  }
   try {
-    return await Promise.race([iterator.next(), timeout]);
+    return await Promise.race(racers);
   } finally {
     if (timer) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
   }
 }
 
@@ -105,6 +118,8 @@ export class ExoAgent extends AbstractAgent {
   private readonly options: ExoAgentOptions;
   private readonly threadSessions = new Map<string, string>();
   private readonly approvals = new Map<string, PendingApproval>();
+  /** 本 agent 实例上仍在执行的 run 的取消回调（runner.stop / abortRun 触发）。 */
+  private activeAborts = new Set<() => void>();
 
   constructor(options: ExoAgentOptions) {
     super({ agentId: "exo", description: "外骨骼地图助手（opencode + 页面能力桥）" });
@@ -121,23 +136,49 @@ export class ExoAgent extends AbstractAgent {
       options: this.options,
       threadSessions: this.threadSessions,
       approvals: this.approvals,
+      activeAborts: new Set<() => void>(),
     });
+  }
+
+  /** runner.stop / stop 路由调用：让当前 run 立刻退出等待并通知 opencode 中断。 */
+  abortRun(): void {
+    for (const cancel of [...this.activeAborts]) cancel();
   }
 
   run(input: RunAgentInput): Observable<BaseEvent> {
     return new Observable<BaseEvent>((subscriber) => {
-      let stopped = false;
+      let unsubscribed = false;
+      let cancelled = false;
       let settled = false;
+      const stopController = new AbortController();
       const emit = (event: BaseEvent): void => {
-        if (!stopped) subscriber.next(event);
+        if (!cancelled) subscriber.next(event);
       };
+      const abortSession = (): void => {
+        if (settled) return;
+        // 前端或 runner.stop 取消后立刻尽力叫停 opencode 会话，避免旧任务在后台继续调工具
+        const sessionID = this.threadSessions.get(input.threadId);
+        const abort = this.options.client.session.abort;
+        if (sessionID && abort) {
+          void Promise.resolve(
+            abort.call(this.options.client.session, { path: { id: sessionID } }),
+          ).catch(() => undefined);
+        }
+      };
+      const cancel = (): void => {
+        if (cancelled) return;
+        cancelled = true;
+        stopController.abort();
+        abortSession();
+      };
+      this.activeAborts.add(cancel);
       const work =
         input.resume !== undefined && input.resume.length > 0
           ? this.resumeRun(input, emit)
-          : this.chatRun(input, emit, () => stopped);
+          : this.chatRun(input, emit, () => cancelled, stopController.signal);
       work
         .catch((error: unknown) => {
-          if (stopped) return;
+          if (cancelled) return;
           emit({
             type: "RUN_ERROR",
             message: error instanceof Error ? error.message : String(error),
@@ -146,20 +187,14 @@ export class ExoAgent extends AbstractAgent {
         })
         .finally(() => {
           settled = true;
-          if (!stopped) subscriber.complete();
+          this.activeAborts.delete(cancel);
+          if (!unsubscribed) subscriber.complete();
         });
       return () => {
-        if (stopped) return;
-        stopped = true;
-        if (settled) return;
-        // 前端 abort 后立刻尽力叫停 opencode 会话，避免旧任务在后台继续调工具
-        const sessionID = this.threadSessions.get(input.threadId);
-        const abort = this.options.client.session.abort;
-        if (sessionID && abort) {
-          void Promise.resolve(
-            abort.call(this.options.client.session, { path: { id: sessionID } }),
-          ).catch(() => undefined);
-        }
+        this.activeAborts.delete(cancel);
+        if (unsubscribed) return;
+        unsubscribed = true;
+        cancel();
       };
     });
   }
@@ -182,6 +217,7 @@ export class ExoAgent extends AbstractAgent {
     input: RunAgentInput,
     emit: (event: BaseEvent) => void,
     isStopped: () => boolean,
+    signal?: AbortSignal,
   ): Promise<void> {
     const threadId = input.threadId || randomUUID();
     const runId = input.runId || randomUUID();
@@ -194,6 +230,7 @@ export class ExoAgent extends AbstractAgent {
     }
 
     const sessionID = await this.sessionFor(threadId);
+    if (signal?.aborted || isStopped()) return;
     const runtime = this.options.runtime;
     runtime?.setTurnContext(message);
     runtime?.setSession(sessionID);
@@ -208,6 +245,7 @@ export class ExoAgent extends AbstractAgent {
     // 先订阅再 prompt：避免 opencode 在订阅建立前就把首帧发完
     const sub = await this.options.client.event.subscribe({});
     if (!sub.stream) throw new Error("event.subscribe 未返回 stream");
+    if (signal?.aborted || isStopped()) return;
     const sent = await this.options.client.session.promptAsync({
       path: { id: sessionID },
       body: {
@@ -230,7 +268,8 @@ export class ExoAgent extends AbstractAgent {
           emit({ type: "RUN_ERROR", message: "run 超时", code: "AGUI_TIMEOUT" } as BaseEvent);
           return;
         }
-        const next = await nextWithTimeout(iterator, remaining);
+        const next = await nextWithTimeout(iterator, remaining, signal);
+        if (next === "aborted") return;
         if (next === "timeout") {
           emit({ type: "RUN_ERROR", message: "run 超时", code: "AGUI_TIMEOUT" } as BaseEvent);
           return;
@@ -257,8 +296,19 @@ export class ExoAgent extends AbstractAgent {
         if (finished) break;
       }
     } finally {
-      await iterator.return?.(undefined);
+      const closing = iterator.return?.(undefined);
+      if (closing) {
+        // 取消时 iterator.next() 可能仍挂起，return() 不会立刻 settle；最多等 50ms 防止 run 收尾被拖住
+        await Promise.race([
+          closing.catch(() => undefined),
+          new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, 50);
+            timer.unref?.();
+          }),
+        ]);
+      }
     }
+    if (isStopped()) return;
 
     const closing = translator.finish();
     for (const event of closing.events) emit(event);

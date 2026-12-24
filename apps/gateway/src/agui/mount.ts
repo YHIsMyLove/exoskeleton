@@ -5,7 +5,7 @@
  * - runtime 由本进程创建，不额外监听端口；opencode 未就绪时返回 503
  */
 import type http from "node:http";
-import { CopilotKitRuntime } from "@copilotkit/runtime";
+import { CopilotKitRuntime, InMemoryAgentRunner } from "@copilotkit/runtime";
 import { createCopilotKitNodeListener } from "@copilotkit/runtime/node";
 import type { ToolRuntime } from "@exoskeleton/capability-mcp";
 import {
@@ -48,7 +48,11 @@ export function createAguiListener(options: AguiListenerOptions): AguiListener {
     turnContextFile: TURN_CONTEXT_FILE,
     ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
   });
-  const runtime = new CopilotKitRuntime({ agents: { exo: agent } });
+  // 打断/立刻重发同一 thread：旧 run 未完成收尾时由新 run 接管并中止旧 agent，避免 ThreadAlreadyRunning
+  const runtime = new CopilotKitRuntime({
+    agents: { exo: agent },
+    runner: new InMemoryAgentRunner({ onConcurrentRun: "supersede" }),
+  });
   return createCopilotKitNodeListener({
     runtime,
     basePath: AGUI_BASE_PATH,

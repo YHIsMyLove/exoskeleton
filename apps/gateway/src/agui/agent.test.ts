@@ -11,7 +11,7 @@ import type {
   ToolRuntime,
 } from "@exoskeleton/capability-mcp";
 import { createToolRuntime } from "@exoskeleton/capability-mcp";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AguiClient } from "./agent.js";
 import { type AguiListener, createAguiListener, handleAguiRoute, isAguiPath } from "./mount.js";
 
@@ -244,6 +244,98 @@ describe("M4 /agui 审批闭环", () => {
       expect(rejected?.threadId).toBe("thread-1");
     } finally {
       harness.runtime.close();
+    }
+  });
+});
+
+describe("M4 /agui 停止与同 thread 立即重发", () => {
+  it("stop 路由中止挂起的 run，随后同一 thread 可立刻发新 run", async () => {
+    const sessionID = "ses-stop-1";
+    const abortedSessions: string[] = [];
+    let promptCalls = 0;
+    let streamMode: "hang" | "finish" = "hang";
+    const client: AguiClient = {
+      session: {
+        create: () => Promise.resolve({ data: { id: sessionID } }),
+        promptAsync: () => {
+          promptCalls += 1;
+          return Promise.resolve({});
+        },
+        abort: (input: unknown) => {
+          const id = (input as { path?: { id?: string } } | undefined)?.path?.id;
+          if (id) abortedSessions.push(id);
+          return Promise.resolve({});
+        },
+      },
+      event: {
+        subscribe: () =>
+          Promise.resolve({
+            stream: (async function* () {
+              if (streamMode === "hang") {
+                yield {
+                  type: "message.part.delta",
+                  properties: {
+                    sessionID,
+                    messageID: "msg-1",
+                    partID: "p1",
+                    field: "text",
+                    delta: "开始",
+                  },
+                };
+                await new Promise(() => {});
+              }
+              yield {
+                type: "message.part.delta",
+                properties: {
+                  sessionID,
+                  messageID: "msg-2",
+                  partID: "p2",
+                  field: "text",
+                  delta: "新回复",
+                },
+              };
+              yield { type: "session.idle", properties: { sessionID } };
+            })(),
+          }),
+      },
+    };
+    const listener = createAguiListener({ client });
+    const server = await startServer(listener);
+    try {
+      const controller = new AbortController();
+      const firstResponse = await fetch(`${server.base}/agui/agent/exo/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "text/event-stream" },
+        body: JSON.stringify(runBody("stop")),
+        signal: controller.signal,
+      });
+      expect(firstResponse.status).toBe(200);
+      const reader = firstResponse.body?.getReader();
+      expect(reader).toBeDefined();
+      const firstChunk = await reader?.read();
+      expect(firstChunk?.value?.byteLength ?? 0).toBeGreaterThan(0);
+      await vi.waitFor(() => expect(promptCalls).toBe(1));
+
+      await reader?.cancel().catch(() => undefined);
+      controller.abort();
+      const stopResponse = await fetch(`${server.base}/agui/agent/exo/stop/thread-1`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ runId: "run-stop" }),
+      });
+      expect(stopResponse.status).toBe(200);
+      expect(await stopResponse.json()).toMatchObject({ stopped: true });
+      expect(abortedSessions).toContain(sessionID);
+
+      streamMode = "finish";
+      const events = await runOnce(server, runBody("next"));
+      expect(events.at(-1)?.type).toBe("RUN_FINISHED");
+      const content = events.find((event) => event.type === "TEXT_MESSAGE_CONTENT") as
+        | { delta?: string }
+        | undefined;
+      expect(content?.delta).toBe("新回复");
+    } finally {
+      await server.close();
     }
   });
 });
