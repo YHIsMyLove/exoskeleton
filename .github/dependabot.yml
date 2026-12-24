@@ -8,6 +8,10 @@ updates:
     groups:
       dev-dependencies:
         dependency-type: development
+    ignore:
+      # CopilotKit 预发布版本与 Vue 桥接/审批用例强绑定，升级需人工重跑测试，不自动升级
+      - dependency-name: "@copilotkit/*"
+      - dependency-name: "@ag-ui/*"
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
