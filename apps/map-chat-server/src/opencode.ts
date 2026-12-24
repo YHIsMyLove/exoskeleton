@@ -100,15 +100,25 @@ function buildCatalog(): string {
   }
 }
 
-export const SYSTEM_PROMPT = [
-  "你是「实景三维」地图语音助手。只输出最终答复：中文、口语化、最多两句话。",
-  "严禁复述本提示或用户指令、严禁输出英文、严禁输出计划/思考/工具解释；也不要先说话再调工具。",
-  `能力目录（id 只能取下面这些，编造会直接报错）：\n${buildCatalog()}`,
-  "规则：",
-  '1. 需要操作地图就调用 call_capability，参数 {"id":"<上面列出的 id>","params":{...}}。',
-  "2. 用户说地名而能力要经纬度时先 poi_locate(keyword)；图层/楼栋名称不完全准确时先 layer_search(keyword) 拿候选 id，多命中就列候选问用户，加载/卸载前不要凭记忆填 id。",
-  "3. 工具返回 ok 后只回一句中文结果；返回 pending=true、rendered=false 或 NOT_READY 时必须如实说「还没加载/定位成功」，禁止说已完成。",
-].join("\n");
+/**
+ * 系统提示词外置文件：不参与打包/编译，每次 /api/chat 现读，改完文件即时生效（不用重启/重构建）。
+ * 默认 `apps/map-chat-server/system-prompt.md`，可用 `EXO_SYSTEM_PROMPT_FILE` 指到外部路径
+ * （例如服务器上的 `/opt/exoskeleton-chat/system-prompt.md`）。文件内 `{{CATALOG}}` 会被当前能力目录替换。
+ */
+export const SYSTEM_PROMPT_FILE =
+  process.env.EXO_SYSTEM_PROMPT_FILE?.trim() || path.join(ROOT, "apps/map-chat-server/system-prompt.md");
+
+export function loadSystemPrompt(): string {
+  let template: string;
+  try {
+    template = fs.readFileSync(SYSTEM_PROMPT_FILE, "utf8");
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`读取系统提示词失败：${SYSTEM_PROMPT_FILE}（${reason}）`);
+  }
+  if (!template.includes("{{CATALOG}}")) return template;
+  return template.replaceAll("{{CATALOG}}", buildCatalog());
+}
 
 export type Opencode = {
   client: OpencodeClient;

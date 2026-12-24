@@ -2,7 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import type { ToolRuntime } from "@exoskeleton/capability-mcp";
 import { createHub } from "./events.js";
-import { MODEL, SYSTEM_PROMPT, TURN_CONTEXT_FILE, startOpencode } from "./opencode.js";
+import { MODEL, TURN_CONTEXT_FILE, loadSystemPrompt, startOpencode } from "./opencode.js";
 
 const PORT = Number(process.env.EXO_SERVER_PORT ?? process.env.MAP_CHAT_PORT ?? 4098);
 /** 监听地址：默认只听本机；演示要局域网访问设 EXO_HOST=0.0.0.0（无鉴权，风险自负）。 */
@@ -189,6 +189,13 @@ const server = http.createServer(async (req, res) => {
       };
       const message = body.message?.trim();
       if (!message) return json(res, 400, { error: "message 不能为空" });
+      // 每次请求现读外置提示词与当前能力目录：改文件即可生效，不写进代码/构建产物
+      let systemPrompt: string;
+      try {
+        systemPrompt = loadSystemPrompt();
+      } catch (error) {
+        return json(res, 500, { error: error instanceof Error ? error.message : String(error) });
+      }
 
       const sessionId =
         body.sessionId ??
@@ -205,7 +212,7 @@ const server = http.createServer(async (req, res) => {
         body: {
           parts: [{ type: "text", text: message }],
           model: { ...MODEL },
-          system: SYSTEM_PROMPT,
+          system: systemPrompt,
         },
       });
       if (sent.error) return json(res, 502, { sessionId, error: String(sent.error) });
