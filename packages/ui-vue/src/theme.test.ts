@@ -59,8 +59,8 @@ describe("theme.css 换肤", () => {
   it("只改变量块即可换肤：同一份 DOM 解析到新的 token 值", () => {
     const defaults = tokensOf(themeCss);
     const themed = themeCss
-      .replace("--exo-color-bg: #ffffff;", "--exo-color-bg: #0b1020;")
-      .replace("--exo-color-primary: #2563eb;", "--exo-color-primary: #e11d48;");
+      .replace("--exo-color-bg: #0f1a22;", "--exo-color-bg: #0b1020;")
+      .replace("--exo-color-primary: #f5b14c;", "--exo-color-primary: #e11d48;");
 
     const style = document.createElement("style");
     style.textContent = `${themed}\n.exo-chat { background: var(--exo-color-bg); color: var(--exo-color-primary); }`;

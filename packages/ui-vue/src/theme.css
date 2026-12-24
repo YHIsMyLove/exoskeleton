@@ -1,29 +1,47 @@
 /**
- * @exoskeleton/ui-vue 主题入口。
+ * @exoskeleton/ui-vue 主题入口（默认：深色测绘控制台）。
  *
  * 这里只放 CSS 变量：换肤 = 覆盖这些变量（或在自定义样式表里重写 .exo-chat 块），
- * 不需要改 ExoChat.vue 源码。组件内部所有颜色/圆角/间距都通过 var(--exo-*) 取值。
+ * 不需要改 ExoChat.vue 源码。组件内部所有颜色/圆角/间距/字号都通过 var(--exo-*) 取值。
  */
 .exo-chat {
   --exo-font-family:
-    system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --exo-color-bg: #ffffff;
-  --exo-color-surface: #f7f8fa;
-  --exo-color-text: #111827;
-  --exo-color-muted: #6b7280;
-  --exo-color-primary: #2563eb;
-  --exo-color-primary-text: #ffffff;
-  --exo-color-border: #e5e7eb;
-  --exo-color-danger: #dc2626;
-  --exo-color-success: #15803d;
-  --exo-color-warning: #b45309;
-  --exo-bubble-user-bg: #2563eb;
-  --exo-bubble-user-text: #ffffff;
-  --exo-bubble-assistant-bg: #f3f4f6;
-  --exo-radius: 12px;
-  --exo-radius-sm: 8px;
+    "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --exo-font-mono: "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --exo-font-size: 13px;
+  --exo-color-bg: #0f1a22;
+  --exo-color-surface: #0a1319;
+  --exo-color-elevated: #162632;
+  --exo-color-text: #e7eff5;
+  --exo-color-muted: #8ba2b3;
+  --exo-color-faint: #647b8c;
+  --exo-color-primary: #f5b14c;
+  --exo-color-primary-hover: #ffc266;
+  --exo-color-primary-text: #10202a;
+  --exo-color-border: #223542;
+  --exo-color-border-strong: #314a5b;
+  --exo-color-ghost-bg: transparent;
+  --exo-color-ghost-bg-hover: #162632;
+  --exo-color-danger: #ff7b7b;
+  --exo-color-danger-bg: rgb(255 123 123 / 10%);
+  --exo-color-success: #5fd38d;
+  --exo-color-warning: #f5b14c;
+  --exo-color-warning-bg: rgb(245 177 76 / 12%);
+  --exo-color-ring: rgb(245 177 76 / 35%);
+  --exo-bubble-user-bg: #f5b14c;
+  --exo-bubble-user-text: #10202a;
+  --exo-bubble-assistant-bg: #162632;
+  --exo-bubble-assistant-text: #e7eff5;
+  --exo-badge-neutral-bg: #1a2b37;
+  --exo-badge-success-bg: rgb(95 211 141 / 14%);
+  --exo-badge-warning-bg: rgb(245 177 76 / 14%);
+  --exo-badge-danger-bg: rgb(255 123 123 / 14%);
+  --exo-radius: 14px;
+  --exo-radius-sm: 9px;
+  --exo-radius-bubble: 14px;
   --exo-gap: 10px;
   --exo-padding: 14px;
   --exo-max-width: 720px;
-  --exo-shadow: 0 10px 30px rgb(15 23 42 / 12%);
+  --exo-transcript-max-height: 56vh;
+  --exo-shadow: 0 16px 40px rgb(0 0 0 / 35%);
 }

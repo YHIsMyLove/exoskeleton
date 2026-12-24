@@ -13,18 +13,40 @@ const WS_URL =
   `${location.protocol === "https:" ? "wss" : "ws"}://${location.host || "localhost:4097"}/bridge`;
 
 const logEl = document.getElementById("log") as HTMLElement;
-const log = (text: string): void => {
-  const line = document.createElement("div");
-  const now = new Date().toLocaleTimeString("zh-CN", { hour12: false });
-  line.textContent = `[${now}] ${text}`;
-  logEl.prepend(line);
-  while (logEl.childElementCount > 200) logEl.lastElementChild?.remove();
+const logCountEl = document.getElementById("log-count");
+
+const logKind = (text: string): string => {
+  if (/fail|失败|错误/i.test(text)) return "error";
+  if (text.includes("→ ok")) return "ok";
+  if (text.startsWith("[2D")) return "map";
+  if (text.startsWith("[3D")) return "cesium";
+  return "sys";
 };
+
+const log = (text: string): void => {
+  const row = document.createElement("div");
+  row.className = `log-row log-row--${logKind(text)}`;
+  const time = document.createElement("time");
+  time.textContent = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+  const message = document.createElement("span");
+  message.className = "log-msg";
+  message.textContent = text;
+  row.append(time, message);
+  logEl.prepend(row);
+  while (logEl.childElementCount > 200) logEl.lastElementChild?.remove();
+  if (logCountEl) logCountEl.textContent = String(logEl.childElementCount);
+};
+
+document.getElementById("log-clear")?.addEventListener("click", () => {
+  logEl.replaceChildren();
+  if (logCountEl) logCountEl.textContent = "0";
+});
 
 function setStatus(id: string, connected: boolean, label: string): void {
   const el = document.getElementById(id);
   if (!el) return;
-  el.textContent = `${connected ? "●" : "○"} ${label} ${connected ? "已连接" : "未连接"}`;
+  const text = el.querySelector(".status-label");
+  if (text) text.textContent = `${label} ${connected ? "已连接" : "未连接"}`;
   el.className = `status ${connected ? "on" : "off"}`;
 }
 
@@ -136,11 +158,17 @@ connectBridge({
 const mapsEl = document.querySelector(".maps") as HTMLElement;
 for (const button of document.querySelectorAll<HTMLButtonElement>(".modes button")) {
   button.addEventListener("click", () => {
-    for (const item of document.querySelectorAll(".modes button")) item.classList.remove("active");
+    for (const item of document.querySelectorAll<HTMLButtonElement>(".modes button")) {
+      item.classList.remove("active");
+      item.setAttribute("aria-pressed", "false");
+    }
     button.classList.add("active");
+    button.setAttribute("aria-pressed", "true");
     mapsEl.dataset.mode = button.dataset.mode ?? "split";
-    map2d.updateSize();
-    viewer.resize();
+    requestAnimationFrame(() => {
+      map2d.updateSize();
+      viewer.resize();
+    });
   });
 }
 

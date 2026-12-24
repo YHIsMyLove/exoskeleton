@@ -1,6 +1,6 @@
 /**
  * M4 验证门：@copilotkit/runtime 能否挂在普通 Node http.Server 上、同进程，
- * 并接受进程内 AbstractAgent；版本锁 2.0.0-rc.75（与 @copilotkit/vue@2.0.0-rc.75 同线）。
+ * 并接受进程内 AbstractAgent；版本锁 2.0.0-rc.75（AG-UI 协议前后端配套）。
  */
 import http from "node:http";
 import { createRequire } from "node:module";

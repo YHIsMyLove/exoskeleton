@@ -251,6 +251,7 @@ defineSlots<{
   display: flex;
   flex-direction: column;
   gap: var(--exo-gap);
+  min-height: 0;
   max-width: var(--exo-max-width);
   margin: 0 auto;
   padding: var(--exo-padding);
@@ -260,33 +261,67 @@ defineSlots<{
   color: var(--exo-color-text);
   box-shadow: var(--exo-shadow);
   font-family: var(--exo-font-family);
+  font-size: var(--exo-font-size);
 }
 
 .exo-chat__header {
   display: flex;
   align-items: center;
   gap: var(--exo-gap);
+  min-height: 28px;
 }
 
 .exo-chat__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  font-size: 1rem;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.exo-chat__title::before {
+  width: 8px;
+  height: 8px;
+  content: "";
+  background: var(--exo-color-primary);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--exo-color-warning-bg);
 }
 
 .exo-chat__status {
-  color: var(--exo-color-muted);
-  font-size: 0.8rem;
+  color: var(--exo-color-primary);
+  font-size: 11px;
 }
 
 .exo-chat__ghost,
 .exo-chat__primary {
+  padding: 0.4rem 0.75rem;
   border: 1px solid var(--exo-color-border);
   border-radius: var(--exo-radius-sm);
-  padding: 0.4rem 0.75rem;
   font: inherit;
-  cursor: pointer;
-  background: transparent;
+  font-size: 12px;
+  font-weight: 550;
   color: var(--exo-color-text);
+  cursor: pointer;
+  background: var(--exo-color-ghost-bg);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.exo-chat__ghost:hover:not(:disabled) {
+  background: var(--exo-color-ghost-bg-hover);
+  border-color: var(--exo-color-border-strong);
+}
+
+.exo-chat__ghost:focus-visible,
+.exo-chat__primary:focus-visible,
+.exo-chat__input:focus-visible {
+  outline: 2px solid var(--exo-color-primary);
+  outline-offset: 1px;
 }
 
 .exo-chat__ghost {
@@ -295,8 +330,14 @@ defineSlots<{
 
 .exo-chat__primary {
   border-color: var(--exo-color-primary);
+  font-weight: 650;
   background: var(--exo-color-primary);
   color: var(--exo-color-primary-text);
+}
+
+.exo-chat__primary:hover:not(:disabled) {
+  background: var(--exo-color-primary-hover);
+  border-color: var(--exo-color-primary-hover);
 }
 
 .exo-chat__ghost:disabled,
@@ -307,20 +348,29 @@ defineSlots<{
 
 .exo-chat__transcript {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--exo-gap);
-  min-height: 160px;
-  max-height: 56vh;
+  min-height: 140px;
+  max-height: var(--exo-transcript-max-height);
   overflow-y: auto;
   padding: var(--exo-gap);
-  border-radius: var(--exo-radius-sm);
   background: var(--exo-color-surface);
+  border: 1px solid var(--exo-color-border);
+  border-radius: var(--exo-radius-sm);
+  scrollbar-width: thin;
+  scrollbar-color: var(--exo-color-border-strong) transparent;
 }
 
 .exo-chat__empty {
   margin: auto;
-  color: var(--exo-color-muted);
-  font-size: 0.85rem;
+  padding: 10px 14px;
+  color: var(--exo-color-faint);
+  font-size: 12px;
+  text-align: center;
+  background: var(--exo-color-bg);
+  border: 1px dashed var(--exo-color-border);
+  border-radius: var(--exo-radius-sm);
 }
 
 .exo-chat__message {
@@ -332,18 +382,26 @@ defineSlots<{
 }
 
 .exo-chat__bubble {
+  max-width: 86%;
   margin: 0;
-  max-width: 85%;
   padding: 0.5rem 0.75rem;
-  border-radius: var(--exo-radius);
+  color: var(--exo-bubble-assistant-text);
+  font-size: var(--exo-font-size);
+  line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
   background: var(--exo-bubble-assistant-bg);
+  border: 1px solid var(--exo-color-border);
+  border-radius: var(--exo-radius-bubble);
+  border-bottom-left-radius: 4px;
 }
 
 .exo-chat__message--user .exo-chat__bubble {
   background: var(--exo-bubble-user-bg);
   color: var(--exo-bubble-user-text);
+  border-color: transparent;
+  border-bottom-right-radius: 4px;
+  border-bottom-left-radius: var(--exo-radius-bubble);
 }
 
 .exo-chat__caret {
@@ -358,13 +416,19 @@ defineSlots<{
 
 .exo-chat__tool,
 .exo-chat__approval {
+  padding: 0.6rem 0.75rem;
+  background: var(--exo-color-elevated);
   border: 1px solid var(--exo-color-border);
   border-radius: var(--exo-radius-sm);
-  padding: 0.6rem 0.75rem;
-  background: var(--exo-color-bg);
+}
+
+.exo-chat__approval {
+  background: var(--exo-color-warning-bg);
+  border-color: var(--exo-color-warning);
 }
 
 .exo-chat__approval--destructive {
+  background: var(--exo-color-danger-bg);
   border-color: var(--exo-color-danger);
 }
 
@@ -373,41 +437,59 @@ defineSlots<{
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 0.85rem;
+  font-size: 12px;
+}
+
+.exo-chat__tool-head code {
+  padding: 1px 5px;
+  color: var(--exo-color-primary);
+  font-family: var(--exo-font-mono);
+  font-size: 11px;
+  background: var(--exo-color-surface);
+  border-radius: 4px;
 }
 
 .exo-chat__badge {
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  background: var(--exo-color-surface);
+  margin-left: auto;
+  padding: 0.1rem 0.5rem;
   color: var(--exo-color-muted);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--exo-badge-neutral-bg);
+  border-radius: 999px;
 }
 
 .exo-chat__badge--completed,
 .exo-chat__badge--approved {
   color: var(--exo-color-success);
+  background: var(--exo-badge-success-bg);
 }
 
 .exo-chat__badge--error,
 .exo-chat__badge--destructive,
 .exo-chat__badge--rejected {
   color: var(--exo-color-danger);
+  background: var(--exo-badge-danger-bg);
 }
 
 .exo-chat__badge--running,
 .exo-chat__badge--write {
   color: var(--exo-color-warning);
+  background: var(--exo-badge-warning-bg);
 }
 
 .exo-chat__pre {
+  max-height: 180px;
   margin: 0.4rem 0 0;
-  padding: 0.4rem;
-  border-radius: var(--exo-radius-sm);
-  background: var(--exo-color-surface);
-  font-size: 0.75rem;
+  padding: 0.45rem 0.55rem;
+  overflow: auto;
+  font: 11px / 1.5 var(--exo-font-mono);
   white-space: pre-wrap;
   word-break: break-all;
+  background: var(--exo-color-surface);
+  border: 1px solid var(--exo-color-border);
+  border-radius: 6px;
 }
 
 .exo-chat__pre--result {
@@ -416,14 +498,18 @@ defineSlots<{
 
 .exo-chat__approval-message {
   margin: 0.5rem 0 0;
-  font-size: 0.9rem;
+  font-size: 12px;
 }
 
 .exo-chat__operation {
   display: inline-block;
   margin-top: 0.35rem;
+  padding: 1px 5px;
   color: var(--exo-color-muted);
-  font-size: 0.75rem;
+  font-family: var(--exo-font-mono);
+  font-size: 11px;
+  background: var(--exo-color-surface);
+  border-radius: 4px;
 }
 
 .exo-chat__actions {
@@ -439,23 +525,24 @@ defineSlots<{
 .exo-chat__decision {
   margin: 0.5rem 0 0;
   color: var(--exo-color-muted);
-  font-size: 0.85rem;
+  font-size: 12px;
 }
 
 .exo-chat__error {
   display: flex;
-  align-items: center;
   gap: var(--exo-gap);
+  align-items: center;
   padding: 0.5rem 0.75rem;
+  color: var(--exo-color-danger);
+  font-size: 12px;
+  background: var(--exo-color-danger-bg);
   border: 1px solid var(--exo-color-danger);
   border-radius: var(--exo-radius-sm);
-  color: var(--exo-color-danger);
-  font-size: 0.85rem;
 }
 
 .exo-chat__error p {
-  margin: 0;
   flex: 1;
+  margin: 0;
 }
 
 .exo-chat__error .exo-chat__ghost {
@@ -470,14 +557,24 @@ defineSlots<{
 
 .exo-chat__input {
   flex: 1;
-  resize: vertical;
-  min-height: 2.6rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--exo-color-border);
-  border-radius: var(--exo-radius-sm);
-  background: var(--exo-color-bg);
+  min-height: 2.8rem;
+  padding: 0.55rem 0.75rem;
   color: var(--exo-color-text);
   font: inherit;
+  resize: none;
+  background: var(--exo-color-surface);
+  border: 1px solid var(--exo-color-border);
+  border-radius: var(--exo-radius-sm);
+}
+
+.exo-chat__input::placeholder {
+  color: var(--exo-color-faint);
+}
+
+.exo-chat__input:focus-visible {
+  border-color: var(--exo-color-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--exo-color-ring);
 }
 
 .exo-chat__send {
