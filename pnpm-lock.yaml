@@ -91,6 +91,9 @@ importers:
       '@exoskeleton/capability-mcp':
         specifier: workspace:*
         version: link:../../packages/capability-mcp
+      '@exoskeleton/voice-qwen':
+        specifier: workspace:*
+        version: link:../../packages/voice-qwen
       '@modelcontextprotocol/sdk':
         specifier: 1.29.0
         version: 1.29.0(zod@4.6.7)
@@ -185,6 +188,12 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.29.0
         version: 1.29.0(zod@4.6.7)
+    devDependencies:
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.12(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.15))
+
+  packages/voice-qwen:
     devDependencies:
       vitest:
         specifier: ^4.1.10

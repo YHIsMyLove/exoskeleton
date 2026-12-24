@@ -6,6 +6,7 @@
     { "path": "packages/capability-core" },
     { "path": "packages/capability-mcp" },
     { "path": "packages/tianditu-mcp" },
+    { "path": "packages/voice-qwen" },
     { "path": "packages/mcp" },
     { "path": "apps/bench" },
     { "path": "apps/chat-server" },

@@ -31,6 +31,21 @@ pnpm --filter @exoskeleton/map-chat-server dev     # http://127.0.0.1:4098
 `POST /api/chat`、`GET /api/events?sessionId=`、`GET /api/health`（`ready` 看 `mcp["exo-cap"]`），
 事件形状与一期 `chat-server` 完全相同（`delta` / `tool` / `status` / `done` / `error`）。
 
+## 语音能力（通义千问）
+
+由 `@exoskeleton/voice-qwen` 提供，Key 只读服务端环境变量，不写进浏览器：
+
+| 路由 | 说明 |
+| --- | --- |
+| `GET /api/voice/health` | `{provider:"qwen", configured, asrModel, ttsModel, voice, baseUrl}`（不含 Key） |
+| `POST /api/voice/asr` | body `{audio: dataURI \| URL, language?, enableItn?}` → `{ok, text, requestId?}`，请求体上限 20MB |
+| `POST /api/voice/tts` | body `{text, voice?, languageType?}` → 音频二进制（`audio/wav` 等） |
+
+环境变量：`DASHSCOPE_API_KEY`（必填）、`DASHSCOPE_BASE_URL`（默认 `https://dashscope.aliyuncs.com`）、
+`EXO_VOICE_ASR_MODEL`（默认 `qwen3-asr-flash`）、`EXO_VOICE_TTS_MODEL`（默认 `qwen3-tts-flash`）、
+`EXO_VOICE_TTS_VOICE`（默认 `Cherry`）、`EXO_VOICE_TIMEOUT_MS`（默认 60000）。
+未配置 Key 时 `/api/voice/asr|tts` 返回 503 `VOICE_NOT_CONFIGURED`，`/api/health` 的 `voice.configured=false`。
+
 `POST /api/confirm`：body `{token, params?}`，必须带 `X-Confirm-Session: <sessionId>`；
 **token 与触发它的会话绑定**——只有那个会话的头能确认，换会话一律 403。
 token 一次性：执行后立即从登记表删除，重放同一个 token 得到 404。
