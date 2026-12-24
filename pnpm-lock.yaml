@@ -85,8 +85,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/voice-qwen
       rxjs:
-        specifier: 7.8.1
-        version: 7.8.1
+        specifier: 7.8.2
+        version: 7.8.2
       ws:
         specifier: ^8.18.2
         version: 8.23.0
@@ -236,8 +236,8 @@ importers:
         specifier: 1.0.5
         version: 1.0.5(zod@4.6.7)
       rxjs:
-        specifier: 7.8.1
-        version: 7.8.1
+        specifier: 7.8.2
+        version: 7.8.2
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
@@ -271,8 +271,8 @@ importers:
         specifier: ^21.0.4
         version: 21.0.4
       rxjs:
-        specifier: 7.8.1
-        version: 7.8.1
+        specifier: 7.8.2
+        version: 7.8.2
       vite:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@22.20.5)(lightningcss@1.33.0)(tsx@4.23.15)
@@ -2024,6 +2024,9 @@ packages:
 
   rxjs@7.8.1:
     resolution: {integrity: sha512-AA3TVj+0A2iuIoQkWEK/tqFjBq2j+6PO6Y0zJcvzLAFhEFIO3HL0vls9hWLncZbAAbK0mar7oZ4V079I/qPMxg==}
+
+  rxjs@7.8.2:
+    resolution: {integrity: sha512-dhKf903U/PQZY6boNNtAGdWbG85WAbjT/1xYoZIC7FAY0yWapOBQVsVrDl58W86//e1VpMNBtRV4MaXfdMySFA==}
 
   safe-buffer@5.2.1:
     resolution: {integrity: sha512-rp3So07KcdmmKbGvgaNxQSJr7bGVSVk5S9Eq1F+ppbRo70+YeaDxkw5Dd8NPN+GD6bjnYm2VuPuCXmpuYvmCXQ==}
@@ -4071,6 +4074,10 @@ snapshots:
       - supports-color
 
   rxjs@7.8.1:
+    dependencies:
+      tslib: 2.9.1
+
+  rxjs@7.8.2:
     dependencies:
       tslib: 2.9.1
 
