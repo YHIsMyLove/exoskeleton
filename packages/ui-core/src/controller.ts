@@ -14,6 +14,7 @@ import { mapError } from "./errors.js";
 import { t } from "./i18n.js";
 import { reduceEvent } from "./reducer.js";
 import {
+  type ApprovalCard,
   type ApprovalStatus,
   createInitialState,
   type ExoChatState,
@@ -57,6 +58,8 @@ export interface ExoChatController {
   retry(): Promise<void>;
   newThread(): void;
   setLocale(locale: Locale): void;
+  /** 开启/关闭「跳过确认」；开启后当前待审批也会自动批准。 */
+  setAutoApprove(enabled: boolean): void;
   destroy(): void;
 }
 
@@ -93,6 +96,9 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
   let runAlive = false;
   /** 当前 execute Promise 的 resolve；abort/新 run 时必须让它收尾，避免调用方永久挂起。 */
   let resolveActiveRun: (() => void) | null = null;
+  /** 已自动提交过的审批 id：resume 失败后不自动重试，留给用户手动处理，避免死循环。 */
+  const autoApproveAttempted = new Set<string>();
+  let autoApproveScheduled = false;
 
   const publish = (next: ExoChatState): void => {
     if (next === state) return;
@@ -205,6 +211,8 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
             eventsSeen += 1;
             armTimeout();
             publish(reduceEvent(state, event, { now: now() }));
+            // 「跳过确认」模式：审批 interrupt 出现后由前端自动提交 resume（仍走服务端 token 校验）
+            scheduleAutoApprove();
           },
           error: (error: unknown) => {
             // RUN_ERROR 已经收尾时不再用传输层错误覆盖
@@ -245,7 +253,48 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
     });
   };
 
-  const decide = async (interruptId: string, entry: ResumeEntry): Promise<void> => {
+  /** 审批执行完后补一条结果消息：避免聊天区还停留在「需要你确认」，也让语音有最终播报。 */
+  const appendApprovalOutcome = (approval: ApprovalCard, auto: boolean): void => {
+    const tool = approval.toolCallId
+      ? state.toolCalls.find((card) => card.id === approval.toolCallId)
+      : state.toolCalls.at(-1);
+    const result = tool?.result?.trim() ?? "";
+    const succeeded = result.startsWith("ok:");
+    const label =
+      approval.message.replace(/^(需要确认|Approval required)[：:]\s*/i, "").trim() ||
+      approval.operation ||
+      "";
+    const key = auto
+      ? succeeded
+        ? "approval.autoDone"
+        : "approval.autoFailed"
+      : succeeded
+        ? "approval.done"
+        : "approval.failed";
+    const base = t(state.locale, key);
+    const content = succeeded
+      ? label === ""
+        ? `${base}。`
+        : `${base}：${label}。`
+      : result === ""
+        ? `${base}。`
+        : `${base}：${result.split("\n")[0]?.slice(0, 120) ?? ""}`;
+    publish({
+      ...state,
+      messages: [
+        ...state.messages,
+        {
+          id: idFactory(),
+          role: "assistant",
+          content,
+          status: "done",
+          createdAt: now(),
+        },
+      ],
+    });
+  };
+
+  const decide = async (interruptId: string, entry: ResumeEntry, auto = false): Promise<void> => {
     if (destroyed) return;
     const approval = state.approvals.find(
       (item) => item.id === interruptId && item.status === "pending",
@@ -256,8 +305,31 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
       status: entry.status === "resolved" ? "approved" : "rejected",
     };
     await execute(buildInput([entry]));
-    if (!destroyed && state.status !== "error") markDecision(decision);
+    if (!destroyed && state.status !== "error") {
+      markDecision(decision);
+      if (decision.status === "approved") appendApprovalOutcome(approval, auto);
+    }
   };
+
+  /** 开启「跳过确认」后，对仍出现的待审批逐个自动提交 resume（一次只处理一个）。 */
+  function scheduleAutoApprove(): void {
+    if (destroyed || autoApproveScheduled) return;
+    const pending = state.approvals.find(
+      (approval) => approval.status === "pending" && !autoApproveAttempted.has(approval.id),
+    );
+    if (!state.autoApprove || !pending) return;
+    autoApproveScheduled = true;
+    queueMicrotask(() => {
+      autoApproveScheduled = false;
+      if (destroyed || !state.autoApprove) return;
+      const next = state.approvals.find(
+        (approval) => approval.status === "pending" && !autoApproveAttempted.has(approval.id),
+      );
+      if (!next) return;
+      autoApproveAttempted.add(next.id);
+      void decide(next.id, { interruptId: next.id, status: "resolved", payload: {} }, true);
+    });
+  }
 
   return {
     getState: () => state,
@@ -332,7 +404,17 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
     newThread() {
       cancelActiveRun();
       lastInput = null;
-      publish(createInitialState({ threadId: idFactory(), locale: state.locale }));
+      autoApproveAttempted.clear();
+      publish({
+        ...createInitialState({ threadId: idFactory(), locale: state.locale }),
+        autoApprove: state.autoApprove,
+      });
+    },
+
+    setAutoApprove(enabled) {
+      if (state.autoApprove === enabled) return;
+      publish({ ...state, autoApprove: enabled });
+      scheduleAutoApprove();
     },
 
     setLocale(locale) {

@@ -45,7 +45,7 @@ const localChat = props.chat
       ...(props.runTimeoutMs === undefined ? {} : { runTimeoutMs: props.runTimeoutMs }),
     });
 const activeChat = (props.chat ?? localChat) as UseExoChatReturn;
-const { state, send, approve, reject, retry, newThread } = activeChat;
+const { state, send, approve, reject, retry, newThread, setAutoApprove } = activeChat;
 
 const draft = ref("");
 const pendingApproval = computed(() => hasPendingApproval(state.value));
@@ -110,6 +110,17 @@ defineSlots<{
       <slot name="header" :title="props.title || label('app.title')" :state="state">
         <h2 class="exo-chat__title">{{ props.title || label("app.title") }}</h2>
         <span v-if="statusText" class="exo-chat__status" data-testid="status">{{ statusText }}</span>
+        <button
+          type="button"
+          class="exo-chat__ghost exo-chat__auto"
+          :class="{ 'is-on': state.autoApprove }"
+          data-testid="auto-approve"
+          :aria-pressed="state.autoApprove"
+          :title="label(state.autoApprove ? 'approval.autoOn' : 'approval.auto')"
+          @click="setAutoApprove(!state.autoApprove)"
+        >
+          {{ label(state.autoApprove ? "approval.autoOn" : "approval.auto") }}
+        </button>
         <button
           type="button"
           class="exo-chat__ghost"
@@ -335,6 +346,20 @@ defineSlots<{
 
 .exo-chat__ghost {
   margin-left: auto;
+}
+
+.exo-chat__auto {
+  color: var(--exo-color-muted);
+}
+
+.exo-chat__auto.is-on {
+  color: var(--exo-color-primary);
+  border-color: var(--exo-color-primary);
+  background: var(--exo-color-warning-bg);
+}
+
+.exo-chat__auto + .exo-chat__ghost {
+  margin-left: 0;
 }
 
 .exo-chat__primary {

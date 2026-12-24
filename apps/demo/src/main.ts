@@ -136,7 +136,9 @@ const cesiumCaps: HelloCapability[] = specCesium.capabilities
   .map((cap) => ({ id: cap.id, kind: (cap as { kind?: string }).kind ?? "mutation" }));
 
 const dispatch3d = async (name: string, params: Record<string, unknown>) => {
-  const fn = api3d[name as keyof typeof api3d];
+  // bridge 已按来源路由并下发裸 id；这里再兜底剥一次 cesium__ 前缀，兼容直接调试调用
+  const localName = name.startsWith("cesium__") ? name.slice("cesium__".length) : name;
+  const fn = api3d[localName as keyof typeof api3d];
   if (!fn) return { ok: false, code: "NOT_IMPLEMENTED", message: `未实现的能力: ${name}` };
   const reply = await fn(params);
   const argText = Object.keys(params).length > 0 ? JSON.stringify(params) : "";

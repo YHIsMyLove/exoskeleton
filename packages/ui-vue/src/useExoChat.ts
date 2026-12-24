@@ -26,6 +26,7 @@ export interface UseExoChatReturn {
   retry: () => Promise<void>;
   newThread: () => void;
   setLocale: (locale: Locale) => void;
+  setAutoApprove: (enabled: boolean) => void;
   /** 逃生口：需要读非响应式方法时用。 */
   chat: ExoChatController;
 }
@@ -53,6 +54,7 @@ export function useExoChat(options: UseExoChatOptions): UseExoChatReturn {
     retry: () => chat.retry(),
     newThread: () => chat.newThread(),
     setLocale: (locale) => chat.setLocale(locale),
+    setAutoApprove: (enabled) => chat.setAutoApprove(enabled),
     chat,
   };
 }

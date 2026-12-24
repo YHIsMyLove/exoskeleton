@@ -160,6 +160,42 @@ describe("ExoChat.vue", () => {
     ]);
     expect(wrapper.find('[data-testid="approval-decision"]').text()).toBe("已批准");
     expect(wrapper.find('[data-testid="tool-card"]').text()).toContain("ok: zoom_in");
+    expect(wrapper.text()).toContain("已确认并执行：放大。");
+  });
+
+  it("跳过确认按钮：开启后 pending 审批自动批准并执行", async () => {
+    const agent = new FakeAgent([
+      interruptRun,
+      (input, subscriber) => {
+        subscriber.next(started(input));
+        subscriber.next({
+          type: "TOOL_CALL_RESULT",
+          messageId: "tool-result-c1",
+          toolCallId: "c1",
+          content: "ok: zoom_in",
+          role: "tool",
+        } as BaseEvent);
+        subscriber.next(finished(input));
+        subscriber.complete();
+      },
+    ]);
+    const wrapper = mount(ExoChat, { props: { agent, locale: "zh-CN" }, attachTo: document.body });
+
+    const toggle = wrapper.find('[data-testid="auto-approve"]');
+    expect(toggle.attributes("aria-pressed")).toBe("false");
+    await toggle.trigger("click");
+    expect(wrapper.find('[data-testid="auto-approve"]').attributes("aria-pressed")).toBe("true");
+
+    await wrapper.find('[data-testid="composer"]').setValue("放大");
+    (wrapper.find('[data-testid="send"]').element as HTMLElement).click();
+    await flushPromises();
+
+    expect(agent.inputs[1]?.resume).toEqual([
+      { interruptId: "token-1", status: "resolved", payload: {} },
+    ]);
+    expect(wrapper.find('[data-testid="approval-decision"]').text()).toBe("已批准");
+    expect(wrapper.find('[data-testid="tool-card"]').text()).toContain("ok: zoom_in");
+    expect(wrapper.text()).toContain("已自动确认并执行：放大。");
   });
 
   it("拒绝后卡片标已拒绝，且不再发起执行", async () => {

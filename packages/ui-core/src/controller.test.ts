@@ -140,6 +140,7 @@ describe("ExoChat 控制器", () => {
       result: "ok: zoom_in",
     });
     expect(state.status).toBe("idle");
+    expect(state.messages.at(-1)?.content).toBe("已确认并执行：放大。");
   });
 
   it("reject：resume 标 cancelled，卡片标 rejected", async () => {
@@ -341,5 +342,53 @@ describe("ExoChat 控制器", () => {
 
     chat.setLocale("en");
     expect(chat.getState().error?.message).toBe("This turn failed");
+  });
+
+  it("setAutoApprove：旧后端的 pending 审批自动提交 resume 并执行", async () => {
+    const agent = new FakeAgent([
+      interruptRun,
+      (input, subscriber) => {
+        subscriber.next(started(input));
+        subscriber.next({
+          type: "TOOL_CALL_RESULT",
+          messageId: "tool-result-c1",
+          toolCallId: "c1",
+          content: "ok: zoom_in",
+          role: "tool",
+        } as BaseEvent);
+        subscriber.next(finished(input));
+        subscriber.complete();
+      },
+    ]);
+    const chat = create(agent);
+    chat.setAutoApprove(true);
+    expect(chat.getState().autoApprove).toBe(true);
+
+    await chat.send("放大");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(agent.inputs[1]?.resume).toEqual([
+      { interruptId: "token-1", status: "resolved", payload: {} },
+    ]);
+    const state = chat.getState();
+    expect(state.autoApprove).toBe(true);
+    expect(state.approvals[0]?.status).toBe("approved");
+    expect(state.status).toBe("idle");
+    expect(state.messages.at(-1)?.content).toBe("已自动确认并执行：放大。");
+  });
+
+  it("setAutoApprove 关闭时恢复人工确认，不自动提交 resume", async () => {
+    const agent = new FakeAgent([interruptRun]);
+    const chat = create(agent);
+    chat.setAutoApprove(true);
+    chat.setAutoApprove(false);
+
+    await chat.send("放大");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(chat.getState().autoApprove).toBe(false);
+    expect(chat.getState().approvals[0]?.status).toBe("pending");
+    expect(agent.inputs).toHaveLength(1);
+    expect(agent.inputs[0]?.forwardedProps).toEqual({});
   });
 });

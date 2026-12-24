@@ -464,6 +464,11 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
       syncStatus();
       return;
     }
+    if (next.status === "awaiting-approval") {
+      // 「需要你确认」那句不是最终结果，批准后不拿旧文案继续播报
+      const pending = latestAssistantMessage();
+      if (pending) suppressedAssistantId = pending.id;
+    }
     if (next.status === "idle" && previous !== "idle") {
       scheduleAfterRun();
     }

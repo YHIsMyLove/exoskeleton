@@ -79,6 +79,8 @@ export interface ExoChatState {
   /** 最近一次发给模型的用户原话，重试用。 */
   lastUserText: string | null;
   runId: string | null;
+  /** UI「跳过确认」模式：写操作由宿主播主跳过人工确认；默认关闭。 */
+  autoApprove: boolean;
 }
 
 export interface ExoChatInit {
@@ -97,6 +99,7 @@ export function createInitialState(init: ExoChatInit): ExoChatState {
     error: null,
     lastUserText: null,
     runId: null,
+    autoApprove: false,
   };
 }
 

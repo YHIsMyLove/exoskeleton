@@ -117,6 +117,22 @@ export function capabilityKey(
   return index.byId.has(id) ? id : source === undefined ? id : `${source}__${id}`;
 }
 
+/**
+ * 工具面 id → 页面路由：多来源索引的 `source__id` 拆成来源 + 页面认识的裸 id。
+ * 没有前缀 / 索引里来源对不上时按老单页模式路由，不误伤旧页面。
+ */
+export function splitCapabilityName(
+  index: CapabilityIndex | undefined,
+  name: string,
+): { source?: string; bare: string } {
+  const sep = name.indexOf("__");
+  if (sep <= 0) return { bare: name };
+  const source = name.slice(0, sep);
+  const entry = index?.byId.get(name);
+  if (entry?.source !== undefined && entry.source !== source) return { bare: name };
+  return { source, bare: name.slice(sep + 2) };
+}
+
 interface TimeoutPolicy {
   /** 未声明 kind 时的兜底（旧 EXO_WS_TIMEOUT_MS）。 */
   fallbackMs: number;
@@ -209,28 +225,39 @@ export async function startBridge(
   }
 
   const pages = new Map<WebSocket, PageEntry>();
-  /** 活动页面：请求只发给它；undefined 时回落到最近活跃的存活页面 */
-  let active: WebSocket | undefined;
+  /**
+   * 每个来源各自的活动页面（无来源/legacy 用 ""）：多来源 Demo 里 map 与 cesium 两条 WS
+   * 同时在线，不能共用一个全局 active，否则后连上的页面会吞掉另一个来源的调用。
+   */
+  const activeByScope = new Map<string, WebSocket>();
   let seq = 0;
   const pending = new Map<string, { resolve: (reply: PageReply) => void; timer: NodeJS.Timeout }>();
 
   const alive = (socket: WebSocket): boolean => socket.readyState === WebSocket.OPEN;
+  const scopeKey = (source: string | undefined): string => source ?? "";
   /**
-   * 能接请求的页面：存活，且（老页面可见性未知 → 按可用处理）或自报可见。
+   * 能接请求的页面：存活、来源匹配（指定来源时），且（老页面可见性未知 → 按可用处理）或自报可见。
    * legacy 活动页必须算可用：否则新连接把它抢走后、新页又自报不可见，就会跌到 NO_PAGE。
    */
-  const usable = (entry: PageEntry | undefined): entry is PageEntry =>
-    entry !== undefined && alive(entry.socket) && (entry.info.legacy || entry.visible);
+  const usable = (entry: PageEntry | undefined, source?: string): entry is PageEntry =>
+    entry !== undefined &&
+    alive(entry.socket) &&
+    (source === undefined || entry.info.source === source) &&
+    (entry.info.legacy || entry.visible);
   /**
    * 回落到「自报可见」的页面。不发 hello 的老页面可见性未知（不可信），回落时不选它——
    * 否则又会出现「调用落在看不见的标签上，AI 报完成但画面没动」。
+   * 指定来源时只在该来源的页面里选，绝不把 map 的调用落到 cesium 页。
    */
-  const pickPage = (): PageEntry | undefined => {
-    const current = active === undefined ? undefined : pages.get(active);
-    if (usable(current)) return current;
+  const pickPage = (source?: string): PageEntry | undefined => {
+    const key = scopeKey(source);
+    const currentSocket = activeByScope.get(key);
+    const current = currentSocket === undefined ? undefined : pages.get(currentSocket);
+    if (usable(current, source)) return current;
     let newest: PageEntry | undefined;
     for (const entry of pages.values()) {
       if (!alive(entry.socket) || !entry.visible) continue;
+      if (source !== undefined && entry.info.source !== source) continue;
       if (newest === undefined || entry.lastSeen >= newest.lastSeen) newest = entry;
     }
     return newest;
@@ -258,11 +285,13 @@ export async function startBridge(
       lastSeen: Date.now(),
     };
     pages.set(socket, entry);
-    const currentActive = active === undefined ? undefined : pages.get(active);
+    const currentActiveSocket = activeByScope.get("");
+    const currentActive =
+      currentActiveSocket === undefined ? undefined : pages.get(currentActiveSocket);
     // 只有「已知可见」的活动页才拦住新连接；老页面可见性未知，保持「最后连上的接管」旧语义
     const activeBlocksTakeover =
       currentActive !== undefined && alive(currentActive.socket) && currentActive.visible;
-    if (!activeBlocksTakeover) active = socket;
+    if (!activeBlocksTakeover) activeByScope.set("", socket);
     socket.on("message", (raw) => {
       let message: Record<string, unknown>;
       try {
@@ -276,6 +305,10 @@ export async function startBridge(
       if (hello) {
         entry.lastSeen = Date.now();
         entry.visible = hello.visible;
+        // 连接刚建立时登记的 "" 占位只服务 legacy；hello 带 source 后归到自己的来源活动槽
+        if (hello.source !== undefined && activeByScope.get("") === socket) {
+          activeByScope.delete("");
+        }
         // index 有该能力时忽略页面自报的 kind（冲突要留痕）；只有 index 无该条目才兜底
         const kinds = new Map<string, string>();
         for (const cap of hello.capabilities) {
@@ -298,12 +331,17 @@ export async function startBridge(
           legacy: false,
           capabilities: kinds,
         };
+        const key = scopeKey(hello.source);
         if (hello.visible) {
-          // 前台标签直接认领（页面切回可见时会重发 hello）
-          active = socket;
-        } else if (active === socket) {
-          // 后台标签自报不可见：把活动页还给另一个可用页（含 legacy）；一个都没有就清空，调用改报 NO_PAGE
-          active = [...pages.values()].find((page) => page !== entry && usable(page))?.socket;
+          // 前台标签认领自己来源的活动槽（页面切回可见时会重发 hello）
+          activeByScope.set(key, socket);
+        } else if (activeByScope.get(key) === socket) {
+          // 后台标签自报不可见：把活动页还给同来源的另一个可用页（含 legacy）；一个都没有就清空，调用改报 NO_PAGE
+          const fallback = [...pages.values()].find(
+            (page) => page !== entry && usable(page, hello.source),
+          );
+          if (fallback) activeByScope.set(key, fallback.socket);
+          else activeByScope.delete(key);
         }
         socket.send(
           JSON.stringify({
@@ -327,7 +365,9 @@ export async function startBridge(
     });
     socket.on("close", () => {
       pages.delete(socket);
-      if (active === socket) active = undefined;
+      for (const [key, activeSocket] of activeByScope) {
+        if (activeSocket === socket) activeByScope.delete(key);
+      }
       // 还有别的存活页面就回落过去；一个都没了才算真断线
       if (pickPage() === undefined) failPending("地图页面已断开，请重新打开 Demo 页面");
     });
@@ -339,7 +379,8 @@ export async function startBridge(
   return {
     port: boundPort,
     page: () => pickPage()?.info,
-    timeoutFor: (name) => resolveTimeout(name, pickPage()?.info, policy),
+    timeoutFor: (name) =>
+      resolveTimeout(name, pickPage(splitCapabilityName(policy.index, name).source)?.info, policy),
     ...(noServer
       ? {
           // noServer 模式不执行 verifyClient，握手校验必须在这里显式做
@@ -359,9 +400,14 @@ export async function startBridge(
         }
       : {}),
     call: async (name, params) => {
-      const target = pickPage();
-      if (!target || target.socket.readyState !== WebSocket.OPEN)
-        return { ok: false, message: NO_PAGE };
+      const { source, bare } = splitCapabilityName(policy.index, name);
+      const target = pickPage(source);
+      if (!target || target.socket.readyState !== WebSocket.OPEN) {
+        return {
+          ok: false,
+          message: source === undefined ? NO_PAGE : `${NO_PAGE}（来源：${source}）`,
+        };
+      }
       const msgId = `c${++seq}`;
       const budget = resolveTimeout(name, target.info, policy);
       return new Promise<PageReply>((resolve) => {
@@ -371,7 +417,8 @@ export async function startBridge(
         }, budget);
         pending.set(msgId, { resolve, timer });
         try {
-          target.socket.send(JSON.stringify({ id: msgId, name, params }));
+          // 页面自报的是裸能力 id；多来源的 source__ 前缀只存在于工具面/索引
+          target.socket.send(JSON.stringify({ id: msgId, name: bare, params }));
         } catch (error: unknown) {
           settle(msgId, {
             ok: false,

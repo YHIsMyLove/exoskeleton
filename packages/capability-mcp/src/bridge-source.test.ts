@@ -110,6 +110,55 @@ describe("bridge source-aware hello", () => {
     expect(reply.accepted).toEqual(["zoom_in"]);
     expect(bridge.page()?.source).toBeUndefined();
   });
+
+  it("多来源调用按 source__ 前缀路由到各自页面，并下发裸 id", async () => {
+    const bridge = await startBridge(0, 5000, { index });
+    cleanups.push(() => bridge.close());
+
+    const mapHits: string[] = [];
+    const { socket: mapSocket } = await connectPage(bridge.port);
+    mapSocket.on("message", (raw) => {
+      const req = JSON.parse(String(raw)) as { id?: string; name?: string };
+      if (typeof req.name !== "string" || typeof req.id !== "string") return;
+      mapHits.push(req.name);
+      mapSocket.send(JSON.stringify({ id: req.id, ok: true, result: { from: "map" } }));
+    });
+    mapSocket.send(
+      JSON.stringify({
+        type: "hello",
+        role: "page",
+        app: "map",
+        source: "map",
+        visible: true,
+        capabilities: [{ id: "zoom_in", kind: "readonly" }],
+      }),
+    );
+
+    const cesiumHits: string[] = [];
+    const { socket: cesiumSocket } = await connectPage(bridge.port);
+    cesiumSocket.on("message", (raw) => {
+      const req = JSON.parse(String(raw)) as { id?: string; name?: string };
+      if (typeof req.name !== "string" || typeof req.id !== "string") return;
+      cesiumHits.push(req.name);
+      cesiumSocket.send(JSON.stringify({ id: req.id, ok: true, result: { from: "cesium" } }));
+    });
+    cesiumSocket.send(
+      JSON.stringify({
+        type: "hello",
+        role: "page",
+        app: "cesium",
+        source: "cesium",
+        visible: true,
+        capabilities: [{ id: "zoom_in", kind: "mutation" }],
+      }),
+    );
+    await tick();
+
+    expect((await bridge.call("map__zoom_in", {})).result).toEqual({ from: "map" });
+    expect((await bridge.call("cesium__zoom_in", {})).result).toEqual({ from: "cesium" });
+    expect(mapHits).toEqual(["zoom_in"]);
+    expect(cesiumHits).toEqual(["zoom_in"]);
+  });
 });
 
 describe("capabilityKey", () => {
