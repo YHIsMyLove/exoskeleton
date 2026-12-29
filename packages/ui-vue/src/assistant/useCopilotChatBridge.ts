@@ -224,10 +224,14 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
     voiceState.value = buildVoiceState();
   });
 
+  // 语音端口：与文本壳共享同一个 CopilotKit agent/thread（useAgent + runAgent/stopAgent），
+  // 线程切换时由上面的 threadId watch 统一清理 agent 视图与待审批 interrupt。
   const voicePort: VoiceChatPort = {
     state: voiceState,
-    send,
-    abort: stop,
+    threadId,
+    isRunning,
+    run: send,
+    stop,
     approve,
     reject,
   };

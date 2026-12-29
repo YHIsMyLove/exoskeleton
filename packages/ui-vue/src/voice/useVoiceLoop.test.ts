@@ -97,8 +97,10 @@ const createChat = () => {
   const state = shallowRef<VoiceChatState>(createVoiceChatState({ threadId: "t-1" }));
   return {
     state,
-    send: vi.fn(async () => undefined),
-    abort: vi.fn(),
+    threadId: shallowRef("t-1"),
+    isRunning: shallowRef(false),
+    run: vi.fn(async () => undefined),
+    stop: vi.fn(),
     approve: vi.fn(async () => undefined),
     reject: vi.fn(async () => undefined),
   };
@@ -203,7 +205,7 @@ describe("useVoiceLoop", () => {
       ctx.socket.emit({ type: "asr.final", utteranceId: "u-1", text: "确认" });
       expect(ctx.chat.approve).toHaveBeenCalledWith("approval-1");
       expect(ctx.chat.reject).not.toHaveBeenCalled();
-      expect(ctx.chat.abort).not.toHaveBeenCalled();
+      expect(ctx.chat.stop).not.toHaveBeenCalled();
     } finally {
       ctx.dispose();
     }
@@ -217,7 +219,7 @@ describe("useVoiceLoop", () => {
       ctx.socket.emit({ type: "asr.final", utteranceId: "u-2", text: "取消" });
       expect(ctx.chat.reject).toHaveBeenCalledWith("approval-1");
       expect(ctx.chat.approve).not.toHaveBeenCalled();
-      expect(ctx.chat.abort).not.toHaveBeenCalled();
+      expect(ctx.chat.stop).not.toHaveBeenCalled();
     } finally {
       ctx.dispose();
     }
@@ -294,12 +296,12 @@ describe("useVoiceLoop", () => {
       ctx.socket.emit({ type: "asr.partial", utteranceId: "u-old", text: "迟到字幕" });
       expect(ctx.loop.transcript.value).toBe("");
       ctx.socket.emit({ type: "asr.final", utteranceId: "u-old", text: "定位到上海" });
-      expect(ctx.chat.send).not.toHaveBeenCalled();
+      expect(ctx.chat.run).not.toHaveBeenCalled();
       expect(ctx.loop.queue.value).toEqual([]);
 
       h.captureOptions?.onSpeechStart("u-new");
       ctx.socket.emit({ type: "asr.final", utteranceId: "u-new", text: "放大地图" });
-      expect(ctx.chat.send).toHaveBeenCalledWith("放大地图");
+      expect(ctx.chat.run).toHaveBeenCalledWith("放大地图");
     } finally {
       ctx.dispose();
     }

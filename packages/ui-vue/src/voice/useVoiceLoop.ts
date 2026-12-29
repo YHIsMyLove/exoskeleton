@@ -241,8 +241,8 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
   };
 
   const lane = createTaskLane({
-    send: (text) => chat.send(text),
-    abort: () => chat.abort(),
+    send: (text) => chat.run(text),
+    abort: () => chat.stop(),
     isBusy: isChatBusy,
     onIdle: () => {
       if (active.value) scheduleAfterRun();

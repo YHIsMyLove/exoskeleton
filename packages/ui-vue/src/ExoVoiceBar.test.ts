@@ -38,8 +38,10 @@ class FakeWebSocket {
 
 const createChat = (): VoiceChatPort => ({
   state: shallowRef(createVoiceChatState({ threadId: "t-1" })),
-  send: vi.fn(async () => undefined),
-  abort: vi.fn(),
+  threadId: shallowRef("t-1"),
+  isRunning: shallowRef(false),
+  run: vi.fn(async () => undefined),
+  stop: vi.fn(),
   approve: vi.fn(async () => undefined),
   reject: vi.fn(async () => undefined),
 });

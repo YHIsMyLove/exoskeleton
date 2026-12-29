@@ -1,7 +1,7 @@
 /**
  * 语音 ⇄ 聊天端口：语音编排只依赖这一份最小契约。
- * 正式端口迁移（VoiceChatPort 语义与 CopilotKit agent/thread 对齐）由语音卡负责，
- * 这里先提供 useVoiceLoop/ExoVoiceBar 所需的最小形状，避免语音直接耦合聊天壳。
+ * 实现方是 CopilotKit 侧（useAgent/useCopilotKit runAgent/stopAgent），
+ * 语音与文本共享同一个 agent / thread；端口自身不保存第二份聊天状态。
  */
 import type { Ref } from "vue";
 
@@ -37,9 +37,16 @@ export interface VoiceChatState {
 }
 
 export interface VoiceChatPort {
-  state: Ref<VoiceChatState>;
-  send: (text: string) => Promise<void>;
-  abort: () => void;
+  /** 聊天/审批状态投影（只读、派生自 CopilotKit agent）。 */
+  state: Readonly<Ref<VoiceChatState>>;
+  /** 当前线程 id：切换即变化，语音侧据此停播报/清队列/推进 speechEpoch。 */
+  threadId: Readonly<Ref<string>>;
+  /** 共享 agent 是否正在运行（语音侧据此判断忙碌/排队）。 */
+  isRunning: Readonly<Ref<boolean>>;
+  /** 发一条用户文本并驱动同一个 CopilotKit agent/thread。 */
+  run: (text: string) => Promise<void>;
+  /** 停止当前 run（对应 useCopilotKit().stopAgent）。 */
+  stop: () => void;
   approve: (interruptId: string) => Promise<void>;
   reject: (interruptId: string) => Promise<void>;
 }
