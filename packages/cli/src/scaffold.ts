@@ -1,5 +1,5 @@
 /**
- * 脚手架：只复制展示层（ExoChat.vue / theme.css / config / 文档），不复制 ui-core 源码。
+ * 脚手架：只复制自研外壳入口（ExoAssistant.vue / theme.css / config / 文档），不复制 ui-vue 源码。
  * 所有写入前先算冲突，默认一个都不写，避免半成品目录。
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const TEMPLATE_FILES = [
-  "ExoChat.vue",
+  "ExoAssistant.vue",
   "theme.css",
   "exo-ui.config.ts",
   "README.md",
@@ -88,5 +88,5 @@ export function detectPackageManager(cwd: string): PackageManager {
 }
 
 export function installCommand(pm: PackageManager): string {
-  return `${pm} add @exoskeleton/ui-core @exoskeleton/ui-vue`;
+  return `${pm} add @exoskeleton/ui-vue`;
 }

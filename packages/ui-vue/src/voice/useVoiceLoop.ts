@@ -2,13 +2,12 @@
  * 常驻语音 loop 编排（语音线 ↔ 任务线）：
  * - 语音线：麦克风常开 → 本地 VAD 断句 → 网关流式 ASR（partial 实时字幕）→ 得到最终文本；
  * - 播报线：按句流水线 TTS（首句先出声，合成与播放重叠），随时可被开口/打断取消；
- * - 任务线：通过 TaskLane 交给共享 ExoChat controller，执行中普通新话排队；
+ * - 任务线：通过 TaskLane 交给共享 VoiceChatPort，执行中普通新话排队；
  * - 审批：等待确认时说“确认/取消”直接批准/拒绝当前待审批；
  * - 打断：手动按钮或“停下”明确意图 → abort 当前 run + 清队列 + 停播报/清缓冲；
  * - 播报时用户开口：本地 VAD 立即停止播报（不取消任务），继续收音识别。
  */
 
-import type { ApprovalCard } from "@exoskeleton/ui-core";
 import {
   base64ToBytes,
   createTaskLane,
@@ -20,9 +19,9 @@ import {
   type VoiceServerMessage,
 } from "@exoskeleton/voice-core";
 import { getCurrentScope, onScopeDispose, type Ref, ref, watch } from "vue";
-import type { UseExoChatReturn } from "../useExoChat.js";
 import { createVoiceCapture, type VoiceCapture } from "./capture.js";
 import { createVoicePlayer } from "./player.js";
+import type { VoiceApproval, VoiceChatPort } from "./port.js";
 import { createSentenceSpeaker } from "./sentence-speaker.js";
 
 export type VoiceLoopStatus =
@@ -35,7 +34,7 @@ export type VoiceLoopStatus =
   | "error";
 
 export interface UseVoiceLoopOptions {
-  chat: UseExoChatReturn;
+  chat: VoiceChatPort;
   /** 缺省让浏览器按当前 host 推断 ws(s)://host/voice。 */
   wsUrl?: string;
   locale?: string;
@@ -113,7 +112,12 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
 
   const isChatBusy = (): boolean => {
     const current = chat.state.value.status;
-    return current === "streaming" || current === "reconnecting" || current === "awaiting-approval";
+    return (
+      chat.isRunning.value ||
+      current === "streaming" ||
+      current === "reconnecting" ||
+      current === "awaiting-approval"
+    );
   };
 
   const latestAssistantMessage = () => {
@@ -203,14 +207,14 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
   };
 
   /** 等待确认时的语音提示：把审批内容念出来，并告诉用户可以说“确认/取消”。 */
-  const approvalPrompt = (approval: ApprovalCard): string => {
+  const approvalPrompt = (approval: VoiceApproval): string => {
     const head = approval.message.trim();
     const base = head !== "" ? head : `需要确认：${approval.operation ?? "该操作"}`;
     const suffix = /[。！？.!?]$/.test(base) ? "" : "。";
     return `${base}${suffix}请说“确认”执行，或说“取消”拒绝。`;
   };
 
-  const pendingApproval = (): ApprovalCard | null => {
+  const pendingApproval = (): VoiceApproval | null => {
     const current = chat.state.value;
     if (current.status !== "awaiting-approval") return null;
     return current.approvals.find((approval) => approval.status === "pending") ?? null;
@@ -242,8 +246,8 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
   };
 
   const lane = createTaskLane({
-    send: (text) => chat.send(text),
-    abort: () => chat.abort(),
+    send: (text) => chat.run(text),
+    abort: () => chat.stop(),
     isBusy: isChatBusy,
     onIdle: () => {
       if (active.value) scheduleAfterRun();
@@ -262,6 +266,26 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
     stopSpeaking();
     syncStatus();
   };
+
+  /** 线程切换清理：停播报、清 TaskLane/队列、推进 speechEpoch 丢弃旧句迟到识别。 */
+  const resetForThreadSwitch = (): void => {
+    speechEpoch += 1;
+    stopSpeaking();
+    lane.interrupt();
+    pendingUtterances.clear();
+    audioSeen.clear();
+    suppressedAssistantIds.clear();
+    lastSpokenMessageId = null;
+    transcript.value = "";
+    error.value = null;
+    syncStatus();
+    log("线程已切换：已停止播报并清空语音队列");
+  };
+
+  const stopThreadWatch = watch(chat.threadId, (next, previous) => {
+    if (next === previous || previous === "" || next === "") return;
+    resetForThreadSwitch();
+  });
 
   const isStaleUtterance = (utteranceId: string): boolean => {
     const epoch = utteranceEpochs.get(utteranceId);
@@ -542,6 +566,7 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
     onScopeDispose(() => {
       disposed = true;
       stopWatch();
+      stopThreadWatch();
       active.value = false;
       capture?.stop();
       capture = null;

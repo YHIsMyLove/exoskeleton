@@ -1,10 +1,10 @@
 /**
  * @exoskeleton/ui-vue 主题入口（默认：深色测绘控制台）。
  *
- * 这里只放 CSS 变量：换肤 = 覆盖这些变量（或在自定义样式表里重写 .exo-chat 块），
- * 不需要改 ExoChat.vue 源码。组件内部所有颜色/圆角/间距/字号都通过 var(--exo-*) 取值。
+ * 这里只放 CSS 变量：换肤 = 覆盖这些变量（或在自定义样式表里重写 .exo-assistant 块），
+ * 不需要改外壳组件源码。组件内部所有颜色/圆角/间距/字号都通过 var(--exo-*) 取值。
  */
-.exo-chat {
+.exo-assistant {
   --exo-font-family:
     "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --exo-font-mono: "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace;

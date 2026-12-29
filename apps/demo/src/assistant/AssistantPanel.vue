@@ -1,25 +1,15 @@
 <script setup lang="ts">
 /**
- * 地图页的 Vue island：ExoChat 与 ExoVoiceBar 共享同一个会话实例，
- * 语音识别出的命令、文字输入、工具审批都落在同一条对话里。
- * ui-vue 以库模式发布，样式抽成独立文件，需要显式引入 theme.css（含组件 scoped 样式）。
+ * 地图页的 Vue island：新对话壳（CopilotKit 内盒 + 自研外壳）唯一调用点。
+ * 样式抽成独立文件，需要显式引入 theme.css（含组件 scoped 样式）。
  */
 import "@exoskeleton/ui-vue/theme.css";
-import { createHttpAgent, ExoChat, ExoVoiceBar, useExoChat } from "@exoskeleton/ui-vue";
-
-const endpoint = "/agui/agent/exo/run";
-const chat = useExoChat({
-  agent: createHttpAgent({ endpoint, agentId: "exo" }),
-});
+import { ExoAssistant } from "@exoskeleton/ui-vue";
 </script>
 
 <template>
   <div class="assistant-island">
-    <ExoChat :chat="chat" title="外骨骼助手">
-      <template #toolbar>
-        <ExoVoiceBar :chat="chat" />
-      </template>
-    </ExoChat>
+    <ExoAssistant runtime-url="/agui" agent-id="exo" title="外骨骼助手" />
   </div>
 </template>
 
@@ -31,7 +21,7 @@ const chat = useExoChat({
   min-height: 0;
 }
 
-.assistant-island :deep(.exo-chat) {
+.assistant-island :deep(.exo-assistant) {
   --exo-max-width: none;
   --exo-transcript-max-height: none;
 

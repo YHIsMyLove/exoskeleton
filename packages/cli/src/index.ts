@@ -57,7 +57,7 @@ function main(argv: string[]): number {
     `已写入 ${plan.files.length} 个文件：`,
     ...paths,
     `安装依赖：${installCommand(pm)}`,
-    "下一步：在页面里引入该目录下的 ExoChat.vue；换肤只改 theme.css 的 CSS 变量。",
+    "下一步：在页面里引入该目录下的 ExoAssistant.vue；换肤只改 theme.css 的 CSS 变量。",
   ]);
   return 0;
 }

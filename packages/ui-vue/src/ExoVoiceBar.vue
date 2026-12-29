@@ -1,15 +1,15 @@
 <script setup lang="ts">
 /**
  * 常驻语音 loop 控制条：开关、实时状态、字幕、音量条与手动打断。
- * 只负责展示与调用 useVoiceLoop；会话与任务逻辑都在 voice-core / ui-core。
+ * 只负责展示与调用 useVoiceLoop；会话与任务逻辑都在 voice-core / VoiceChatPort。
  */
 import { computed, onMounted } from "vue";
-import type { UseExoChatReturn } from "./useExoChat.js";
+import type { VoiceChatPort } from "./voice/port.js";
 import { useVoiceLoop } from "./voice/useVoiceLoop.js";
 
 const props = withDefaults(
   defineProps<{
-    chat: UseExoChatReturn;
+    chat: VoiceChatPort;
     wsUrl?: string;
     tts?: boolean;
     onLog?: (line: string) => void;
@@ -77,7 +77,12 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="exo-voice" data-testid="exo-voice" :data-active="active">
+  <section
+    class="exo-voice"
+    data-testid="exo-voice"
+    :data-active="active"
+    :data-thread-id="chat.threadId.value"
+  >
     <div class="exo-voice__row">
       <button
         type="button"

@@ -1,6 +1,6 @@
 /**
  * M4 验证门：@copilotkit/runtime 能否挂在普通 Node http.Server 上、同进程，
- * 并接受进程内 AbstractAgent；版本锁 2.0.0-rc.75（AG-UI 协议前后端配套）。
+ * 并接受进程内 AbstractAgent；版本锁 2.0.0-rc.84（AG-UI 协议前后端配套）。
  */
 import http from "node:http";
 import { createRequire } from "node:module";
@@ -113,9 +113,9 @@ describe("M4 验证门：CopilotKit Runtime 同进程挂载", () => {
     }
   });
 
-  it("版本锁：runtime rc.75 与 Vue rc.75 共用 @ag-ui/client 1.0.5", () => {
+  it("版本锁：runtime rc.84 与 Vue rc.84 共用 @ag-ui/client 1.0.5", () => {
     // 两条版本线必须一致；升级任一包都要重跑本组测试
-    expect(requirePackageVersion("@copilotkit/runtime")).toBe("2.0.0-rc.75");
+    expect(requirePackageVersion("@copilotkit/runtime")).toBe("2.0.0-rc.84");
     expect(requirePackageVersion("@ag-ui/client")).toBe("1.0.5");
     expect(requirePackageVersion("@ag-ui/core")).toBe("1.0.5");
   });

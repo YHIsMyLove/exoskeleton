@@ -2,7 +2,7 @@
  * 你的主题入口：换肤只改这里的 CSS 变量，不要改组件源码。
  * 这些变量会覆盖 @exoskeleton/ui-vue 的默认值（同名变量后加载者生效）。
  */
-.exo-chat {
+.exo-assistant {
   --exo-font-family:
     system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --exo-color-bg: #ffffff;
