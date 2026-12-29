@@ -96,4 +96,56 @@ describe("任务线待办与打断", () => {
     await Promise.resolve();
     expect(lane.snapshot().running).toBe(false);
   });
+
+  it("执行中提交新话：abort 旧 run 并立即启动新话（latest-wins），不排队", async () => {
+    const first = deferred();
+    const second = deferred();
+    const sent: string[] = [];
+    let aborts = 0;
+    const lane = createTaskLane({
+      send: (text) => {
+        sent.push(text);
+        return sent.length === 1 ? first.promise : second.promise;
+      },
+      abort: () => {
+        aborts += 1;
+      },
+      isBusy: () => false,
+    });
+
+    expect(lane.submit("旧命令")).toBe("started");
+    expect(lane.submit("新命令")).toBe("started");
+    expect(aborts).toBe(1);
+    expect(sent).toEqual(["旧命令", "新命令"]);
+    expect(lane.snapshot()).toMatchObject({ running: true, pending: [] });
+
+    first.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(lane.snapshot().running).toBe(true);
+    second.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(lane.snapshot().running).toBe(false);
+  });
+
+  it("Agent 外部忙态下提交新话：先 abort 再立即发送", () => {
+    const sent: string[] = [];
+    let aborts = 0;
+    const lane = createTaskLane({
+      send: (text) => {
+        sent.push(text);
+        return Promise.resolve();
+      },
+      abort: () => {
+        aborts += 1;
+      },
+      isBusy: () => true,
+    });
+
+    expect(lane.submit("定位上海")).toBe("started");
+    expect(aborts).toBe(1);
+    expect(sent).toEqual(["定位上海"]);
+    expect(lane.snapshot().pending).toEqual([]);
+  });
 });

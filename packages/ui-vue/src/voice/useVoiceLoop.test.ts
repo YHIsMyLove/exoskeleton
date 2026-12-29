@@ -370,4 +370,115 @@ describe("useVoiceLoop", () => {
       ctx.dispose();
     }
   });
+
+  // ===== 抢占（latest-wins）失败测试：以下 4 类场景当前实现均不跟手 =====
+
+  it("任务执行中收到新指令：立即 abort 旧 run 并启动新话（latest-wins），不排队", async () => {
+    const ctx = await setup();
+    try {
+      ctx.chat.state.value = { ...ctx.chat.state.value, status: "streaming" };
+      await nextTick();
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-busy", text: "定位上海" });
+      expect(ctx.chat.abort).toHaveBeenCalled();
+      expect(ctx.chat.send).toHaveBeenCalledWith("定位上海");
+      expect(ctx.loop.queue.value).toEqual([]);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("任务执行中用户开口（speech_started）：立即 abort 当前 run", async () => {
+    const ctx = await setup();
+    try {
+      ctx.chat.state.value = { ...ctx.chat.state.value, status: "streaming" };
+      await nextTick();
+      h.captureOptions?.onSpeechStart("u-preempt");
+      expect(ctx.chat.abort).toHaveBeenCalled();
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("旧回复 TTS 未播完时新指令立即执行，不阻塞等旧播报结束", async () => {
+    const ctx = await setup();
+    try {
+      const base = ctx.chat.state.value;
+      ctx.chat.state.value = { ...base, status: "streaming" };
+      await nextTick();
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-new", text: "定位北京" });
+
+      // 旧 run 结束并开始播报旧回复；不发 tts.audio，旧播报保持未完成
+      ctx.chat.state.value = {
+        ...base,
+        status: "idle",
+        messages: [
+          {
+            id: "old-reply",
+            role: "assistant",
+            content: "旧回复内容。",
+            status: "done",
+            createdAt: 1,
+          },
+        ],
+      };
+      await flush();
+
+      expect(ctx.chat.send).toHaveBeenCalledWith("定位北京");
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("等待确认时普通新指令：自动取消旧审批并执行新话，不排队", async () => {
+    const ctx = await setup();
+    try {
+      ctx.chat.state.value = pendingState(ctx.chat);
+      await flush();
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-approval", text: "放大地图" });
+      const cancelled =
+        ctx.chat.abort.mock.calls.length > 0 || ctx.chat.reject.mock.calls.length > 0;
+      expect(cancelled).toBe(true);
+      expect(ctx.chat.send).toHaveBeenCalledWith("放大地图");
+      expect(ctx.loop.queue.value).toEqual([]);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("被打断后迟到的旧 assistant 消息不再自动播报（代际隔离）", async () => {
+    const ctx = await setup();
+    try {
+      const base = ctx.chat.state.value;
+      ctx.chat.state.value = {
+        ...base,
+        status: "streaming",
+        messages: [
+          { id: "u-old", role: "user", content: "旧问题", status: "done", createdAt: 0 },
+        ],
+      };
+      await nextTick();
+      ctx.loop.interrupt();
+
+      ctx.chat.state.value = {
+        ...base,
+        status: "idle",
+        messages: [
+          { id: "u-old", role: "user", content: "旧问题", status: "done", createdAt: 0 },
+          {
+            id: "old-assistant",
+            role: "assistant",
+            content: "旧的迟到回复。",
+            status: "done",
+            createdAt: 1,
+          },
+        ],
+      };
+      await flush();
+
+      const speaks = ctx.socket.messages().filter((message) => message.type === "tts.speak");
+      expect(speaks.some((message) => String(message.text).includes("旧的迟到回复"))).toBe(false);
+    } finally {
+      ctx.dispose();
+    }
+  });
 });
