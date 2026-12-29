@@ -30,6 +30,7 @@ import {
 import {
   createVoiceChatState,
   type VoiceApproval,
+  type VoiceApprovalStatus,
   type VoiceChatPort,
   type VoiceChatState,
 } from "../voice/port.js";
@@ -76,6 +77,8 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
   const autoApprove = ref(false);
   const staleInterrupts = ref(false);
   const autoAttempted = new Set<string>();
+  /** 本批 interrupt 里用户已逐项答复的项：多审批在全部答复前仍保留批次，UI 据此标已决/剩余数量。 */
+  const decided = ref<Record<string, VoiceApprovalStatus>>({});
 
   const threadId = computed(() => config.value?.threadId ?? agent.value?.threadId ?? "");
   const messages = computed<readonly Message[]>(() => agent.value?.messages ?? []);
@@ -86,7 +89,12 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
   const interrupts = computed<readonly Interrupt[]>(() =>
     staleInterrupts.value ? [] : rawInterrupts.value,
   );
-  const approvals = computed<readonly VoiceApproval[]>(() => toVoiceApprovals(interrupts.value));
+  const approvals = computed<readonly VoiceApproval[]>(() =>
+    toVoiceApprovals(interrupts.value).map((approval) => {
+      const status = decided.value[approval.id];
+      return status === undefined ? approval : { ...approval, status };
+    }),
+  );
   const isAwaitingApproval = computed(() => interrupts.value.length > 0);
 
   /** latest-wins：放弃旧的待审批 interrupt（本地立即隐藏，旧 run 由 stopAgent/新 run 顶掉）。 */
@@ -105,6 +113,7 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
     }
     error.value = null;
     autoAttempted.clear();
+    decided.value = {};
   };
 
   // CopilotKit 的 useAgent 只在显式 threadId 时才写 agent.threadId；本地新会话的
@@ -129,6 +138,18 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
   watch(rawInterrupts, (next) => {
     if (next.length === 0) staleInterrupts.value = false;
   });
+  watch(interrupts, (list) => {
+    const ids = new Set(list.map((item) => item.id));
+    const kept = Object.entries(decided.value).filter(([id]) => ids.has(id));
+    if (kept.length !== Object.keys(decided.value).length) {
+      decided.value = Object.fromEntries(kept);
+    }
+  });
+
+  const markDecided = (interruptId: string, status: VoiceApprovalStatus): void => {
+    if (!interrupts.value.some((item) => item.id === interruptId)) return;
+    decided.value = { ...decided.value, [interruptId]: status };
+  };
 
   const coreSubscription = copilotkit.value.subscribe({
     onError: (event) => {
@@ -188,6 +209,7 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
   const approve = async (interruptId: string): Promise<void> => {
     try {
       await interrupt.resolve({ approved: true }, interruptId);
+      markDecided(interruptId, "approved");
     } catch (cause) {
       error.value = errorMessageOf(cause);
     }
@@ -196,6 +218,7 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
   const reject = async (interruptId: string): Promise<void> => {
     try {
       await interrupt.cancel(interruptId);
+      markDecided(interruptId, "rejected");
     } catch (cause) {
       error.value = errorMessageOf(cause);
     }
@@ -205,10 +228,16 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
     if (!enabled) return;
     for (const item of list) {
       if (autoAttempted.has(item.id)) continue;
+      if (decided.value[item.id] !== undefined) continue;
       autoAttempted.add(item.id);
-      void interrupt.resolve({ approved: true, auto: true }, item.id).catch((cause) => {
-        error.value = errorMessageOf(cause);
-      });
+      void interrupt
+        .resolve({ approved: true, auto: true }, item.id)
+        .then(() => {
+          markDecided(item.id, "approved");
+        })
+        .catch((cause) => {
+          error.value = errorMessageOf(cause);
+        });
     }
   });
 

@@ -15,7 +15,7 @@
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { AbstractAgent } from "@ag-ui/client";
-import type { BaseEvent, RunAgentInput } from "@ag-ui/core";
+import type { BaseEvent, Context, RunAgentInput } from "@ag-ui/core";
 import { createV1Adapter } from "@exoskeleton/agent-server";
 import type { ToolRuntime } from "@exoskeleton/capability-mcp";
 import { Observable } from "rxjs";
@@ -80,6 +80,17 @@ export function composeTurnUserText(
   if (now - previous.at > FOLLOW_UP_WINDOW_MS) return message;
   return `${previous.text} ${message}`;
 }
+/**
+ * 把 AG-UI 本轮 context（如 CopilotKit 生成式 UI 中间件注入的指南）附到系统提示末尾。
+ * 只透过 `value`，空 context 原样返回。
+ */
+export function withRunContext(system: string, context: readonly Context[] | undefined): string {
+  if (!context || context.length === 0) return system;
+  const parts = context.map((entry) => (entry.value ?? "").trim()).filter((value) => value !== "");
+  if (parts.length === 0) return system;
+  return `${system}\n\n【本轮上下文】\n${parts.join("\n\n")}`;
+}
+
 const DEFAULT_TOOL_TITLES: Record<string, string> = {
   call_capability: "调用页面能力",
   read: "读取能力文档",
@@ -517,7 +528,7 @@ export class ExoAgent extends AbstractAgent {
       const result = await this.streamPromptTurn({
         sessionID,
         promptText: message,
-        system: this.options.buildSystemPrompt(turnUserText),
+        system: withRunContext(this.options.buildSystemPrompt(turnUserText), input.context),
         turnUserText,
         threadId,
         emit,
@@ -642,7 +653,7 @@ export class ExoAgent extends AbstractAgent {
       // 回写模型会话并续跑一轮：让 opencode 会话历史与真实世界一致，前端也能拿到模型的自然语言汇报
       const userText =
         this.threadUserTexts.get(threadId) || lastUserText(input.messages) || "审批结果确认";
-      const baseSystem = this.options.buildSystemPrompt(userText);
+      const baseSystem = withRunContext(this.options.buildSystemPrompt(userText), input.context);
       const summarySystem =
         baseSystem +
         "\n\n【当前轮规则】这是审批结果回执轮：用户刚对上一轮待确认操作做了决定，真实执行结果已作为最新一条消息给出。" +

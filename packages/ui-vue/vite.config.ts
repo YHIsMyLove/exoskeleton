@@ -15,7 +15,12 @@ export default defineConfig({
       cssFileName: "theme",
     },
     rollupOptions: {
-      external: ["vue", "@copilotkit/vue", "@exoskeleton/voice-core"],
+      external: [
+        "vue",
+        "@copilotkit/vue",
+        "@copilotkit/vue/generative-ui",
+        "@exoskeleton/voice-core",
+      ],
     },
   },
   test: {

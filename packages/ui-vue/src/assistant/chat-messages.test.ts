@@ -50,6 +50,35 @@ describe("chat-messages 展示投影", () => {
     );
   });
 
+  it("activity 消息投影为 activity 条目（含未知 activityType），不丢原始内容", () => {
+    const entries = buildTranscript(
+      [
+        message({ id: "u1", role: "user", content: "画个图" }),
+        message({
+          id: "act-1",
+          role: "activity",
+          activityType: "standard-ui",
+          content: { surfaceId: "s1" },
+        }),
+        message({
+          id: "act-2",
+          role: "activity",
+          activityType: "mystery",
+          content: { ok: true },
+        }),
+      ],
+      false,
+    );
+    expect(entries.map((entry) => entry.kind)).toEqual(["message", "activity", "activity"]);
+    expect(entries[1]).toMatchObject({
+      kind: "activity",
+      key: "act-1",
+      activityType: "standard-ui",
+      message: { id: "act-1", content: { surfaceId: "s1" } },
+    });
+    expect(entries[2]).toMatchObject({ activityType: "mystery", message: { id: "act-2" } });
+  });
+
   it("interrupt metadata 映射审批卡（缺省 write）", () => {
     const cards = toApprovalCards([
       {

@@ -12,7 +12,13 @@ import type {
 } from "@exoskeleton/capability-mcp";
 import { createToolRuntime } from "@exoskeleton/capability-mcp";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type AguiClient, composeTurnUserText, ExoAgent, isShortFollowUp } from "./agent.js";
+import {
+  type AguiClient,
+  composeTurnUserText,
+  ExoAgent,
+  isShortFollowUp,
+  withRunContext,
+} from "./agent.js";
 import { type AguiListener, createAguiListener, handleAguiRoute, isAguiPath } from "./mount.js";
 
 const SESSION_ID = "ses_agui_1";
@@ -258,6 +264,67 @@ describe("确认语继承上一任务上下文", () => {
       messages: [{ id: "m3", role: "user", content: "嗯。" }],
     });
     expect((third.at(-1) as { outcome?: { type?: string } })?.outcome?.type).toBe("interrupt");
+  });
+});
+
+describe("AG-UI context 注入系统提示", () => {
+  it("withRunContext 追加非空 value，空 context 原样返回", () => {
+    expect(withRunContext("基础", undefined)).toBe("基础");
+    expect(withRunContext("基础", [])).toBe("基础");
+    expect(withRunContext("基础", [{ description: "empty", value: "  " }])).toBe("基础");
+    const merged = withRunContext("基础", [
+      { description: "生成式 UI 指南", value: "FENCE_GUIDE" },
+      { description: "空", value: "" },
+    ]);
+    expect(merged).toContain("基础");
+    expect(merged).toContain("FENCE_GUIDE");
+  });
+
+  it("ExoAgent 把 input.context 拼进 promptAsync 的 system", async () => {
+    let sentSystem = "";
+    const client: AguiClient = {
+      session: {
+        create: () => Promise.resolve({ data: { id: "ses-ctx" } }),
+        promptAsync: (input) => {
+          const req = input as { body?: { system?: string } };
+          sentSystem = req.body?.system ?? "";
+          return Promise.resolve({});
+        },
+      },
+      event: {
+        subscribe: () =>
+          Promise.resolve({
+            stream: (async function* () {
+              yield { type: "session.idle", properties: { sessionID: "ses-ctx" } };
+            })(),
+          }),
+      },
+    };
+    const agent = new ExoAgent({
+      client,
+      model: { providerID: "p", modelID: "m" },
+      buildSystemPrompt: () => "基础提示",
+      turnContextFile: "",
+    });
+    await new Promise<void>((resolve, reject) => {
+      agent
+        .run({
+          threadId: "t-ctx",
+          runId: "r-ctx",
+          state: {},
+          messages: [{ id: "m-ctx", role: "user", content: "画个表格" }],
+          tools: [],
+          context: [{ description: "生成式 UI 指南", value: "GEN_GUIDE_MARK" }],
+          forwardedProps: {},
+        })
+        .subscribe({
+          next: () => undefined,
+          error: reject,
+          complete: () => resolve(),
+        });
+    });
+    expect(sentSystem).toContain("基础提示");
+    expect(sentSystem).toContain("GEN_GUIDE_MARK");
   });
 });
 

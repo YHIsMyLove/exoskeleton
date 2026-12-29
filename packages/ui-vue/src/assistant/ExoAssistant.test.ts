@@ -21,6 +21,7 @@ interface RunRecord {
   threadId: string;
   lastUserText: string;
   resume?: ResumeEntry[];
+  context: Array<{ description?: string; value?: string }>;
 }
 
 const APPROVAL_INTERRUPTS: Interrupt[] = [
@@ -30,6 +31,17 @@ const APPROVAL_INTERRUPTS: Interrupt[] = [
     message: "需要确认：放大地图",
     toolCallId: "call-1",
     metadata: { operation: "zoom_in", level: "write" },
+  },
+];
+
+const MULTI_INTERRUPTS: Interrupt[] = [
+  ...APPROVAL_INTERRUPTS,
+  {
+    id: "tok-2",
+    reason: "tool_approval",
+    message: "需要确认：新增图层",
+    toolCallId: "call-2",
+    metadata: { operation: "layer_add", level: "destructive" },
   },
 ];
 
@@ -79,6 +91,10 @@ class TestAgent extends AbstractAgent {
         threadId: input.threadId,
         lastUserText: text,
         ...(input.resume === undefined ? {} : { resume: input.resume }),
+        context: (input.context ?? []).map((entry) => ({
+          description: entry.description,
+          value: entry.value,
+        })),
       });
       started();
       if (input.resume !== undefined && input.resume.length > 0) {
@@ -86,12 +102,135 @@ class TestAgent extends AbstractAgent {
           subscriber.next({
             type: "TOOL_CALL_RESULT",
             messageId: `resume-${entry.interruptId}`,
-            toolCallId: "call-1",
+            toolCallId: entry.interruptId === "tok-2" ? "call-2" : "call-1",
             content: entry.status === "cancelled" ? "REJECTED: 用户拒绝执行" : "APPROVED: ok",
             role: "tool",
           } as BaseEvent);
         }
         finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("genui unknown activity")) {
+        subscriber.next({
+          type: "ACTIVITY_SNAPSHOT",
+          messageId: "act-unknown-1",
+          activityType: "mystery-activity",
+          content: { hello: "world" },
+          replace: true,
+        } as BaseEvent);
+        finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("genui unknown component")) {
+        const fence = [
+          "渲染失败也不该中断对话：",
+          '```ui language="text/vnd.a2ui-express"',
+          'root = NoSuchComponent(text="x")',
+          "```",
+        ].join("\n");
+        subscriber.next({
+          type: "TEXT_MESSAGE_START",
+          messageId: "msg-gen-bad",
+          role: "assistant",
+        } as BaseEvent);
+        subscriber.next({
+          type: "TEXT_MESSAGE_CONTENT",
+          messageId: "msg-gen-bad",
+          delta: fence,
+        } as BaseEvent);
+        subscriber.next({ type: "TEXT_MESSAGE_END", messageId: "msg-gen-bad" } as BaseEvent);
+        finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("genui")) {
+        const fence = [
+          "这是地图概览：",
+          '```ui language="text/vnd.a2ui-express"',
+          'root = Column(children=[Title(text="外骨骼地图概览"), Map(markers=[{label: "上海", lat: 31.2304, lng: 121.4737, category: "城市"}], center={lat: 31.2304, lng: 121.4737}), Table(columns=["能力", "类型"], rows=[["zoom_in", "mutation"]])])',
+          "```",
+        ].join("\n");
+        subscriber.next({
+          type: "TEXT_MESSAGE_START",
+          messageId: "msg-gen-1",
+          role: "assistant",
+        } as BaseEvent);
+        subscriber.next({
+          type: "TEXT_MESSAGE_CONTENT",
+          messageId: "msg-gen-1",
+          delta: fence,
+        } as BaseEvent);
+        subscriber.next({ type: "TEXT_MESSAGE_END", messageId: "msg-gen-1" } as BaseEvent);
+        finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("tool error")) {
+        subscriber.next({
+          type: "TOOL_CALL_START",
+          toolCallId: "call-e1",
+          toolCallName: "call_capability",
+        } as BaseEvent);
+        subscriber.next({
+          type: "TOOL_CALL_ARGS",
+          toolCallId: "call-e1",
+          delta: JSON.stringify({ id: "zoom_in", params: { delta: 99 } }),
+        } as BaseEvent);
+        subscriber.next({ type: "TOOL_CALL_END", toolCallId: "call-e1" } as BaseEvent);
+        subscriber.next({
+          type: "TOOL_CALL_RESULT",
+          messageId: "tool-result-call-e1",
+          toolCallId: "call-e1",
+          content: "INVALID_PARAMS: 参数被拒绝。delta 超出范围",
+          role: "tool",
+        } as BaseEvent);
+        finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("mystery")) {
+        subscriber.next({
+          type: "TOOL_CALL_START",
+          toolCallId: "call-u1",
+          toolCallName: "mystery_tool",
+        } as BaseEvent);
+        subscriber.next({
+          type: "TOOL_CALL_ARGS",
+          toolCallId: "call-u1",
+          delta: JSON.stringify({ foo: "bar" }),
+        } as BaseEvent);
+        subscriber.next({ type: "TOOL_CALL_END", toolCallId: "call-u1" } as BaseEvent);
+        subscriber.next({
+          type: "TOOL_CALL_RESULT",
+          messageId: "tool-result-call-u1",
+          toolCallId: "call-u1",
+          content: "done: mystery",
+          role: "tool",
+        } as BaseEvent);
+        finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("multi")) {
+        for (const no of [1, 2]) {
+          subscriber.next({
+            type: "TOOL_CALL_START",
+            toolCallId: `call-${no}`,
+            toolCallName: "call_capability",
+          } as BaseEvent);
+          subscriber.next({
+            type: "TOOL_CALL_ARGS",
+            toolCallId: `call-${no}`,
+            delta: JSON.stringify({
+              id: no === 1 ? "zoom_in" : "layer_add",
+              params: { step: no },
+            }),
+          } as BaseEvent);
+          subscriber.next({ type: "TOOL_CALL_END", toolCallId: `call-${no}` } as BaseEvent);
+        }
+        finished({ type: "interrupt", interrupts: MULTI_INTERRUPTS });
         subscriber.complete();
         return;
       }
@@ -223,6 +362,16 @@ async function sendText(wrapper: VueWrapper, text: string): Promise<void> {
   await wrapper.find("form").trigger("submit");
 }
 
+async function waitForToolCard(
+  wrapper: VueWrapper,
+  label: string,
+): Promise<ReturnType<VueWrapper["find"]>> {
+  return waitFor(label, () => {
+    const node = wrapper.find('[data-testid="tool-card"]');
+    return node.exists() && node.find('[data-testid="tool-result"]').exists() ? node : null;
+  });
+}
+
 describe("ExoAssistant（CopilotKit 内盒 + 自研外壳）", () => {
   it("版本线：@copilotkit/vue 精确锁 2.0.0-rc.84", () => {
     const require = createRequire(import.meta.url);
@@ -251,17 +400,100 @@ describe("ExoAssistant（CopilotKit 内盒 + 自研外壳）", () => {
     }
   });
 
-  it("工具调用：工具卡显示能力名、参数与结果", async () => {
+  it("工具调用：useRenderTool 渲染能力卡，显示能力名、参数与结果", async () => {
     const wrapper = await mountAssistant();
     try {
       await sendText(wrapper, "tool please");
-      const card = await waitFor("tool card", () => {
-        const node = wrapper.find('[data-testid="tool-card"]');
-        return node.exists() ? node : null;
-      });
+      const card = await waitForToolCard(wrapper, "tool card");
+      expect(card.attributes("data-tool-kind")).toBe("capability");
+      expect(card.attributes("data-tool-id")).toBe("call-1");
+      expect(card.find('[data-testid="tool-name"]').text()).toBe("zoom_in");
+      expect(card.find('[data-testid="tool-params"]').text()).toContain('"delta": 2');
       expect(card.text()).toContain("zoom_in");
       expect(card.text()).toContain("ok: zoom_in");
-      expect(card.text()).toContain("已完成");
+      expect(card.find('[data-testid="tool-status"]').text()).toBe("已完成");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("工具错误：能力卡把错误结果标为失败并透出错误码", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "tool error please");
+      const card = await waitForToolCard(wrapper, "error tool card");
+      expect(card.attributes("data-tool-kind")).toBe("capability");
+      expect(card.find('[data-testid="tool-name"]').text()).toBe("zoom_in");
+      expect(card.find('[data-testid="tool-params"]').text()).toContain('"delta": 99');
+      expect(card.find('[data-testid="tool-status"]').text()).toBe("失败");
+      expect(card.find('[data-testid="tool-result"]').text()).toContain("INVALID_PARAMS");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("未知工具：默认 renderer 优雅降级，仍显示名称、原始参数与结果", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "mystery please");
+      const card = await waitForToolCard(wrapper, "fallback tool card");
+      expect(card.attributes("data-tool-kind")).toBe("unknown");
+      expect(card.find('[data-testid="tool-name"]').text()).toBe("mystery_tool");
+      expect(card.find('[data-testid="tool-fallback-hint"]').exists()).toBe(true);
+      expect(card.find('[data-testid="tool-params"]').text()).toContain('"foo": "bar"');
+      expect(card.find('[data-testid="tool-result"]').text()).toContain("done: mystery");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("多审批：累积展示剩余数量，逐项批准/拒绝后单次 resume 对齐 input.resume", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "multi approve");
+      await waitFor(
+        "two approval cards",
+        () => wrapper.findAll('[data-testid="approval-card"]').length === 2,
+      );
+      const summary = (): ReturnType<VueWrapper["find"]> =>
+        wrapper.find('[data-testid="approval-summary"]');
+      expect(summary().attributes("data-remaining")).toBe("2");
+      expect(summary().text()).toContain("剩余 2 项");
+      const secondCard = (): ReturnType<VueWrapper["find"]> =>
+        wrapper.find('[data-interrupt-id="tok-2"]');
+      expect(secondCard().text()).toContain("不可撤销操作");
+
+      await wrapper
+        .find('[data-interrupt-id="tok-1"]')
+        .find('[data-testid="approve"]')
+        .trigger("click");
+      await waitFor("remaining 1", () => summary().attributes("data-remaining") === "1");
+      expect(wrapper.find('[data-interrupt-id="tok-1"]').attributes("data-status")).toBe(
+        "approved",
+      );
+      expect(
+        wrapper
+          .find('[data-interrupt-id="tok-1"]')
+          .find('[data-testid="approve"]')
+          .attributes("disabled"),
+      ).toBeDefined();
+      expect(summary().text()).toContain("剩余 1 项");
+      // 批次未全部答复前不得提前发 resume
+      await sleep(60);
+      expect(agent.runs.some((run) => run.resume !== undefined)).toBe(false);
+
+      await secondCard().find('[data-testid="reject"]').trigger("click");
+      const resume = await waitFor("multi resume", () =>
+        agent.runs.find((run) => run.resume !== undefined),
+      );
+      expect(resume.resume).toEqual([
+        { interruptId: "tok-1", status: "resolved", payload: { approved: true } },
+        { interruptId: "tok-2", status: "cancelled" },
+      ]);
+      await waitFor(
+        "approval cards cleared",
+        () => wrapper.findAll('[data-testid="approval-card"]').length === 0,
+      );
     } finally {
       wrapper.unmount();
     }
@@ -421,6 +653,52 @@ describe("ExoAssistant（CopilotKit 内盒 + 自研外壳）", () => {
     }
   });
 
+  it("生成式 UI：```ui 栅栏经运行时中间件转为 standard-ui，渲染地图覆写/表格/标题", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "genui 概览");
+      await waitFor("generative ui rendered", () =>
+        wrapper.find('[data-testid="exo-map-card"]').exists(),
+      );
+      // provider 配置生效：运行时中间件把生成式 UI 指南注入了本轮 context
+      const record = await waitFor("genui run record", () =>
+        agent.runs.find((one) => one.lastUserText === "genui 概览"),
+      );
+      expect(record.context.some((entry) => (entry.value ?? "").includes("```ui"))).toBe(true);
+
+      const map = wrapper.find('[data-testid="exo-map-card"]');
+      expect(map.text()).toContain("上海");
+      expect(map.text()).toContain("31.2304");
+      expect(map.find('[data-testid="exo-map-center"]').exists()).toBe(true);
+      expect(wrapper.text()).toContain("外骨骼地图概览");
+      expect(wrapper.text()).toContain("zoom_in");
+      expect(wrapper.text()).toContain("能力");
+      // 提示词外的文本仍可见，栅栏本身不裸露在正文里
+      expect(wrapper.text()).toContain("这是地图概览：");
+      expect(wrapper.text()).not.toContain("text/vnd.a2ui-express");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("未知 activityType：降级卡片显示类型与原始内容，不中断对话", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "genui unknown activity");
+      const fallback = await waitFor("activity fallback", () => {
+        const node = wrapper.find('[data-testid="activity-fallback"]');
+        return node.exists() ? node : null;
+      });
+      expect(fallback.text()).toContain("mystery-activity");
+      expect(fallback.text()).toContain('"hello": "world"');
+      expect(wrapper.find('[data-testid="activity-card"]').attributes("data-activity-type")).toBe(
+        "mystery-activity",
+      );
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("语音端口 latest-wins：审批挂起时 port.run 自动放弃旧审批并执行新话", async () => {
     const captured: { port: VoiceChatPort | null } = { port: null };
     const Host = defineComponent({
@@ -450,15 +728,25 @@ describe("ExoAssistant（CopilotKit 内盒 + 自研外壳）", () => {
       expect(port.state.value.status).toBe("awaiting-approval");
 
       await port.run("new order");
-      await waitFor("new run", () =>
-        agent.runs.find((one) => one.lastUserText === "new order"),
-      );
+      await waitFor("new run", () => agent.runs.find((one) => one.lastUserText === "new order"));
       expect(agent.runs.some((one) => one.resume !== undefined)).toBe(false);
       await waitFor(
         "approval cleared",
         () => wrapper.find('[data-testid="approval-card"]').exists() === false,
       );
       await waitFor("reply visible", () => wrapper.text().includes("pong:new order"));
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("未知组件：生成式 UI 栅栏解析失败时不崩，正文仍展示且可继续发送", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "genui unknown component");
+      await waitFor("bad genui text", () => wrapper.text().includes("渲染失败也不该中断对话"));
+      await sendText(wrapper, "hello");
+      await waitFor("chat alive after bad component", () => wrapper.text().includes("pong:hello"));
     } finally {
       wrapper.unmount();
     }

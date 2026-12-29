@@ -70,6 +70,16 @@ viewer.camera.setView({
   destination: Cesium.Cartesian3.fromDegrees(116.391, 39.907, 20000),
 });
 
+// 生成式 UI 的地图卡（ExoMapCard）点击标记时派发 exo:map-focus，由三维地图跟随定位
+window.addEventListener("exo:map-focus", (event) => {
+  const detail = (event as CustomEvent<{ lat?: unknown; lng?: unknown }>).detail;
+  if (typeof detail?.lat !== "number" || typeof detail?.lng !== "number") return;
+  if (!Number.isFinite(detail.lat) || !Number.isFinite(detail.lng)) return;
+  viewer.camera.flyTo({
+    destination: Cesium.Cartesian3.fromDegrees(detail.lng, detail.lat, 20000),
+  });
+});
+
 const addGridFallback = (): void => {
   const addImagery = (id: string, name: string, cells: number): void => {
     const layer = viewer.imageryLayers.addImageryProvider(
