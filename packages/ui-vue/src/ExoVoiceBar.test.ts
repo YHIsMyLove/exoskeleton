@@ -1,9 +1,8 @@
-import { type AguiAgent, createInitialState } from "@exoskeleton/ui-core";
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shallowRef } from "vue";
 import ExoVoiceBar from "./ExoVoiceBar.vue";
-import type { UseExoChatReturn } from "./useExoChat.js";
+import { createVoiceChatState, type VoiceChatPort } from "./voice/port.js";
 
 class FakeWebSocket {
   static readonly CONNECTING = 0;
@@ -37,18 +36,13 @@ class FakeWebSocket {
   }
 }
 
-const createChat = (): UseExoChatReturn =>
-  ({
-    state: shallowRef(createInitialState({ threadId: "t-1", locale: "zh-CN" })),
-    send: vi.fn(),
-    abort: vi.fn(),
-    approve: vi.fn(),
-    reject: vi.fn(),
-    retry: vi.fn(),
-    newThread: vi.fn(),
-    setLocale: vi.fn(),
-    chat: {} as AguiAgent & never,
-  }) as unknown as UseExoChatReturn;
+const createChat = (): VoiceChatPort => ({
+  state: shallowRef(createVoiceChatState({ threadId: "t-1" })),
+  send: vi.fn(async () => undefined),
+  abort: vi.fn(),
+  approve: vi.fn(async () => undefined),
+  reject: vi.fn(async () => undefined),
+});
 
 function sessionStartFor(props: Record<string, unknown> = {}): Record<string, unknown> {
   FakeWebSocket.instances = [];

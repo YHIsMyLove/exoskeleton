@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 const CLI = fileURLToPath(new URL("../dist/index.js", import.meta.url));
-const FILES = ["ExoChat.vue", "theme.css", "exo-ui.config.ts", "README.md", "slots.md"];
+const FILES = ["ExoAssistant.vue", "theme.css", "exo-ui.config.ts", "README.md", "slots.md"];
 
 const dirs: string[] = [];
 const tempDir = (): string => {
@@ -46,7 +46,7 @@ describe("exo add ui", () => {
     expect(result.status).toBe(0);
     for (const name of FILES) expect(result.stdout).toContain(`src/exo-ui/${name}`);
     expect(result.stdout).toContain("将写入 5 个文件");
-    expect(result.stdout).toContain("pnpm add @exoskeleton/ui-core @exoskeleton/ui-vue");
+    expect(result.stdout).toContain("pnpm add @exoskeleton/ui-vue");
     expect(existsSync(join(cwd, "src/exo-ui"))).toBe(false);
   });
 
@@ -90,20 +90,18 @@ describe("exo add ui", () => {
     const cwd = tempDir();
     const result = run(cwd, ["init", "--dir", "src/legacy-ui"]);
     expect(result.status).toBe(0);
-    expect(existsSync(join(cwd, "src/legacy-ui", "ExoChat.vue"))).toBe(true);
+    expect(existsSync(join(cwd, "src/legacy-ui", "ExoAssistant.vue"))).toBe(true);
   });
 
   it("按锁文件检测包管理器", () => {
     const npmDir = tempDir();
     writeFileSync(join(npmDir, "package-lock.json"), "{}", "utf8");
-    expect(run(npmDir, ["add", "ui", "--dry-run"]).stdout).toContain(
-      "npm add @exoskeleton/ui-core @exoskeleton/ui-vue",
-    );
+    expect(run(npmDir, ["add", "ui", "--dry-run"]).stdout).toContain("npm add @exoskeleton/ui-vue");
 
     const pnpmDir = tempDir();
     writeFileSync(join(pnpmDir, "pnpm-lock.yaml"), "", "utf8");
     expect(run(pnpmDir, ["add", "ui", "--dry-run"]).stdout).toContain(
-      "pnpm add @exoskeleton/ui-core @exoskeleton/ui-vue",
+      "pnpm add @exoskeleton/ui-vue",
     );
   });
 });

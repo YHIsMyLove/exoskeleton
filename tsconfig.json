@@ -9,7 +9,6 @@
     { "path": "packages/voice-core" },
     { "path": "packages/voice-qwen" },
     { "path": "packages/voice-runtime" },
-    { "path": "packages/ui-core" },
     { "path": "packages/ui-vue" },
     { "path": "packages/cli" },
     { "path": "apps/map-chat-server" },

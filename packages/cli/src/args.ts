@@ -90,7 +90,7 @@ export const HELP = `用法：
   exo add ui [--framework vue] [--dir <目录>] [--dry-run] [--force]
 
 说明：
-  把 ExoChat 展示层脚手架复制到你的项目；核心逻辑来自 @exoskeleton/ui-core / ui-vue。
+  把 ExoAssistant 自研外壳脚手架复制到你的项目；核心逻辑来自 @exoskeleton/ui-vue（CopilotKit 内盒）。
   同目录已有同名文件时默认停下；--force 才覆盖。--dry-run 只列文件，不写盘。
   Angular 未验证，本期不交付。
 

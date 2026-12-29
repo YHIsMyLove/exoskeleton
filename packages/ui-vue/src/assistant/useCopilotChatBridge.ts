@@ -1,0 +1,253 @@
+/**
+ * CopilotKit Vue headless 内盒 → 自研外壳/语音端口的桥接。
+ *
+ * 单一事实来源：
+ * - 线程：CopilotChatConfigurationProvider（CopilotKit config store，startNewThread）；
+ * - 消息/运行状态：useAgent（CopilotKit registry 里的 exo agent）；
+ * - 工具/审批：agent.messages / useInterrupt（标准 interrupt 协议，resume 由 CopilotKit 发出）。
+ * 本文件只做投影与命令转发，不维护第二份聊天状态。
+ */
+import type { AbstractAgent, Interrupt } from "@ag-ui/client";
+import type { Message } from "@ag-ui/core";
+import {
+  useAgent,
+  useCopilotChatConfiguration,
+  useCopilotKit,
+  useInterrupt,
+} from "@copilotkit/vue";
+import {
+  type ComputedRef,
+  computed,
+  getCurrentScope,
+  onScopeDispose,
+  type Ref,
+  ref,
+  type ShallowRef,
+  shallowRef,
+  watch,
+  watchEffect,
+} from "vue";
+import {
+  createVoiceChatState,
+  type VoiceApproval,
+  type VoiceChatPort,
+  type VoiceChatState,
+} from "../voice/port.js";
+import { toVoiceApprovals, toVoiceMessages } from "./chat-messages.js";
+
+export interface UseCopilotChatBridgeOptions {
+  agentId: string;
+}
+
+export interface CopilotChatBridge {
+  agent: ShallowRef<AbstractAgent | null>;
+  isReady: ShallowRef<boolean>;
+  messages: ComputedRef<readonly Message[]>;
+  isRunning: ComputedRef<boolean>;
+  threadId: ComputedRef<string>;
+  approvals: ComputedRef<readonly VoiceApproval[]>;
+  isAwaitingApproval: ComputedRef<boolean>;
+  error: Ref<string | null>;
+  autoApprove: Ref<boolean>;
+  send: (text: string) => Promise<void>;
+  stop: () => void;
+  newThread: () => void;
+  setAutoApprove: (enabled: boolean) => void;
+  approve: (interruptId: string) => Promise<void>;
+  reject: (interruptId: string) => Promise<void>;
+  voicePort: VoiceChatPort;
+}
+
+function newId(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
+  return `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function errorMessageOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): CopilotChatBridge {
+  const { agent, isReady } = useAgent({ agentId: options.agentId });
+  const { copilotkit } = useCopilotKit();
+  const config = useCopilotChatConfiguration();
+  const interrupt = useInterrupt({});
+  const error = ref<string | null>(null);
+  const autoApprove = ref(false);
+  const staleInterrupts = ref(false);
+  const autoAttempted = new Set<string>();
+
+  const threadId = computed(() => config.value?.threadId ?? agent.value?.threadId ?? "");
+  const messages = computed<readonly Message[]>(() => agent.value?.messages ?? []);
+  const isRunning = computed(() => agent.value?.isRunning === true);
+  const rawInterrupts = computed<readonly Interrupt[]>(
+    () => interrupt.slotProps.value?.interrupts ?? [],
+  );
+  const interrupts = computed<readonly Interrupt[]>(() =>
+    staleInterrupts.value ? [] : rawInterrupts.value,
+  );
+  const approvals = computed<readonly VoiceApproval[]>(() => toVoiceApprovals(interrupts.value));
+  const isAwaitingApproval = computed(() => interrupts.value.length > 0);
+
+  const resetThreadView = (): void => {
+    const current = agent.value;
+    if (current) {
+      copilotkit.value.stopAgent({ agent: current });
+      current.setMessages([]);
+      current.setState({});
+      current.pendingInterrupts = [];
+    }
+    error.value = null;
+    autoAttempted.clear();
+  };
+
+  // CopilotKit 的 useAgent 只在显式 threadId 时才写 agent.threadId；本地新会话的
+  // thread 由 config store 拥有，这里把它同步到共享 agent（与 CopilotChat 的 ChatConnection 同义）。
+  watch(
+    [agent, threadId],
+    ([current, nextThread]) => {
+      if (current && nextThread !== "" && current.threadId !== nextThread) {
+        current.threadId = nextThread;
+      }
+    },
+    { immediate: true },
+  );
+
+  watch(threadId, (next, previous) => {
+    if (next === previous) return;
+    resetThreadView();
+    const current = agent.value;
+    if (current && next !== "") current.threadId = next;
+    staleInterrupts.value = rawInterrupts.value.length > 0;
+  });
+  watch(rawInterrupts, (next) => {
+    if (next.length === 0) staleInterrupts.value = false;
+  });
+
+  const coreSubscription = copilotkit.value.subscribe({
+    onError: (event) => {
+      error.value = errorMessageOf(event.error ?? "对话失败");
+    },
+  });
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      coreSubscription.unsubscribe();
+    });
+  }
+
+  const send = async (text: string): Promise<void> => {
+    const content = text.trim();
+    if (content === "") return;
+    if (isAwaitingApproval.value) return;
+    const current = agent.value;
+    if (!current || !isReady.value) {
+      error.value = "助手尚未就绪，请稍后再试";
+      return;
+    }
+    error.value = null;
+    current.addMessage({ id: newId(), role: "user", content });
+    try {
+      await copilotkit.value.runAgent({ agent: current });
+    } catch (cause) {
+      error.value = errorMessageOf(cause);
+    }
+  };
+
+  const stop = (): void => {
+    const current = agent.value;
+    if (current) copilotkit.value.stopAgent({ agent: current });
+  };
+
+  const newThread = (): void => {
+    error.value = null;
+    const activeConfig = config.value;
+    if (activeConfig) {
+      activeConfig.startNewThread();
+      return;
+    }
+    const current = agent.value;
+    if (!current) return;
+    resetThreadView();
+    current.threadId = newId();
+  };
+
+  const setAutoApprove = (enabled: boolean): void => {
+    autoApprove.value = enabled;
+  };
+
+  const approve = async (interruptId: string): Promise<void> => {
+    try {
+      await interrupt.resolve({ approved: true }, interruptId);
+    } catch (cause) {
+      error.value = errorMessageOf(cause);
+    }
+  };
+
+  const reject = async (interruptId: string): Promise<void> => {
+    try {
+      await interrupt.cancel(interruptId);
+    } catch (cause) {
+      error.value = errorMessageOf(cause);
+    }
+  };
+
+  watch([autoApprove, interrupts], ([enabled, list]) => {
+    if (!enabled) return;
+    for (const item of list) {
+      if (autoAttempted.has(item.id)) continue;
+      autoAttempted.add(item.id);
+      void interrupt.resolve({ approved: true, auto: true }, item.id).catch((cause) => {
+        error.value = errorMessageOf(cause);
+      });
+    }
+  });
+
+  const voiceState = shallowRef<VoiceChatState>(createVoiceChatState());
+  const buildVoiceState = (): VoiceChatState => ({
+    ...createVoiceChatState({ threadId: threadId.value }),
+    status: !isReady.value
+      ? "reconnecting"
+      : isAwaitingApproval.value
+        ? "awaiting-approval"
+        : isRunning.value
+          ? "streaming"
+          : error.value !== null
+            ? "error"
+            : "idle",
+    messages: toVoiceMessages(messages.value, isRunning.value),
+    approvals: [...approvals.value],
+    error: error.value === null ? null : { message: error.value },
+    autoApprove: autoApprove.value,
+  });
+  voiceState.value = buildVoiceState();
+  watchEffect(() => {
+    voiceState.value = buildVoiceState();
+  });
+
+  const voicePort: VoiceChatPort = {
+    state: voiceState,
+    send,
+    abort: stop,
+    approve,
+    reject,
+  };
+
+  return {
+    agent,
+    isReady,
+    messages,
+    isRunning,
+    threadId,
+    approvals,
+    isAwaitingApproval,
+    error,
+    autoApprove,
+    send,
+    stop,
+    newThread,
+    setAutoApprove,
+    approve,
+    reject,
+    voicePort,
+  };
+}

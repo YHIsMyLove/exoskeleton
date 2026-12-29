@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 // .vue 用 Vite 的 ?raw；.css 会被 Vite 的 CSS 插件接管（?raw 得到空串），所以走文件系统。
-import chatSource from "./ExoChat.vue?raw";
+import shellSource from "./assistant/ExoAssistantShell.vue?raw";
 
 const themePath = (): string => {
   const candidates = [
@@ -25,8 +25,8 @@ const themePath = (): string => {
 const themeCss = readFileSync(themePath(), "utf8");
 
 const styleBlock = (): string => {
-  const matched = /<style scoped>([\s\S]*?)<\/style>/.exec(chatSource);
-  if (!matched?.[1]) throw new Error("ExoChat.vue 缺少 scoped style");
+  const matched = /<style scoped>([\s\S]*?)<\/style>/.exec(shellSource);
+  if (!matched?.[1]) throw new Error("ExoAssistantShell.vue 缺少 scoped style");
   return matched[1];
 };
 
@@ -41,8 +41,8 @@ const tokensOf = (css: string): Map<string, string> => {
 describe("theme.css 换肤", () => {
   it("theme.css 只有 token，没有组件布局规则", () => {
     const rules = themeCss.replace(/\/\*[\s\S]*?\*\//g, "").trim();
-    expect(rules.startsWith(".exo-chat {")).toBe(true);
-    // 除 .exo-chat 的变量块外不应再有选择器
+    expect(rules.startsWith(".exo-assistant {")).toBe(true);
+    // 除 .exo-assistant 的变量块外不应再有选择器
     expect((rules.match(/\{/g) ?? []).length).toBe(1);
     expect(tokensOf(themeCss).size).toBeGreaterThanOrEqual(10);
   });
@@ -63,10 +63,10 @@ describe("theme.css 换肤", () => {
       .replace("--exo-color-primary: #f5b14c;", "--exo-color-primary: #e11d48;");
 
     const style = document.createElement("style");
-    style.textContent = `${themed}\n.exo-chat { background: var(--exo-color-bg); color: var(--exo-color-primary); }`;
+    style.textContent = `${themed}\n.exo-assistant { background: var(--exo-color-bg); color: var(--exo-color-primary); }`;
     document.head.append(style);
     const root = document.createElement("div");
-    root.className = "exo-chat";
+    root.className = "exo-assistant";
     document.body.append(root);
 
     const computed = getComputedStyle(root);

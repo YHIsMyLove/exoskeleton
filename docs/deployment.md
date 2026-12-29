@@ -78,7 +78,7 @@ pnpm start                          # 或双击 start.bat
 - registry 重载只更新网关侧索引/wiki，opencode 的工具白名单需重启网关才完整生效。
 - 同一时刻只允许一个 Agent run 占用模型执行窗口，新 run 中止旧 run、不排队（最新优先）；opencode 1.19.3 的 MCP 回调不带 sessionID，这是保证工具上下文不串会话的硬约束。
 - `/api/voice/*` 与 `/bridge` 不依赖 opencode；opencode 启动失败时仅对话类接口返回 503。
-- CopilotKit 相关依赖锁定在预发布版本 `2.0.0-rc.75`，升级前需重跑对话与审批用例。
+- CopilotKit 相关依赖锁定在预发布版本 `2.0.0-rc.84`，升级前需重跑对话与审批用例。
 - 线程列表/清空按本地单用户放开（`threads: { access: "open" }`）；对外多用户部署前必须改为 `identifyUser` + owner 访问控制。
 - opencode 仅支持 1.19.x：v2 `/api/event` 适配已删除；`EXO_OPENCODE_MIN_VERSION` 校验会拒绝 `>= 2.0.0`。
 - Angular 未验证、不提供 `ui-angular` 包，仅支持 Vue 3。

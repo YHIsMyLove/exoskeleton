@@ -21,14 +21,16 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@exoskeleton/ui-core": "workspace:*",
+    "@ag-ui/core": "1.0.5",
+    "@copilotkit/vue": "2.0.0-rc.84",
     "@exoskeleton/voice-core": "workspace:*"
   },
   "peerDependencies": {
     "vue": "^3.5.0"
   },
   "devDependencies": {
-    "@ag-ui/core": "1.0.5",
+    "@ag-ui/client": "1.0.5",
+    "@copilotkit/runtime": "2.0.0-rc.84",
     "@types/node": "^22.0.0",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/test-utils": "^2.6.0",

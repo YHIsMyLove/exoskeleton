@@ -1,8 +1,7 @@
-import { createInitialState, type ExoChatState } from "@exoskeleton/ui-core";
 import { bytesToBase64 } from "@exoskeleton/voice-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { effectScope, nextTick, shallowRef } from "vue";
-import type { UseExoChatReturn } from "../useExoChat.js";
+import { createVoiceChatState, type VoiceChatPort, type VoiceChatState } from "./port.js";
 import { type UseVoiceLoopReturn, useVoiceLoop } from "./useVoiceLoop.js";
 
 const h = vi.hoisted(() => ({
@@ -95,18 +94,13 @@ class FakeWebSocket {
 const AUDIO_BASE64 = bytesToBase64(new Uint8Array([1, 2, 3]));
 
 const createChat = () => {
-  const state = shallowRef<ExoChatState>(createInitialState({ threadId: "t-1", locale: "zh-CN" }));
+  const state = shallowRef<VoiceChatState>(createVoiceChatState({ threadId: "t-1" }));
   return {
     state,
     send: vi.fn(async () => undefined),
     abort: vi.fn(),
     approve: vi.fn(async () => undefined),
     reject: vi.fn(async () => undefined),
-    retry: vi.fn(async () => undefined),
-    newThread: vi.fn(),
-    setLocale: vi.fn(),
-    setAutoApprove: vi.fn(),
-    chat: {},
   };
 };
 
@@ -130,7 +124,7 @@ async function setup(): Promise<{
   const scope = effectScope();
   let loop!: UseVoiceLoopReturn;
   scope.run(() => {
-    loop = useVoiceLoop({ chat: chat as unknown as UseExoChatReturn, wsUrl: "ws://test/voice" });
+    loop = useVoiceLoop({ chat: chat as unknown as VoiceChatPort, wsUrl: "ws://test/voice" });
   });
   loop.connect();
   const socket = FakeWebSocket.instances[0];
@@ -156,7 +150,7 @@ async function setup(): Promise<{
   };
 }
 
-const pendingState = (chat: ReturnType<typeof createChat>): ExoChatState => ({
+const pendingState = (chat: ReturnType<typeof createChat>): VoiceChatState => ({
   ...chat.state.value,
   status: "awaiting-approval",
   messages: [
@@ -165,7 +159,6 @@ const pendingState = (chat: ReturnType<typeof createChat>): ExoChatState => ({
       role: "assistant",
       content: "需要确认：定位",
       status: "done",
-      createdAt: 1,
     },
   ],
   approvals: [
@@ -245,7 +238,6 @@ describe("useVoiceLoop", () => {
             role: "assistant",
             content: "第一句。第二句。",
             status: "done",
-            createdAt: 1,
           },
         ],
       };
@@ -346,7 +338,6 @@ describe("useVoiceLoop", () => {
             role: "assistant",
             content: "第一句。第二句。",
             status: "done",
-            createdAt: 1,
           },
         ],
       };
