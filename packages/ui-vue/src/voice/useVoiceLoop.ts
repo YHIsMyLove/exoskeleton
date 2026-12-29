@@ -2,10 +2,10 @@
  * 常驻语音 loop 编排（语音线 ↔ 任务线）：
  * - 语音线：麦克风常开 → 本地 VAD 断句 → 网关流式 ASR（partial 实时字幕）→ 得到最终文本；
  * - 播报线：按句流水线 TTS（首句先出声，合成与播放重叠），随时可被开口/打断取消；
- * - 任务线：通过 TaskLane 交给共享 VoiceChatPort，执行中普通新话排队；
- * - 审批：等待确认时说“确认/取消”直接批准/拒绝当前待审批；
- * - 打断：手动按钮或“停下”明确意图 → abort 当前 run + 清队列 + 停播报/清缓冲；
- * - 播报时用户开口：本地 VAD 立即停止播报（不取消任务），继续收音识别。
+ * - 任务线：通过 TaskLane 交给共享 VoiceChatPort，执行中普通新话 latest-wins（中止旧 run 立即起新话）；
+ * - 审批：等待确认时说“确认/取消”直接批准/拒绝当前待审批；其他新指令自动取消旧审批后执行；
+ * - 打断：手动按钮或“停下”明确意图，或任务执行中用户开口 → 停播报 + abort 当前 run + 抑制旧消息；
+ * - 代际隔离：打断/抢占后旧消息与旧 TTS 不再播报。
  */
 
 import {
@@ -101,8 +101,12 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
   const audioSeen = new Set<string>();
   let speakingId: string | null = null;
   let lastSpokenMessageId: string | null = null;
-  /** 不自动播报的助手消息（审批提示句、被打断的半截回复）。 */
+  /** 不自动播报的助手消息（审批提示句、被打断/抢占的旧回复）。 */
   const suppressedAssistantIds = new Set<string>();
+  /** 打断/抢占后到下一次新指令发出前，旧 run 迟到的 assistant 消息一律不播报。 */
+  let suppressAssistantUntilSend = false;
+  /** 本轮已通过语音处理过的审批 id，避免状态尚未刷新时重复确认同一项。 */
+  const handledApprovals = new Set<string>();
   let idleTask: Promise<void> | null = null;
   let disposed = false;
 
@@ -118,6 +122,24 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
       current === "reconnecting" ||
       current === "awaiting-approval"
     );
+  };
+
+  /** 任务真正在执行（不含等待审批：审批时开口要先听清“确认/取消”）。 */
+  const isTaskRunning = (): boolean => {
+    const current = chat.state.value.status;
+    return chat.isRunning.value || current === "streaming" || current === "reconnecting";
+  };
+
+  const markExistingAssistantMessages = (): void => {
+    for (const message of chat.state.value.messages) {
+      if (message.role === "assistant") suppressedAssistantIds.add(message.id);
+    }
+  };
+
+  /** 抢占/打断：把当前所有旧 assistant 消息标记为不再播报，并阻断迟到旧消息。 */
+  const suppressOldAssistantGeneration = (): void => {
+    markExistingAssistantMessages();
+    suppressAssistantUntilSend = true;
   };
 
   const latestAssistantMessage = () => {
@@ -214,11 +236,15 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
     return `${base}${suffix}请说“确认”执行，或说“取消”拒绝。`;
   };
 
-  const pendingApproval = (): VoiceApproval | null => {
+  const pendingApprovals = (): VoiceApproval[] => {
     const current = chat.state.value;
-    if (current.status !== "awaiting-approval") return null;
-    return current.approvals.find((approval) => approval.status === "pending") ?? null;
+    if (current.status !== "awaiting-approval") return [];
+    return current.approvals.filter(
+      (approval) => approval.status === "pending" && !handledApprovals.has(approval.id),
+    );
   };
+
+  const pendingApproval = (): VoiceApproval | null => pendingApprovals()[0] ?? null;
 
   const scheduleAfterRun = (): void => {
     if (!active.value || disposed || idleTask !== null) return;
@@ -227,6 +253,7 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
         if (isChatBusy()) return;
         const latest = latestAssistantMessage();
         if (
+          !suppressAssistantUntilSend &&
           latest &&
           latest.status === "done" &&
           latest.id !== lastSpokenMessageId &&
@@ -246,8 +273,18 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
   };
 
   const lane = createTaskLane({
-    send: (text) => chat.run(text),
-    abort: () => chat.stop(),
+    send: (text) => {
+      // 新指令启动前：当前已存在的旧 assistant 消息都属旧代际，不再播报
+      markExistingAssistantMessages();
+      suppressAssistantUntilSend = false;
+      return chat.run(text);
+    },
+    abort: () => {
+      suppressOldAssistantGeneration();
+      speechEpoch += 1;
+      void chat.stopMotion?.();
+      chat.stop();
+    },
     isBusy: isChatBusy,
     onIdle: () => {
       if (active.value) scheduleAfterRun();
@@ -258,10 +295,12 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
   });
 
   const interrupt = (): void => {
-    const latest = latestAssistantMessage();
-    if (latest) suppressedAssistantIds.add(latest.id);
-    speechEpoch += 1;
     log("已打断当前任务");
+    if (!lane.snapshot().running && !isChatBusy()) {
+      suppressOldAssistantGeneration();
+      speechEpoch += 1;
+      void chat.stopMotion?.();
+    }
     lane.interrupt();
     stopSpeaking();
     syncStatus();
@@ -275,6 +314,8 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
     pendingUtterances.clear();
     audioSeen.clear();
     suppressedAssistantIds.clear();
+    handledApprovals.clear();
+    suppressAssistantUntilSend = false;
     lastSpokenMessageId = null;
     transcript.value = "";
     error.value = null;
@@ -294,9 +335,18 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
 
   const handleSpeechStart = (utteranceId: string): void => {
     if (!active.value) return;
+    // 开口预打断：任务执行中一开口就中止旧 run、清待办、抑制旧消息；随后记新话语代际
+    if (isTaskRunning()) {
+      suppressOldAssistantGeneration();
+      speechEpoch += 1;
+      lane.interrupt();
+    } else {
+      // 旧任务可能已结束但页面仍在持续运动（相机/漫游）：开口同样先停运动
+      void chat.stopMotion?.();
+    }
     utteranceEpochs.set(utteranceId, speechEpoch);
     send({ type: "input.speech_started", utteranceId });
-    // 播报期间用户一开口就停播报；任务线不因开口自动取消
+    // 播报期间用户一开口就停播报
     if (speakingId !== null || player.isPlaying()) {
       stopSpeaking();
     }
@@ -346,8 +396,14 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
             error.value = null;
             transcript.value = message.text;
             log(`语音审批：${decision === "approve" ? "确认" : "拒绝"}（${pending.id}）`);
+            handledApprovals.add(pending.id);
             if (decision === "approve") {
               void chat.approve(pending.id);
+              const rest = pendingApprovals();
+              if (rest[0]) {
+                log(`还剩 ${rest.length} 项待确认`);
+                void speak(`还剩 ${rest.length} 项待确认，${approvalPrompt(rest[0])}`);
+              }
             } else {
               lane.clearPending();
               void chat.reject(pending.id);
@@ -371,6 +427,8 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
         }
         if (message.text.trim() !== "") {
           error.value = null;
+          if (pending) log(`审批冲突：取消旧审批并改执行新指令（${message.text}）`);
+          // latest-wins：忙/审批等待时 TaskLane 会先 abort（端口 stop 同时放弃旧审批）再启动新话
           const outcome = lane.submit(message.text);
           log(
             `语音→Agent：${message.text}（${outcome === "queued" ? "已记为最新待办" : "已发送"}）`,
@@ -482,6 +540,8 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
     lane.clearPending();
     lastSpokenMessageId = latestAssistantMessage()?.id ?? null;
     suppressedAssistantIds.clear();
+    handledApprovals.clear();
+    suppressAssistantUntilSend = false;
     audioSeen.clear();
     pendingUtterances.clear();
     active.value = true;
@@ -552,8 +612,14 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
       const pending = latestAssistantMessage();
       if (pending) suppressedAssistantIds.add(pending.id);
       if (previous !== "awaiting-approval" && !next.autoApprove) {
-        const approval = next.approvals.find((item) => item.status === "pending");
-        if (approval) void speak(approvalPrompt(approval));
+        const list = next.approvals.filter(
+          (item) => item.status === "pending" && !handledApprovals.has(item.id),
+        );
+        const approval = list[0];
+        if (approval) {
+          const prefix = list.length > 1 ? `还有 ${list.length - 1} 项待确认，` : "";
+          void speak(`${prefix}${approvalPrompt(approval)}`);
+        }
       }
     }
     if (next.status === "idle" && previous !== "idle") {

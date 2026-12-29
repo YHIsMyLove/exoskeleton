@@ -43,10 +43,15 @@ export interface VoiceChatPort {
   threadId: Readonly<Ref<string>>;
   /** 共享 agent 是否正在运行（语音侧据此判断忙碌/排队）。 */
   isRunning: Readonly<Ref<boolean>>;
-  /** 发一条用户文本并驱动同一个 CopilotKit agent/thread。 */
+  /**
+   * 发一条用户文本并驱动同一个 CopilotKit agent/thread。
+   * latest-wins：执行中或等待审批时调用会先中止旧 run、放弃旧审批，再提交新话。
+   */
   run: (text: string) => Promise<void>;
-  /** 停止当前 run（对应 useCopilotKit().stopAgent）。 */
+  /** 停止当前 run 并放弃未决审批（对应 useCopilotKit().stopAgent）。 */
   stop: () => void;
+  /** 可选：抢占/打断时停止页面持续运动（如相机/漫游，对应能力 camera_stop）。 */
+  stopMotion?: () => void | Promise<void>;
   approve: (interruptId: string) => Promise<void>;
   reject: (interruptId: string) => Promise<void>;
 }

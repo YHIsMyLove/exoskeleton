@@ -9,39 +9,8 @@ const deferred = (): { promise: Promise<void>; resolve: () => void } => {
   return { promise, resolve };
 };
 
-describe("任务线待办与打断", () => {
-  it("空闲时直接发送；执行中只保留最新一条待办，新话覆盖旧待办，不累积队列", async () => {
-    const gate = deferred();
-    const sent: string[] = [];
-    const lane = createTaskLane({
-      send: (text) => {
-        sent.push(text);
-        return sent.length === 1 ? gate.promise : Promise.resolve();
-      },
-      abort: () => undefined,
-      isBusy: () => false,
-    });
-
-    expect(lane.submit("放大")).toBe("started");
-    expect(lane.submit("定位北京")).toBe("queued");
-    expect(lane.submit("换个底图")).toBe("queued");
-    expect(sent).toEqual(["放大"]);
-    expect(lane.snapshot()).toMatchObject({ running: true, pending: ["换个底图"] });
-
-    gate.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(lane.snapshot().running).toBe(false);
-
-    lane.resume();
-    expect(sent).toEqual(["放大", "换个底图"]);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(lane.snapshot()).toMatchObject({ running: false, pending: [] });
-  });
-
-  it("Agent 外部处于忙态时只留最新一条，resume 在忙态下不动", () => {
-    let busy = true;
+describe("任务线 latest-wins 与打断", () => {
+  it("空闲时直接发送；空文本忽略，快照不再保留待办", async () => {
     const sent: string[] = [];
     const lane = createTaskLane({
       send: (text) => {
@@ -49,19 +18,19 @@ describe("任务线待办与打断", () => {
         return Promise.resolve();
       },
       abort: () => undefined,
-      isBusy: () => busy,
+      isBusy: () => false,
     });
-    expect(lane.submit("定位北京")).toBe("queued");
-    expect(lane.submit("定位上海")).toBe("queued");
-    expect(lane.snapshot().pending).toEqual(["定位上海"]);
-    lane.resume();
-    expect(sent).toEqual([]);
-    busy = false;
-    lane.resume();
-    expect(sent).toEqual(["定位上海"]);
+
+    expect(lane.submit("   ")).toBe("queued");
+    expect(lane.submit("放大")).toBe("started");
+    expect(sent).toEqual(["放大"]);
+    expect(lane.snapshot()).toEqual({ running: true, pending: [] });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(lane.snapshot()).toEqual({ running: false, pending: [] });
   });
 
-  it("明确打断：abort 当前 run、清空待办，旧 Promise 迟到的完成不污染新状态", async () => {
+  it("明确打断：abort 当前 run，旧 Promise 迟到的完成不污染新状态", async () => {
     const oldGate = deferred();
     const newGate = deferred();
     const sent: string[] = [];
@@ -78,9 +47,6 @@ describe("任务线待办与打断", () => {
     });
 
     lane.submit("放大");
-    lane.submit("待办命令一");
-    lane.submit("待办命令二");
-    expect(lane.snapshot()).toMatchObject({ pending: ["待办命令二"] });
     lane.interrupt();
     expect(aborts).toBe(1);
     expect(lane.snapshot()).toMatchObject({ running: false, pending: [] });

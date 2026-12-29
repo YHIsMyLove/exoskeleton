@@ -115,6 +115,10 @@ const dispatch3d = async (name: string, params: Record<string, unknown>) => {
   return reply;
 };
 
+// 语音开口/打断/抢占时停止页面持续运动（相机飞行/漫游），口径同能力 camera_stop。
+(globalThis as { __EXO_STOP_MOTION__?: () => Promise<unknown> }).__EXO_STOP_MOTION__ = () =>
+  dispatch3d("camera_stop", {});
+
 connectBridge({
   url: WS_URL,
   app: "cesium",

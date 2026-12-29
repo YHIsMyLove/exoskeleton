@@ -101,6 +101,7 @@ const createChat = () => {
     isRunning: shallowRef(false),
     run: vi.fn(async () => undefined),
     stop: vi.fn(),
+    stopMotion: vi.fn(),
     approve: vi.fn(async () => undefined),
     reject: vi.fn(async () => undefined),
   };
@@ -307,13 +308,14 @@ describe("useVoiceLoop", () => {
     }
   });
 
-  it("等待确认时语音“取消”拒绝审批并清空待办", async () => {
+  it("等待确认时语音“取消”拒绝审批，latest-wins 下不再保留待办队列", async () => {
     const ctx = await setup();
     try {
       ctx.chat.state.value = { ...ctx.chat.state.value, status: "streaming" };
       await nextTick();
       ctx.socket.emit({ type: "asr.final", utteranceId: "u-1", text: "放大地图" });
-      expect(ctx.loop.queue.value).toEqual(["放大地图"]);
+      expect(ctx.chat.run).toHaveBeenCalledWith("放大地图");
+      expect(ctx.loop.queue.value).toEqual([]);
 
       ctx.chat.state.value = pendingState(ctx.chat);
       await flush();
@@ -355,11 +357,14 @@ describe("useVoiceLoop", () => {
       expect(ctx.loop.status.value).toBe("speaking");
       expect(h.playQueue).toHaveLength(1);
 
-      // 忙时说话进入待办队列
+      // 忙时说话 latest-wins：立即 abort 旧 run 并启动新话，不进入待办队列
       ctx.chat.state.value = { ...ctx.chat.state.value, status: "streaming" };
       await nextTick();
       ctx.socket.emit({ type: "asr.final", utteranceId: "u-q", text: "旧线程待办" });
-      expect(ctx.loop.queue.value).toEqual(["旧线程待办"]);
+      expect(ctx.chat.run).toHaveBeenCalledWith("旧线程待办");
+      expect(ctx.loop.queue.value).toEqual([]);
+      ctx.chat.stop.mockClear();
+      ctx.chat.run.mockClear();
 
       // 切换线程（桥接层同步重置为新的空线程状态）
       ctx.chat.threadId.value = "t-2";
@@ -426,7 +431,7 @@ describe("useVoiceLoop", () => {
     }
   });
 
-  // ===== 抢占（latest-wins）失败测试：以下 4 类场景当前实现均不跟手 =====
+  // ===== 抢占（latest-wins）语义：四类不跟手场景回归 =====
 
   it("任务执行中收到新指令：立即 abort 旧 run 并启动新话（latest-wins），不排队", async () => {
     const ctx = await setup();
@@ -434,21 +439,34 @@ describe("useVoiceLoop", () => {
       ctx.chat.state.value = { ...ctx.chat.state.value, status: "streaming" };
       await nextTick();
       ctx.socket.emit({ type: "asr.final", utteranceId: "u-busy", text: "定位上海" });
-      expect(ctx.chat.abort).toHaveBeenCalled();
-      expect(ctx.chat.send).toHaveBeenCalledWith("定位上海");
+      expect(ctx.chat.stop).toHaveBeenCalled();
+      expect(ctx.chat.stopMotion).toHaveBeenCalled();
+      expect(ctx.chat.run).toHaveBeenCalledWith("定位上海");
       expect(ctx.loop.queue.value).toEqual([]);
     } finally {
       ctx.dispose();
     }
   });
 
-  it("任务执行中用户开口（speech_started）：立即 abort 当前 run", async () => {
+  it("任务执行中用户开口（speech_started）：立即 abort 当前 run 并停止持续运动", async () => {
     const ctx = await setup();
     try {
       ctx.chat.state.value = { ...ctx.chat.state.value, status: "streaming" };
       await nextTick();
       h.captureOptions?.onSpeechStart("u-preempt");
-      expect(ctx.chat.abort).toHaveBeenCalled();
+      expect(ctx.chat.stop).toHaveBeenCalled();
+      expect(ctx.chat.stopMotion).toHaveBeenCalled();
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("任务已结束但仍有持续运动时开口：调用 stopMotion（camera_stop 口径）", async () => {
+    const ctx = await setup();
+    try {
+      h.captureOptions?.onSpeechStart("u-motion");
+      expect(ctx.chat.stopMotion).toHaveBeenCalled();
+      expect(ctx.chat.stop).not.toHaveBeenCalled();
     } finally {
       ctx.dispose();
     }
@@ -472,13 +490,12 @@ describe("useVoiceLoop", () => {
             role: "assistant",
             content: "旧回复内容。",
             status: "done",
-            createdAt: 1,
           },
         ],
       };
       await flush();
 
-      expect(ctx.chat.send).toHaveBeenCalledWith("定位北京");
+      expect(ctx.chat.run).toHaveBeenCalledWith("定位北京");
     } finally {
       ctx.dispose();
     }
@@ -490,10 +507,11 @@ describe("useVoiceLoop", () => {
       ctx.chat.state.value = pendingState(ctx.chat);
       await flush();
       ctx.socket.emit({ type: "asr.final", utteranceId: "u-approval", text: "放大地图" });
+      await flush();
       const cancelled =
-        ctx.chat.abort.mock.calls.length > 0 || ctx.chat.reject.mock.calls.length > 0;
+        ctx.chat.stop.mock.calls.length > 0 || ctx.chat.reject.mock.calls.length > 0;
       expect(cancelled).toBe(true);
-      expect(ctx.chat.send).toHaveBeenCalledWith("放大地图");
+      expect(ctx.chat.run).toHaveBeenCalledWith("放大地图");
       expect(ctx.loop.queue.value).toEqual([]);
     } finally {
       ctx.dispose();
@@ -507,9 +525,7 @@ describe("useVoiceLoop", () => {
       ctx.chat.state.value = {
         ...base,
         status: "streaming",
-        messages: [
-          { id: "u-old", role: "user", content: "旧问题", status: "done", createdAt: 0 },
-        ],
+        messages: [{ id: "u-old", role: "user", content: "旧问题", status: "done" }],
       };
       await nextTick();
       ctx.loop.interrupt();
@@ -518,13 +534,12 @@ describe("useVoiceLoop", () => {
         ...base,
         status: "idle",
         messages: [
-          { id: "u-old", role: "user", content: "旧问题", status: "done", createdAt: 0 },
+          { id: "u-old", role: "user", content: "旧问题", status: "done" },
           {
             id: "old-assistant",
             role: "assistant",
             content: "旧的迟到回复。",
             status: "done",
-            createdAt: 1,
           },
         ],
       };
@@ -532,6 +547,36 @@ describe("useVoiceLoop", () => {
 
       const speaks = ctx.socket.messages().filter((message) => message.type === "tts.speak");
       expect(speaks.some((message) => String(message.text).includes("旧的迟到回复"))).toBe(false);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("多个待审批逐项确认，并提示剩余数量", async () => {
+    const ctx = await setup();
+    try {
+      const base = pendingState(ctx.chat);
+      ctx.chat.state.value = {
+        ...base,
+        approvals: [
+          { id: "approval-1", level: "write", message: "需要确认：定位", status: "pending" },
+          { id: "approval-2", level: "write", message: "需要确认：放大", status: "pending" },
+        ],
+      };
+      await flush();
+
+      const speaks = () =>
+        ctx.socket.messages().filter((message) => message.type === "tts.speak");
+      expect(String(speaks().at(-1)?.text)).toContain("还有 1 项待确认");
+      expect(String(speaks().at(-1)?.text)).toContain("需要确认：定位");
+
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-multi-1", text: "确认" });
+      expect(ctx.chat.approve).toHaveBeenCalledWith("approval-1");
+      expect(String(speaks().at(-1)?.text)).toContain("还剩 1 项待确认");
+      expect(String(speaks().at(-1)?.text)).toContain("需要确认：放大");
+
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-multi-2", text: "确认" });
+      expect(ctx.chat.approve).toHaveBeenCalledWith("approval-2");
     } finally {
       ctx.dispose();
     }

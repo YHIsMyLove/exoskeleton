@@ -89,6 +89,12 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
   const approvals = computed<readonly VoiceApproval[]>(() => toVoiceApprovals(interrupts.value));
   const isAwaitingApproval = computed(() => interrupts.value.length > 0);
 
+  /** latest-wins：放弃旧的待审批 interrupt（本地立即隐藏，旧 run 由 stopAgent/新 run 顶掉）。 */
+  const abandonPendingInterrupts = (current: AbstractAgent): void => {
+    if (current.pendingInterrupts?.length) current.pendingInterrupts = [];
+    if (interrupts.value.length > 0 || rawInterrupts.value.length > 0) staleInterrupts.value = true;
+  };
+
   const resetThreadView = (): void => {
     const current = agent.value;
     if (current) {
@@ -138,12 +144,14 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
   const send = async (text: string): Promise<void> => {
     const content = text.trim();
     if (content === "") return;
-    if (isAwaitingApproval.value) return;
     const current = agent.value;
     if (!current || !isReady.value) {
       error.value = "助手尚未就绪，请稍后再试";
       return;
     }
+    // latest-wins：等待审批或执行中收到新指令 → 放弃旧审批/中止旧 run，立即提交新话
+    if (isAwaitingApproval.value) abandonPendingInterrupts(current);
+    if (isRunning.value) copilotkit.value.stopAgent({ agent: current });
     error.value = null;
     current.addMessage({ id: newId(), role: "user", content });
     try {
@@ -155,7 +163,9 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
 
   const stop = (): void => {
     const current = agent.value;
-    if (current) copilotkit.value.stopAgent({ agent: current });
+    if (!current) return;
+    abandonPendingInterrupts(current);
+    copilotkit.value.stopAgent({ agent: current });
   };
 
   const newThread = (): void => {
@@ -224,6 +234,13 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
     voiceState.value = buildVoiceState();
   });
 
+  const stopMotion = (): void | Promise<void> => {
+    const hook = (
+      globalThis as { __EXO_STOP_MOTION__?: () => void | Promise<void> }
+    ).__EXO_STOP_MOTION__;
+    return hook?.();
+  };
+
   // 语音端口：与文本壳共享同一个 CopilotKit agent/thread（useAgent + runAgent/stopAgent），
   // 线程切换时由上面的 threadId watch 统一清理 agent 视图与待审批 interrupt。
   const voicePort: VoiceChatPort = {
@@ -232,6 +249,7 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
     isRunning,
     run: send,
     stop,
+    stopMotion,
     approve,
     reject,
   };

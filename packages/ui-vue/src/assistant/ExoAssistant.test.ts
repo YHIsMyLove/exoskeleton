@@ -421,6 +421,49 @@ describe("ExoAssistant（CopilotKit 内盒 + 自研外壳）", () => {
     }
   });
 
+  it("语音端口 latest-wins：审批挂起时 port.run 自动放弃旧审批并执行新话", async () => {
+    const captured: { port: VoiceChatPort | null } = { port: null };
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(
+            ExoAssistant,
+            { runtimeUrl: `${baseUrl}/agui`, showVoiceBar: false, title: "外骨骼助手" },
+            {
+              toolbar: (scope: { voice: VoiceChatPort }) => {
+                captured.port = scope.voice;
+                return null;
+              },
+            },
+          );
+      },
+    });
+    const wrapper = mount(Host, { attachTo: document.body });
+    try {
+      await waitFor(
+        "assistant ready",
+        () => wrapper.find('[data-testid="composer"]').attributes("disabled") === undefined,
+      );
+      const port = await waitFor("voice port", () => captured.port);
+      await sendText(wrapper, "approve conflict");
+      await waitFor("approval card", () => wrapper.find('[data-testid="approval-card"]').exists());
+      expect(port.state.value.status).toBe("awaiting-approval");
+
+      await port.run("new order");
+      await waitFor("new run", () =>
+        agent.runs.find((one) => one.lastUserText === "new order"),
+      );
+      expect(agent.runs.some((one) => one.resume !== undefined)).toBe(false);
+      await waitFor(
+        "approval cleared",
+        () => wrapper.find('[data-testid="approval-card"]').exists() === false,
+      );
+      await waitFor("reply visible", () => wrapper.text().includes("pong:new order"));
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("审批挂起时新会话：旧 interrupt 不带入新线程，新线程可继续对话", async () => {
     const wrapper = await mountAssistant();
     try {
