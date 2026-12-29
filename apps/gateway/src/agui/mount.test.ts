@@ -3,8 +3,9 @@
  * EXO_AGUI=0 必须整段 404；opencode 未就绪时 503，旧 SSE 路由不受影响。
  */
 import type http from "node:http";
+import { createServer as httpServer } from "node:http";
 import { describe, expect, it, vi } from "vitest";
-import { aguiEnabled, handleAguiRoute, isAguiPath } from "./mount.js";
+import { aguiEnabled, createAguiListener, handleAguiRoute, isAguiPath } from "./mount.js";
 
 function fakeResponse(): {
   res: http.ServerResponse;
@@ -66,5 +67,35 @@ describe("AG-UI 回滚开关", () => {
     const { res } = fakeResponse();
     handleAguiRoute(req, res, { enabled: true, listener });
     expect(listener).toHaveBeenCalledWith(req, res);
+  });
+
+  it("本地线程列表默认放开：GET /agui/threads 返回 200 而不是 403", async () => {
+    const listener = createAguiListener({
+      client: {
+        session: {
+          create: async () => ({ data: { id: "s-1" } }),
+          promptAsync: async () => ({}),
+        },
+        event: {
+          subscribe: async () => ({
+            stream: (async function* () {})(),
+          }),
+        },
+      },
+    });
+    const server = httpServer((request, response) => {
+      void listener(request, response);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+      const response = await fetch(`http://127.0.0.1:${port}/agui/threads`);
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { threads?: unknown };
+      expect(Array.isArray(body.threads)).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

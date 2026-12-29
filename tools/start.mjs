@@ -44,25 +44,8 @@ function spawnChild(entry, env, label) {
 }
 
 async function main() {
-  // 先用 capabilities.json 重新生成 wiki：改了能力清单，重启即生效
-  const spec = path.resolve(
-    ROOT,
-    process.env.EXO_SPEC ?? config.capabilities?.specFile ?? "apps/demo/capabilities/map/capabilities.json",
-  );
-  const wiki = path.resolve(
-    ROOT,
-    process.env.EXO_WIKI_DIR ?? config.capabilities?.wikiDir ?? "apps/map-chat-server/.cap-wiki",
-  );
-  const gen = spawnSync(
-    process.execPath,
-    [path.join(ROOT, "packages/capability-core/dist/cli.js"), "--spec", spec, "--out", wiki],
-    { cwd: ROOT, stdio: "inherit" },
-  );
-  if (gen.status !== 0) {
-    console.error(`[start] 能力 wiki 生成失败，检查 ${spec}`);
-    process.exit(1);
-  }
-
+  // 能力 wiki 由 gateway 启动时按 registry（descriptor 多源或 legacy 单 spec）统一生成，
+  // 这里不再单独预生成（旧逻辑只认单份 specFile，会与多源 registry 真源打架）。
   return startGateway();
 }
 

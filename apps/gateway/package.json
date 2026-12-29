@@ -21,7 +21,7 @@
     "@exoskeleton/capability-spec": "workspace:*",
     "@exoskeleton/map-chat-server": "workspace:*",
     "@exoskeleton/voice-core": "workspace:*",
-    "@exoskeleton/voice-qwen": "workspace:*",
+    "@exoskeleton/voice-runtime": "workspace:*",
     "rxjs": "7.8.1",
     "ws": "^8.18.2"
   },

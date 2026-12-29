@@ -9,8 +9,8 @@ const deferred = (): { promise: Promise<void>; resolve: () => void } => {
   return { promise, resolve };
 };
 
-describe("任务线排队与打断", () => {
-  it("空闲时直接发送；执行中普通新话排队，完成后 resume 顺序执行", async () => {
+describe("任务线待办与打断", () => {
+  it("空闲时直接发送；执行中只保留最新一条待办，新话覆盖旧待办，不累积队列", async () => {
     const gate = deferred();
     const sent: string[] = [];
     const lane = createTaskLane({
@@ -26,7 +26,7 @@ describe("任务线排队与打断", () => {
     expect(lane.submit("定位北京")).toBe("queued");
     expect(lane.submit("换个底图")).toBe("queued");
     expect(sent).toEqual(["放大"]);
-    expect(lane.snapshot()).toMatchObject({ running: true, pending: ["定位北京", "换个底图"] });
+    expect(lane.snapshot()).toMatchObject({ running: true, pending: ["换个底图"] });
 
     gate.resolve();
     await Promise.resolve();
@@ -34,14 +34,13 @@ describe("任务线排队与打断", () => {
     expect(lane.snapshot().running).toBe(false);
 
     lane.resume();
-    expect(sent).toEqual(["放大", "定位北京"]);
+    expect(sent).toEqual(["放大", "换个底图"]);
     await Promise.resolve();
     await Promise.resolve();
-    lane.resume();
-    expect(sent).toEqual(["放大", "定位北京", "换个底图"]);
+    expect(lane.snapshot()).toMatchObject({ running: false, pending: [] });
   });
 
-  it("Agent 外部处于忙态时也入队，resume 在忙态下不动", () => {
+  it("Agent 外部处于忙态时只留最新一条，resume 在忙态下不动", () => {
     let busy = true;
     const sent: string[] = [];
     const lane = createTaskLane({
@@ -53,14 +52,16 @@ describe("任务线排队与打断", () => {
       isBusy: () => busy,
     });
     expect(lane.submit("定位北京")).toBe("queued");
+    expect(lane.submit("定位上海")).toBe("queued");
+    expect(lane.snapshot().pending).toEqual(["定位上海"]);
     lane.resume();
     expect(sent).toEqual([]);
     busy = false;
     lane.resume();
-    expect(sent).toEqual(["定位北京"]);
+    expect(sent).toEqual(["定位上海"]);
   });
 
-  it("明确打断：abort 当前 run、清空队列，旧 Promise 迟到的完成不污染新状态", async () => {
+  it("明确打断：abort 当前 run、清空待办，旧 Promise 迟到的完成不污染新状态", async () => {
     const oldGate = deferred();
     const newGate = deferred();
     const sent: string[] = [];
@@ -77,7 +78,9 @@ describe("任务线排队与打断", () => {
     });
 
     lane.submit("放大");
-    lane.submit("排队命令");
+    lane.submit("待办命令一");
+    lane.submit("待办命令二");
+    expect(lane.snapshot()).toMatchObject({ pending: ["待办命令二"] });
     lane.interrupt();
     expect(aborts).toBe(1);
     expect(lane.snapshot()).toMatchObject({ running: false, pending: [] });

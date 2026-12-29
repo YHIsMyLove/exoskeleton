@@ -5,10 +5,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { generate } from "./generate.js";
 
-/** S1 的真实 spec：8 个能力 / 5 个域（view/layer/draw/nav/basemap）。 */
+/** Demo 的真实 spec：20 个能力 / 4 个域（camera/layer/geometry/terrain）。 */
 const SPEC = join(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../apps/demo/capabilities/map/capabilities.json",
+  "../../../apps/demo/capabilities/cesium/capabilities.json",
 );
 const CAPABILITY_MAX_CHARS = 400;
 const PAGE_MAX_BYTES = 2048;
@@ -20,17 +20,25 @@ function idsFromDomainPages(pages: string[]): string[] {
   return pages.flatMap((page) => [...page.matchAll(/^- \[([^\]]+)\] /gm)].map((m) => m[1] ?? ""));
 }
 
-describe("generate（真实 Demo 2D capabilities.json 端到端）", () => {
+describe("generate（真实 Demo 3D capabilities.json 端到端）", () => {
   it("产出完整目录树，md ids ≡ json ids，全部卡预算", async () => {
     const out = await mkdtemp(join(tmpdir(), "capability-core-"));
     try {
       const result = await generate(SPEC, out);
-      expect(result.capabilityCount).toBe(8);
-      expect(result.domainCount).toBe(5);
+      expect(result.capabilityCount).toBe(20);
+      expect(result.domainCount).toBe(4);
 
       const root = await readdir(out);
+      // 20 条 flat 目录超过 2KB，按预算分页为 index.md + index-2.md
       expect(new Set(root)).toEqual(
-        new Set(["_capability-index.json", "SKILL.md", "apis", "domains", "index.md"]),
+        new Set([
+          "_capability-index.json",
+          "SKILL.md",
+          "apis",
+          "domains",
+          "index.md",
+          "index-2.md",
+        ]),
       );
 
       const skill = await readFile(join(out, "SKILL.md"), "utf8");
@@ -40,14 +48,14 @@ describe("generate（真实 Demo 2D capabilities.json 端到端）", () => {
       expect(bytes(index)).toBeLessThanOrEqual(PAGE_MAX_BYTES);
 
       const domainFiles = (await readdir(join(out, "domains"))).sort();
-      expect(domainFiles).toEqual(["basemap.md", "draw.md", "layer.md", "nav.md", "view.md"]);
+      expect(domainFiles).toEqual(["camera.md", "geometry.md", "layer.md", "terrain.md"]);
       const domainPages = await Promise.all(
         domainFiles.map((file) => readFile(join(out, "domains", file), "utf8")),
       );
       for (const page of domainPages) expect(bytes(page)).toBeLessThanOrEqual(PAGE_MAX_BYTES);
 
       const json = JSON.parse(await readFile(join(out, "_capability-index.json"), "utf8"));
-      expect(json.count).toBe(8);
+      expect(json.count).toBe(20);
 
       const apiFiles = (await readdir(join(out, "apis"))).map((file) => file.replace(/\.md$/, ""));
       const jsonIds = json.capabilities.map((entry: { id: string }) => entry.id);
@@ -69,7 +77,7 @@ describe("generate（真实 Demo 2D capabilities.json 端到端）", () => {
     try {
       await generate(SPEC, out);
       await generate(SPEC, out);
-      expect((await readdir(join(out, "apis"))).length).toBe(8);
+      expect((await readdir(join(out, "apis"))).length).toBe(20);
     } finally {
       await rm(out, { recursive: true, force: true });
     }

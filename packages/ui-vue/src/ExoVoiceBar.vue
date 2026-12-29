@@ -57,8 +57,9 @@ const meterWidth = computed(() => `${Math.min(100, Math.round(level.value * 450)
 const hint = computed(() => {
   if (!ready.value) return "正在连接语音服务…";
   if (configured.value === false) return "语音服务未配置：填写 .env.local 后重启";
-  if (!active.value) return "开启后直接说话即可，执行中可继续排队或说“停下”打断";
-  if (queue.value.length > 0) return `已排队 ${queue.value.length} 条：${queue.value.join(" / ")}`;
+  if (!active.value) return "开启后直接说话即可，执行中可说“停下”打断";
+  if (status.value === "awaiting-approval") return "等待确认：说“确认”执行，或说“取消”拒绝";
+  if (queue.value.length > 0) return `待执行：${queue.value.join(" / ")}`;
   return "直接说话；播报时开口会暂停播报，说“停下”或点“打断”取消任务";
 });
 const busyToInterrupt = computed(

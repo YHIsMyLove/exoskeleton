@@ -5,15 +5,17 @@
  */
 import http from "node:http";
 import { createChatApp } from "./app.js";
-import { APP, MODEL, startOpencode } from "./opencode.js";
+import { APP, readModel, startOpencode } from "./opencode.js";
 
 const opencode = await startOpencode();
-const app = createChatApp(opencode);
+// 旧多端口壳只服务旧对话接口（前端与回滚路径），必须显式开启。
+const app = await createChatApp(opencode, { legacyApi: true });
 const server = http.createServer(app.handler);
 
 server.listen(APP.serverPort, APP.host, () => {
+  const model = readModel();
   console.log(`[map-chat-server] http://${APP.host}:${APP.serverPort}`);
-  console.log(`[map-chat-server] opencode ${opencode.url} · ${MODEL.providerID}/${MODEL.modelID}`);
+  console.log(`[map-chat-server] opencode ${opencode.url} · ${model.providerID}/${model.modelID}`);
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

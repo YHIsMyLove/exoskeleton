@@ -11,7 +11,7 @@
     { "path": "../../packages/capability-core" },
     { "path": "../../packages/capability-mcp" },
     { "path": "../../packages/voice-core" },
-    { "path": "../../packages/voice-qwen" },
+    { "path": "../../packages/voice-runtime" },
     { "path": "../map-chat-server" }
   ]
 }

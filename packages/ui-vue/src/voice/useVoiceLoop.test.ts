@@ -1,0 +1,373 @@
+import { createInitialState, type ExoChatState } from "@exoskeleton/ui-core";
+import { bytesToBase64 } from "@exoskeleton/voice-core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { effectScope, nextTick, shallowRef } from "vue";
+import type { UseExoChatReturn } from "../useExoChat.js";
+import { type UseVoiceLoopReturn, useVoiceLoop } from "./useVoiceLoop.js";
+
+const h = vi.hoisted(() => ({
+  playQueue: [] as Array<() => void>,
+  playing: false,
+  captureOptions: null as null | {
+    onSpeechStart: (id: string) => void;
+    onSpeechEnd: (id: string) => void;
+    silenceMs?: number;
+  },
+  threshold: 0,
+}));
+
+vi.mock("./player.js", () => ({
+  createVoicePlayer: () => ({
+    play: () =>
+      new Promise<void>((resolve) => {
+        h.playing = true;
+        h.playQueue.push(() => {
+          h.playing = false;
+          resolve();
+        });
+      }),
+    cancel: () => {
+      h.playing = false;
+      for (const resolve of h.playQueue.splice(0)) resolve();
+    },
+    isPlaying: () => h.playing,
+  }),
+}));
+
+vi.mock("./capture.js", () => ({
+  createVoiceCapture: (options: {
+    onSpeechStart: (id: string) => void;
+    onSpeechEnd: (id: string) => void;
+    silenceMs?: number;
+  }) => {
+    h.captureOptions = options;
+    return {
+      start: async () => undefined,
+      stop: () => undefined,
+      setThreshold: (value: number) => {
+        h.threshold = value;
+      },
+      isActive: () => true,
+    };
+  },
+}));
+
+class FakeWebSocket {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  static instances: FakeWebSocket[] = [];
+
+  readyState = FakeWebSocket.CONNECTING;
+  readonly sent: string[] = [];
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+
+  constructor(readonly url: string) {
+    FakeWebSocket.instances.push(this);
+  }
+
+  send(data: string | ArrayBuffer | ArrayBufferView): void {
+    if (typeof data === "string") this.sent.push(data);
+  }
+
+  close(): void {
+    this.readyState = FakeWebSocket.CLOSED;
+  }
+
+  open(): void {
+    this.readyState = FakeWebSocket.OPEN;
+    this.onopen?.(new Event("open"));
+  }
+
+  emit(message: Record<string, unknown>): void {
+    this.onmessage?.({ data: JSON.stringify(message) } as MessageEvent);
+  }
+
+  messages(): Array<Record<string, unknown>> {
+    return this.sent.map((line) => JSON.parse(line) as Record<string, unknown>);
+  }
+}
+
+const AUDIO_BASE64 = bytesToBase64(new Uint8Array([1, 2, 3]));
+
+const createChat = () => {
+  const state = shallowRef<ExoChatState>(createInitialState({ threadId: "t-1", locale: "zh-CN" }));
+  return {
+    state,
+    send: vi.fn(async () => undefined),
+    abort: vi.fn(),
+    approve: vi.fn(async () => undefined),
+    reject: vi.fn(async () => undefined),
+    retry: vi.fn(async () => undefined),
+    newThread: vi.fn(),
+    setLocale: vi.fn(),
+    setAutoApprove: vi.fn(),
+    chat: {},
+  };
+};
+
+const flush = async (): Promise<void> => {
+  for (let index = 0; index < 6; index += 1) await Promise.resolve();
+  await nextTick();
+};
+
+async function setup(): Promise<{
+  chat: ReturnType<typeof createChat>;
+  loop: UseVoiceLoopReturn;
+  socket: FakeWebSocket;
+  dispose: () => void;
+}> {
+  FakeWebSocket.instances = [];
+  h.playQueue = [];
+  h.playing = false;
+  h.captureOptions = null;
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  const chat = createChat();
+  const scope = effectScope();
+  let loop!: UseVoiceLoopReturn;
+  scope.run(() => {
+    loop = useVoiceLoop({ chat: chat as unknown as UseExoChatReturn, wsUrl: "ws://test/voice" });
+  });
+  loop.connect();
+  const socket = FakeWebSocket.instances[0];
+  if (!socket) throw new Error("socket not created");
+  socket.open();
+  socket.emit({
+    type: "session.ready",
+    provider: "qwen",
+    configured: true,
+    asrModel: "m",
+    ttsModel: "m",
+    voice: "v",
+  });
+  await loop.start();
+  return {
+    chat,
+    loop,
+    socket,
+    dispose: () => {
+      loop.stop();
+      scope.stop();
+    },
+  };
+}
+
+const pendingState = (chat: ReturnType<typeof createChat>): ExoChatState => ({
+  ...chat.state.value,
+  status: "awaiting-approval",
+  messages: [
+    {
+      id: "m-1",
+      role: "assistant",
+      content: "需要确认：定位",
+      status: "done",
+      createdAt: 1,
+    },
+  ],
+  approvals: [
+    {
+      id: "approval-1",
+      level: "write",
+      message: "需要确认：定位",
+      status: "pending",
+    },
+  ],
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("useVoiceLoop", () => {
+  it("默认静音断句 450ms，并把 partial 实时写进字幕", async () => {
+    const ctx = await setup();
+    try {
+      expect(h.captureOptions?.silenceMs).toBe(450);
+      ctx.socket.emit({ type: "asr.partial", utteranceId: "u-1", text: "定位到" });
+      expect(ctx.loop.transcript.value).toBe("定位到");
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("等待确认时语音“确认”批准当前审批，而不是打断任务", async () => {
+    const ctx = await setup();
+    try {
+      ctx.chat.state.value = pendingState(ctx.chat);
+      await flush();
+      // 进入等待确认时主动播报审批提示
+      const speak = ctx.socket
+        .messages()
+        .find((message) => message.type === "tts.speak" && message.id === "tts-1#0");
+      expect(speak).toBeDefined();
+      expect(String(speak?.text)).toContain("需要确认：定位");
+      expect(String(speak?.text)).toContain("确认");
+
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-1", text: "确认" });
+      expect(ctx.chat.approve).toHaveBeenCalledWith("approval-1");
+      expect(ctx.chat.reject).not.toHaveBeenCalled();
+      expect(ctx.chat.abort).not.toHaveBeenCalled();
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("等待确认时语音“取消”拒绝审批（不被当成停止指令去 abort）", async () => {
+    const ctx = await setup();
+    try {
+      ctx.chat.state.value = pendingState(ctx.chat);
+      await flush();
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-2", text: "取消" });
+      expect(ctx.chat.reject).toHaveBeenCalledWith("approval-1");
+      expect(ctx.chat.approve).not.toHaveBeenCalled();
+      expect(ctx.chat.abort).not.toHaveBeenCalled();
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("助手回复按句请求 TTS：首句音频到达就预取下一句，播完再放行队列", async () => {
+    const ctx = await setup();
+    try {
+      const base = ctx.chat.state.value;
+      ctx.chat.state.value = { ...base, status: "streaming" };
+      await nextTick();
+      ctx.chat.state.value = {
+        ...base,
+        status: "idle",
+        messages: [
+          {
+            id: "a-1",
+            role: "assistant",
+            content: "第一句。第二句。",
+            status: "done",
+            createdAt: 1,
+          },
+        ],
+      };
+      await flush();
+      expect(ctx.loop.status.value).toBe("speaking");
+
+      const speaks = () =>
+        ctx.socket
+          .messages()
+          .filter((message) => message.type === "tts.speak")
+          .map((message) => ({ id: message.id, text: message.text }));
+      expect(speaks()).toEqual([{ id: "tts-1#0", text: "第一句。" }]);
+
+      // 第一句音频到达：开始播放第一句并立刻预取第二句
+      ctx.socket.emit({
+        type: "tts.audio",
+        id: "tts-1#0",
+        mimeType: "audio/wav",
+        data: AUDIO_BASE64,
+      });
+      ctx.socket.emit({ type: "tts.done", id: "tts-1#0" });
+      expect(speaks()).toEqual([
+        { id: "tts-1#0", text: "第一句。" },
+        { id: "tts-1#1", text: "第二句。" },
+      ]);
+      expect(h.playQueue).toHaveLength(1);
+
+      ctx.socket.emit({
+        type: "tts.audio",
+        id: "tts-1#1",
+        mimeType: "audio/wav",
+        data: AUDIO_BASE64,
+      });
+      ctx.socket.emit({ type: "tts.done", id: "tts-1#1" });
+      expect(h.playQueue).toHaveLength(1);
+
+      h.playQueue.shift()?.();
+      await flush();
+      expect(h.playQueue).toHaveLength(1);
+      h.playQueue.shift()?.();
+      await flush();
+      expect(h.playQueue).toHaveLength(0);
+      expect(ctx.loop.status.value).toBe("listening");
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("打断后迟到的 ASR partial/final 不会重新入队，打断后新说话正常提交", async () => {
+    const ctx = await setup();
+    try {
+      h.captureOptions?.onSpeechStart("u-old");
+      ctx.loop.interrupt();
+      ctx.socket.emit({ type: "asr.partial", utteranceId: "u-old", text: "迟到字幕" });
+      expect(ctx.loop.transcript.value).toBe("");
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-old", text: "定位到上海" });
+      expect(ctx.chat.send).not.toHaveBeenCalled();
+      expect(ctx.loop.queue.value).toEqual([]);
+
+      h.captureOptions?.onSpeechStart("u-new");
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-new", text: "放大地图" });
+      expect(ctx.chat.send).toHaveBeenCalledWith("放大地图");
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("等待确认时语音“取消”拒绝审批并清空待办", async () => {
+    const ctx = await setup();
+    try {
+      ctx.chat.state.value = { ...ctx.chat.state.value, status: "streaming" };
+      await nextTick();
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-1", text: "放大地图" });
+      expect(ctx.loop.queue.value).toEqual(["放大地图"]);
+
+      ctx.chat.state.value = pendingState(ctx.chat);
+      await flush();
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-2", text: "取消" });
+      expect(ctx.chat.reject).toHaveBeenCalledWith("approval-1");
+      expect(ctx.loop.queue.value).toEqual([]);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  it("播报时用户开口立即停播报并取消后续句子合成", async () => {
+    const ctx = await setup();
+    try {
+      const base = ctx.chat.state.value;
+      ctx.chat.state.value = { ...base, status: "streaming" };
+      await nextTick();
+      ctx.chat.state.value = {
+        ...base,
+        status: "idle",
+        messages: [
+          {
+            id: "a-2",
+            role: "assistant",
+            content: "第一句。第二句。",
+            status: "done",
+            createdAt: 1,
+          },
+        ],
+      };
+      await flush();
+      ctx.socket.emit({
+        type: "tts.audio",
+        id: "tts-1#0",
+        mimeType: "audio/wav",
+        data: AUDIO_BASE64,
+      });
+      expect(h.playQueue).toHaveLength(1);
+
+      h.captureOptions?.onSpeechStart("u-9");
+      await flush();
+      const cancels = ctx.socket.messages().filter((message) => message.type === "tts.cancel");
+      expect(cancels.length).toBeGreaterThan(0);
+      expect(cancels.some((message) => message.id === undefined)).toBe(true);
+      expect(h.playQueue).toHaveLength(0);
+      expect(ctx.loop.status.value).toBe("listening");
+    } finally {
+      ctx.dispose();
+    }
+  });
+});

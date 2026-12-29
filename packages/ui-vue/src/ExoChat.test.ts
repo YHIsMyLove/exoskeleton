@@ -191,7 +191,7 @@ describe("ExoChat.vue", () => {
     await flushPromises();
 
     expect(agent.inputs[1]?.resume).toEqual([
-      { interruptId: "token-1", status: "resolved", payload: {} },
+      { interruptId: "token-1", status: "resolved", payload: { auto: true } },
     ]);
     expect(wrapper.find('[data-testid="approval-decision"]').text()).toBe("已批准");
     expect(wrapper.find('[data-testid="tool-card"]').text()).toContain("ok: zoom_in");

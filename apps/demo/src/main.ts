@@ -1,13 +1,16 @@
-import "ol/ol.css";
 import * as Cesium from "cesium";
 import specCesium from "../capabilities/cesium/capabilities.json" with { type: "json" };
-import specMap from "../capabilities/map/capabilities.json" with { type: "json" };
 import { connectBridge, type HelloCapability } from "./cesium/client.js";
 import { createCesiumCapabilities } from "./cesium/exo-cesium.js";
-import { createExoApi, createMap } from "./exo-map.js";
+import { addTiandituBaseLayers } from "./cesium/tdt-layers.js";
 import "./style.css";
 
-const runtime = (window as unknown as { __EXO_CONFIG__?: { mapWsUrl?: string } }).__EXO_CONFIG__;
+interface DemoConfig {
+  mapWsUrl?: string;
+  tiandituTk?: string;
+}
+
+const runtime = (window as unknown as { __EXO_CONFIG__?: DemoConfig }).__EXO_CONFIG__;
 const WS_URL =
   runtime?.mapWsUrl ??
   `${location.protocol === "https:" ? "wss" : "ws"}://${location.host || "localhost:4097"}/bridge`;
@@ -18,7 +21,6 @@ const logCountEl = document.getElementById("log-count");
 const logKind = (text: string): string => {
   if (/fail|失败|错误/i.test(text)) return "error";
   if (text.includes("→ ok")) return "ok";
-  if (text.startsWith("[2D")) return "map";
   if (text.startsWith("[3D")) return "cesium";
   return "sys";
 };
@@ -50,50 +52,6 @@ function setStatus(id: string, connected: boolean, label: string): void {
   el.className = `status ${connected ? "on" : "off"}`;
 }
 
-// ---------- 2D：OpenLayers ----------
-const map2d = createMap(document.getElementById("map2d") as HTMLElement);
-const api2d = createExoApi(map2d);
-
-const invoke2d = (name: string, params?: Record<string, unknown>) => {
-  const localName = name.startsWith("map__") ? name.slice("map__".length) : name;
-  const fn = api2d[localName as keyof typeof api2d];
-  const result = fn ? fn(params) : { ok: false, message: `未知能力: ${name}` };
-  const argText = params && Object.keys(params).length > 0 ? JSON.stringify(params) : "";
-  log(`[2D] ${name}(${argText}) → ${result.ok ? "ok" : "fail"} ${result.message}`);
-  return result;
-};
-
-declare global {
-  interface Window {
-    exoMap: Record<string, (params?: Record<string, unknown>) => ReturnType<typeof invoke2d>>;
-  }
-}
-
-// 手动调试入口 + check-capabilities 的注册标记，请保留 window.exoMap 赋值形式
-window.exoMap = Object.fromEntries(
-  Object.keys(api2d).map((key) => [
-    key,
-    (params?: Record<string, unknown>) => invoke2d(key, params),
-  ]),
-);
-
-const map2dCaps: HelloCapability[] = specMap.capabilities
-  .filter((cap) => cap.id in api2d)
-  .map((cap) => ({
-    id: cap.id,
-    kind: (cap as { kind?: string }).kind ?? "mutation",
-  }));
-
-connectBridge({
-  url: WS_URL,
-  app: "map",
-  source: "map",
-  capabilities: map2dCaps,
-  dispatch: async (name, params) => invoke2d(name, params),
-  onStatus: (connected) => setStatus("status-2d", connected, "2D"),
-  onLog: (line) => log(`[2D bridge] ${line}`),
-});
-
 // ---------- 3D：Cesium ----------
 const viewer = new Cesium.Viewer("map3d", {
   baseLayer: false,
@@ -112,12 +70,23 @@ viewer.camera.setView({
   destination: Cesium.Cartesian3.fromDegrees(116.391, 39.907, 20000),
 });
 
-const addImagery = (id: string, name: string, cells: number): void => {
-  const layer = viewer.imageryLayers.addImageryProvider(new Cesium.GridImageryProvider({ cells }));
-  Object.assign(layer, { exoId: id, exoName: name, exoType: "imagery" });
+const addGridFallback = (): void => {
+  const addImagery = (id: string, name: string, cells: number): void => {
+    const layer = viewer.imageryLayers.addImageryProvider(
+      new Cesium.GridImageryProvider({ cells }),
+    );
+    Object.assign(layer, { exoId: id, exoName: name, exoType: "imagery" });
+  };
+  addImagery("img-grid", "网格底图", 4);
+  addImagery("img-grid-fine", "网格叠加层", 8);
 };
-addImagery("img-grid", "网格底图", 4);
-addImagery("img-grid-fine", "网格叠加层", 8);
+
+if (addTiandituBaseLayers(viewer, runtime?.tiandituTk)) {
+  log("底图：天地图影像 + 注记");
+} else {
+  addGridFallback();
+  log("底图：网格（未配置 EXO_TDT_TK，回退内置网格）");
+}
 
 const points = new Cesium.PointPrimitiveCollection();
 points.add({
@@ -156,35 +125,12 @@ connectBridge({
   onLog: (line) => log(`[3D bridge] ${line}`),
 });
 
-// ---------- UI：视图切换 / 快捷能力 / 助手 ----------
-const mapsEl = document.querySelector(".maps") as HTMLElement;
-for (const button of document.querySelectorAll<HTMLButtonElement>(".modes button")) {
-  button.addEventListener("click", () => {
-    for (const item of document.querySelectorAll<HTMLButtonElement>(".modes button")) {
-      item.classList.remove("active");
-      item.setAttribute("aria-pressed", "false");
-    }
-    button.classList.add("active");
-    button.setAttribute("aria-pressed", "true");
-    mapsEl.dataset.mode = button.dataset.mode ?? "split";
-    requestAnimationFrame(() => {
-      map2d.updateSize();
-      viewer.resize();
-    });
-  });
-}
-
+// ---------- UI：快捷能力 / 助手 ----------
 document.querySelector(".quick")?.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-cap]");
   if (!button) return;
   const params = JSON.parse(button.dataset.params ?? "{}") as Record<string, unknown>;
-  const source = button.dataset.source;
-  const cap = button.dataset.cap as string;
-  if (source === "map") {
-    invoke2d(cap, params);
-  } else if (source === "cesium") {
-    void dispatch3d(cap, params);
-  }
+  void dispatch3d(button.dataset.cap as string, params);
 });
 
 log("页面就绪，等待 WS 连接…");

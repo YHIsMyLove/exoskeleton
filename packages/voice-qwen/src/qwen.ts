@@ -19,6 +19,10 @@ export interface QwenVoiceConfig {
   ttsUrl?: string;
   asrModel?: string;
   ttsModel?: string;
+  /** 实时识别模型，默认 qwen3-asr-flash-realtime */
+  asrRealtimeModel?: string;
+  /** 可选直接覆盖实时识别 WebSocket 地址 */
+  asrRealtimeUrl?: string;
   /** TTS 默认音色，如 Cherry / Ethan / Serena */
   voice?: string;
   fetchImpl?: VoiceFetch;
@@ -152,7 +156,7 @@ export function createQwenVoice(config: QwenVoiceConfig): QwenVoice {
     if (!apiKey) {
       throw new VoiceError(
         "VOICE_NOT_CONFIGURED",
-        "语音服务未配置：请设置环境变量 DASHSCOPE_API_KEY（通义千问/百炼 API Key）",
+        "语音服务未配置：请设置环境变量 EXO_VOICE_API_KEY（或 DASHSCOPE_API_KEY）",
         503,
       );
     }
@@ -313,7 +317,12 @@ export function createQwenVoice(config: QwenVoiceConfig): QwenVoice {
 
 /** 从环境变量读配置（只读不打印 Key）。 */
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): QwenVoiceConfig {
-  const apiKey = env.DASHSCOPE_API_KEY ?? env.QWEN_VOICE_API_KEY ?? env.QWEN_API_KEY ?? "";
+  const apiKey =
+    env.EXO_VOICE_API_KEY ??
+    env.DASHSCOPE_API_KEY ??
+    env.QWEN_VOICE_API_KEY ??
+    env.QWEN_API_KEY ??
+    "";
   return {
     apiKey,
     baseUrl: env.DASHSCOPE_BASE_URL ?? env.EXO_VOICE_BASE_URL ?? DEFAULT_BASE_URL,
@@ -321,6 +330,10 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): QwenVoiceCo
     ttsUrl: env.EXO_VOICE_TTS_URL || undefined,
     asrModel: env.EXO_VOICE_ASR_MODEL ?? DEFAULT_ASR_MODEL,
     ttsModel: env.EXO_VOICE_TTS_MODEL ?? DEFAULT_TTS_MODEL,
+    ...(env.EXO_VOICE_ASR_REALTIME_MODEL
+      ? { asrRealtimeModel: env.EXO_VOICE_ASR_REALTIME_MODEL }
+      : {}),
+    ...(env.EXO_VOICE_ASR_REALTIME_URL ? { asrRealtimeUrl: env.EXO_VOICE_ASR_REALTIME_URL } : {}),
     voice: env.EXO_VOICE_TTS_VOICE ?? DEFAULT_VOICE,
     timeoutMs: Number(env.EXO_VOICE_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
   };

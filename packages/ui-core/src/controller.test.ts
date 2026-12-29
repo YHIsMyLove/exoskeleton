@@ -368,13 +368,51 @@ describe("ExoChat 控制器", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(agent.inputs[1]?.resume).toEqual([
-      { interruptId: "token-1", status: "resolved", payload: {} },
+      { interruptId: "token-1", status: "resolved", payload: { auto: true } },
     ]);
     const state = chat.getState();
     expect(state.autoApprove).toBe(true);
     expect(state.approvals[0]?.status).toBe("approved");
     expect(state.status).toBe("idle");
     expect(state.messages.at(-1)?.content).toBe("已自动确认并执行：放大。");
+  });
+
+  it("resume 流式返回了模型总结时，不再重复本地拼接审批结果消息", async () => {
+    const agent = new FakeAgent([
+      interruptRun,
+      (input, subscriber) => {
+        subscriber.next(started(input));
+        subscriber.next({
+          type: "TOOL_CALL_RESULT",
+          messageId: "tool-result-c1",
+          toolCallId: "c1",
+          content: "ok: zoom_in",
+          role: "tool",
+        } as BaseEvent);
+        subscriber.next({
+          type: "TEXT_MESSAGE_START",
+          messageId: "m-sum",
+          role: "assistant",
+        } as BaseEvent);
+        subscriber.next({
+          type: "TEXT_MESSAGE_CONTENT",
+          messageId: "m-sum",
+          delta: "地图已经放大了 2 级。",
+        } as BaseEvent);
+        subscriber.next({ type: "TEXT_MESSAGE_END", messageId: "m-sum" } as BaseEvent);
+        subscriber.next(finished(input));
+        subscriber.complete();
+      },
+    ]);
+    const chat = create(agent);
+    await chat.send("放大");
+    const approval = chat.getState().approvals[0];
+    expect(approval).toBeDefined();
+    await chat.approve(approval?.id ?? "token-1");
+
+    const last = chat.getState().messages.at(-1);
+    expect(last?.content).toBe("地图已经放大了 2 级。");
+    expect(chat.getState().messages.at(-2)?.content).not.toContain("已确认并执行：放大");
   });
 
   it("setAutoApprove 关闭时恢复人工确认，不自动提交 resume", async () => {

@@ -9,7 +9,7 @@ import {
 import { createTdtClient, type TdtFetch } from "./tdt.js";
 import { TOOL_NAMES, TOOLS } from "./tools.js";
 
-export { createTdtClient, parseDriveXml } from "./tdt.js";
+export { createTdtClient, parseDriveXml, parseWktBoundary } from "./tdt.js";
 export { TOOL_NAMES, TOOLS } from "./tools.js";
 
 const DEFAULT_BASE_URL = "https://api.tianditu.gov.cn";

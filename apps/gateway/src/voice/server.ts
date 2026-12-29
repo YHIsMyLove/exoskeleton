@@ -12,6 +12,7 @@ import {
   type VoiceAdapter,
   type VoiceClientMessage,
   type VoiceServerMessage,
+  type VoiceStreamTranscriber,
 } from "@exoskeleton/voice-core";
 import { type RawData, WebSocket, WebSocketServer } from "ws";
 
@@ -27,6 +28,25 @@ export interface VoiceServerOptions {
 }
 
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+/** 流式识别收尾等待上限：超时自动回退整段转写，不让一句卡死。 */
+const STREAM_FINISH_TIMEOUT_MS = 10_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(label)), timeoutMs);
+    timer.unref?.();
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 export function defaultOriginAllowed(
   origin: string | undefined,
@@ -78,11 +98,73 @@ export function createVoiceServer(options: VoiceServerOptions): VoiceServer {
     let collecting = false;
     let currentUtteranceId: string | null = null;
     let frames: Buffer[] = [];
+    /** 当前话轮的流式识别器；失败/为空时回退到整段 transcribe。 */
+    let stream: { utteranceId: string; transcriber: VoiceStreamTranscriber } | null = null;
     const activeTts = new Map<string, AbortController>();
 
     const send = (message: VoiceServerMessage): void => {
       if (closed || ws.readyState !== WebSocket.OPEN) return;
       ws.send(JSON.stringify(message));
+    };
+
+    const dropStream = (): void => {
+      const current = stream;
+      stream = null;
+      if (!current) return;
+      try {
+        current.transcriber.abort();
+      } catch {
+        // 忽略清理错误
+      }
+    };
+
+    const sendFinalFromBatch = (utteranceId: string, audio: Buffer): void => {
+      void options.adapter
+        .transcribe({ audio: new Uint8Array(audio), sampleRate })
+        .then((text) => {
+          send({ type: "asr.final", utteranceId, text });
+        })
+        .catch((error: unknown) => {
+          send(errorPayload(error, { utteranceId }));
+        });
+    };
+
+    /** 先等流式收尾；结果为空或失败时回退整段转写（此时仍保留完整帧）。 */
+    const finishStream = (
+      utteranceId: string,
+      audio: Buffer,
+      transcriber: VoiceStreamTranscriber,
+    ): void => {
+      let settled = false;
+      const fallback = (): void => {
+        if (settled) return;
+        settled = true;
+        sendFinalFromBatch(utteranceId, audio);
+      };
+      void withTimeout(transcriber.finish(), STREAM_FINISH_TIMEOUT_MS, "流式识别超时")
+        .then((text) => {
+          const trimmed = typeof text === "string" ? text.trim() : "";
+          if (trimmed === "") {
+            try {
+              transcriber.abort();
+            } catch {
+              // 忽略清理错误
+            }
+            fallback();
+            return;
+          }
+          if (settled) return;
+          settled = true;
+          send({ type: "asr.final", utteranceId, text: trimmed });
+        })
+        .catch(() => {
+          try {
+            transcriber.abort();
+          } catch {
+            // 忽略清理错误
+          }
+          fallback();
+        });
     };
 
     const cancelTts = (id: string): void => {
@@ -116,9 +198,29 @@ export function createVoiceServer(options: VoiceServerOptions): VoiceServer {
 
       switch (message.type) {
         case "input.speech_started": {
+          dropStream();
           collecting = true;
           currentUtteranceId = message.utteranceId;
           frames = [];
+          const utteranceId = message.utteranceId;
+          if (options.adapter.streamTranscribe) {
+            try {
+              const transcriber = options.adapter.streamTranscribe(
+                { sampleRate },
+                {
+                  onPartial: (text) => {
+                    const trimmed = text.trim();
+                    if (trimmed === "" || currentUtteranceId !== utteranceId) return;
+                    send({ type: "asr.partial", utteranceId, text: trimmed });
+                  },
+                },
+              );
+              stream = { utteranceId, transcriber };
+            } catch {
+              // 流式初始化失败：保留整段收集，结束后走批量转写
+              stream = null;
+            }
+          }
           return;
         }
         case "input.speech_ended": {
@@ -128,15 +230,20 @@ export function createVoiceServer(options: VoiceServerOptions): VoiceServer {
           const audio = Buffer.concat(frames);
           frames = [];
           currentUtteranceId = null;
-          if (audio.byteLength === 0) return;
-          void options.adapter
-            .transcribe({ audio: new Uint8Array(audio), sampleRate })
-            .then((text) => {
-              send({ type: "asr.final", utteranceId, text });
-            })
-            .catch((error: unknown) => {
-              send(errorPayload(error, { utteranceId }));
-            });
+          const activeStream = stream;
+          stream = null;
+          if (audio.byteLength === 0) {
+            if (activeStream) {
+              try {
+                activeStream.transcriber.abort();
+              } catch {
+                // 忽略清理错误
+              }
+            }
+            return;
+          }
+          if (activeStream) finishStream(utteranceId, audio, activeStream.transcriber);
+          else sendFinalFromBatch(utteranceId, audio);
           return;
         }
         case "tts.speak": {
@@ -185,7 +292,16 @@ export function createVoiceServer(options: VoiceServerOptions): VoiceServer {
     ws.on("message", (data: RawData, isBinary: boolean) => {
       if (isBinary) {
         if (collecting && currentUtteranceId !== null) {
-          frames.push(rawToBuffer(data));
+          const chunk = rawToBuffer(data);
+          frames.push(chunk);
+          const activeStream = stream;
+          if (activeStream && activeStream.utteranceId === currentUtteranceId) {
+            try {
+              activeStream.transcriber.push(new Uint8Array(chunk));
+            } catch {
+              // 流式推送失败不丢整段音频，结束时回退批量转写
+            }
+          }
         }
         return;
       }
@@ -209,6 +325,7 @@ export function createVoiceServer(options: VoiceServerOptions): VoiceServer {
       for (const controller of activeTts.values()) controller.abort();
       activeTts.clear();
       frames = [];
+      dropStream();
     });
 
     ws.on("error", () => {

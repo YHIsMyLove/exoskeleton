@@ -23,6 +23,8 @@ export type AppConfig = {
   gatewayPort: number;
   /** EXO_LEGACY_LAUNCH=1：不启 gateway，走旧多端口启动方式。 */
   legacyLaunch: boolean;
+  /** 旧对话接口 /api/chat|events|confirm 开关（EXO_LEGACY_API=1 开启；默认关闭，前端走 /agui）。 */
+  legacyApi: boolean;
   /** 单端口模式下两个静态页的根目录。 */
   webMapDir: string;
   webChatDir: string;
@@ -55,19 +57,17 @@ export type AppConfig = {
   configFile: string;
 };
 
-/* 提示词在 opencode.ts 里由 SYSTEM_PROMPT 动态生成（含能力目录），此处不再保留死配置。 */
+/* 提示词在 opencode.ts 里由 loadSystemPrompt/buildSystemPrompt 动态生成（含能力目录），此处不再保留死配置。 */
 
 const DEFAULTS = {
   serverPort: 4098,
   gatewayPort: 4097,
   legacyLaunch: false,
+  legacyApi: false,
   webMapDir: "apps/demo/dist",
   webChatDir: "apps/demo/dist",
   registryMode: "descriptor",
-  registryFiles: [
-    "apps/demo/capabilities/map/capabilities.json",
-    "apps/demo/capabilities/cesium/capabilities.json",
-  ],
+  registryFiles: ["apps/demo/capabilities/cesium/capabilities.json"],
   registryDirs: [],
   registryReload: false,
   host: "127.0.0.1",
@@ -80,7 +80,7 @@ const DEFAULTS = {
   wsPort: 8099,
   mapPort: 5175,
   chatPort: 5176,
-  specFile: "apps/demo/capabilities/map/capabilities.json",
+  specFile: "apps/demo/capabilities/cesium/capabilities.json",
   wikiDir: "apps/map-chat-server/.cap-wiki",
   opencode: {
     binDir: "",
@@ -90,7 +90,7 @@ const DEFAULTS = {
 };
 
 type RawConfig = {
-  server?: { port?: unknown; host?: unknown; corsOrigins?: unknown };
+  server?: { port?: unknown; host?: unknown; corsOrigins?: unknown; legacyApi?: unknown };
   gateway?: {
     port?: unknown;
     host?: unknown;
@@ -137,8 +137,11 @@ function listFrom(value: unknown, fallback: string[]): string[] {
   return fallback;
 }
 
-/** 读配置文件（env > exo.config.json > 内置默认）；文件不存在不报错，全用默认值。 */
+let cachedConfig: AppConfig | undefined;
+
+/** 读配置文件（env > exo.config.json > 内置默认）；文件不存在不报错，全用默认值。结果缓存，只解析一次。 */
 export function loadAppConfig(): AppConfig {
+  if (cachedConfig) return cachedConfig;
   loadLocalEnv();
   const configFile = process.env.EXO_CONFIG_FILE?.trim() || path.join(ROOT, "exo.config.json");
   let raw: RawConfig = {};
@@ -150,13 +153,17 @@ export function loadAppConfig(): AppConfig {
     ? raw.server.corsOrigins.filter((item): item is string => typeof item === "string")
     : DEFAULTS.corsOrigins;
 
-  return {
+  cachedConfig = {
     serverPort: num(process.env.EXO_SERVER_PORT ?? raw.server?.port, DEFAULTS.serverPort),
     gatewayPort: num(
       process.env.EXO_PORT ?? raw.gateway?.port ?? raw.server?.port,
       DEFAULTS.gatewayPort,
     ),
     legacyLaunch: process.env.EXO_LEGACY_LAUNCH === "1",
+    legacyApi:
+      process.env.EXO_LEGACY_API === "1" ||
+      process.env.EXO_LEGACY_API === "true" ||
+      (process.env.EXO_LEGACY_API === undefined && raw.server?.legacyApi === true),
     webMapDir: resolveFromRoot(
       (str(process.env.EXO_WEB_MAP_DIR ?? raw.gateway?.webMapDir, "") || DEFAULTS.webMapDir).trim(),
     ),
@@ -166,7 +173,10 @@ export function loadAppConfig(): AppConfig {
       ).trim(),
     ),
     host: str(process.env.EXO_HOST ?? raw.gateway?.host ?? raw.server?.host, DEFAULTS.host),
-    registryMode: process.env.EXO_REGISTRY_MODE === "legacy" ? "legacy" : "descriptor",
+    registryMode:
+      (process.env.EXO_REGISTRY_MODE ?? str(raw.registry?.mode, "")).trim() === "legacy"
+        ? "legacy"
+        : "descriptor",
     registryFiles: listFrom(
       process.env.EXO_REGISTRY_FILES ?? raw.registry?.files,
       DEFAULTS.registryFiles,
@@ -203,6 +213,12 @@ export function loadAppConfig(): AppConfig {
     },
     configFile,
   };
+  return cachedConfig;
+}
+
+/** 测试用：清掉缓存后按当前 env/配置文件重新解析。 */
+export function resetAppConfigCacheForTests(): void {
+  cachedConfig = undefined;
 }
 
 /** 绝对路径工具：相对路径按包根解析，空串原样返回（表示「用默认」）。 */

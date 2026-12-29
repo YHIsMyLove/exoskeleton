@@ -190,13 +190,32 @@ export function renderSkill(title: string, mode: DirectoryMode = "top-k"): strin
 }
 
 /** 单能力页，硬上限 CAPABILITY_MAX_CHARS 字符。 */
-export function renderCapability(cap: Capability): string {
+interface CapabilityBudget {
+  description: number;
+  whenToUse: number;
+  param: number;
+  returns: number;
+  example: number;
+}
+
+/** 超预算时依次收缩说明/参数描述，始终保住参数清单与调用方式。 */
+const CAPABILITY_BUDGETS: readonly CapabilityBudget[] = [
+  { description: 110, whenToUse: 80, param: 40, returns: 80, example: 40 },
+  { description: 110, whenToUse: 80, param: 40, returns: 80, example: 0 },
+  { description: 80, whenToUse: 60, param: 24, returns: 60, example: 0 },
+  { description: 60, whenToUse: 40, param: 12, returns: 40, example: 0 },
+  { description: 40, whenToUse: 30, param: 0, returns: 0, example: 0 },
+  { description: 20, whenToUse: 20, param: 0, returns: 0, example: 0 },
+  { description: 10, whenToUse: 10, param: 0, returns: 0, example: 0 },
+];
+
+function renderCapabilityWith(cap: Capability, budget: CapabilityBudget): string {
   const params = cap.params ?? [];
   const lines = [
     `# ${cap.name}（${cap.id}）`,
-    clamp(cap.description, 110),
+    clamp(cap.description, budget.description),
     "",
-    `什么时候用：${clamp(cap.whenToUse, 80)}`,
+    `什么时候用：${clamp(cap.whenToUse, budget.whenToUse)}`,
     "",
   ];
 
@@ -206,7 +225,7 @@ export function renderCapability(cap: Capability): string {
     lines.push("参数：");
     for (const param of params) {
       const details = [
-        param.description ? clamp(param.description, 40) : "",
+        param.description && budget.param > 0 ? clamp(param.description, budget.param) : "",
         param.enum?.length ? `可选值：${param.enum.join(" / ")}` : "",
       ].filter(Boolean);
       const desc = details.length > 0 ? ` — ${details.join("；")}` : "";
@@ -214,14 +233,21 @@ export function renderCapability(cap: Capability): string {
     }
   }
 
-  if (cap.returns) lines.push("", `回执：${clamp(cap.returns, 80)}`);
+  if (cap.returns && budget.returns > 0)
+    lines.push("", `回执：${clamp(cap.returns, budget.returns)}`);
   lines.push("", `调用：call_capability(id="${cap.id}", params={...})`);
-  if (cap.example) lines.push(`示例：${clamp(cap.example, 40)}`);
+  if (cap.example && budget.example > 0) lines.push(`示例：${clamp(cap.example, budget.example)}`);
+  return lines.join("\n");
+}
 
-  const text = lines.join("\n");
-  // 超长时截断只落在末尾示例行，参数与调用方式不受影响
+export function renderCapability(cap: Capability): string {
   const budget = CAPABILITY_MAX_CHARS - 1; // 留一个换行，整个文件不超过 400
-  return `${text.length <= budget ? text : `${text.slice(0, budget - 1)}…`}\n`;
+  for (const limits of CAPABILITY_BUDGETS) {
+    const text = renderCapabilityWith(cap, limits);
+    if (text.length <= budget) return `${text}\n`;
+  }
+  // 极端情况（参数极多）：保留标题与调用方式，参数清单省略
+  return `# ${clamp(cap.name, 40)}（${cap.id}）\n参数：略\n\n调用：call_capability(id="${cap.id}", params={...})\n`;
 }
 
 /** 扁平索引：_capability-index.json，同时是 S3 的 id 白名单与检索语料。 */

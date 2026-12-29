@@ -1,7 +1,7 @@
 /**
  * 天地图 Web 服务客户端（纯函数 + 注入 fetch）。
  *
- * 覆盖：地名搜索 V2.0（7 种查询类型）、地理编码、逆地理编码、驾车规划、公交规划。
+ * 覆盖：地名搜索 V2.0（7 种查询类型）、地理编码、逆地理编码、驾车规划、公交规划、行政区划 V2.0。
  * Key 只由调用方注入（环境变量 TIANDITU_API_KEY），本文件不读环境变量、不写日志。
  */
 export type TdtFetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -46,6 +46,13 @@ const DRIVE_STYLE: Record<string, string> = {
   walking: "3",
 };
 
+const ADMIN_LEVEL_NAMES: Record<number, string> = {
+  5: "国家级",
+  4: "省级",
+  3: "市级",
+  2: "区县级",
+};
+
 const BUS_RESULT_MESSAGES: Record<number, string> = {
   0: "正常返回线路",
   1: "找不到起点",
@@ -80,6 +87,18 @@ function readNumber(params: Params, key: string, required = false): number | und
   const number = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(number)) throw new Error(`参数 ${key} 必须是数字`);
   return number;
+}
+
+function readBoolean(params: Params, key: string, fallback = false): boolean {
+  const value = params[key];
+  if (value === undefined || value === null || value === "") return fallback;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    const text = value.trim().toLowerCase();
+    if (text === "true" || text === "1") return true;
+    if (text === "false" || text === "0") return false;
+  }
+  throw new Error(`参数 ${key} 必须是布尔值（true/false）`);
 }
 
 function checkLonLatText(value: string, name: string): void {
@@ -136,17 +155,182 @@ export function parseDriveXml(xml: string): JsonRecord {
   const mapBlock = blockOf(xml, "mapinfo");
   const distance = Number(tagText(xml, "distance"));
   const duration = Number(tagText(xml, "duration"));
+  const routeLine = parseRouteLine(tagText(xml, "routelatlon"));
   return {
     origin: attrOf(resultAttrs, "orig"),
     destination: attrOf(resultAttrs, "dest"),
     distanceKm: Number.isFinite(distance) ? distance : null,
     durationSeconds: Number.isFinite(duration) ? duration : null,
     routes: itemsOf(routesBlock),
+    routeLine,
+    geojson:
+      routeLine.length >= 2
+        ? {
+            type: "LineString",
+            coordinates: routeLine.map((point) => [point.lon, point.lat]),
+          }
+        : null,
     mapInfo: {
       center: tagText(mapBlock, "center"),
       scale: tagText(mapBlock, "scale"),
     },
   };
+}
+
+/** 天地图驾车规划 `<routelatlon>` 为「lon,lat;lon,lat;...」坐标串，逐点解析并跳过非法项。 */
+function parseRouteLine(raw: string): Array<{ lon: number; lat: number }> {
+  const points: Array<{ lon: number; lat: number }> = [];
+  for (const part of raw.split(";")) {
+    const point = parseLonLat(part.trim());
+    if (point) points.push(point);
+  }
+  return points;
+}
+
+/** 去掉最外层成对括号；不是完整包裹或括号不配平时返回 null。 */
+function unwrapParens(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("(") || !trimmed.endsWith(")")) return null;
+  let depth = 0;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")") {
+      depth -= 1;
+      if (depth < 0) return null;
+      if (depth === 0 && i !== trimmed.length - 1) return null;
+    }
+  }
+  if (depth !== 0) return null;
+  return trimmed.slice(1, -1);
+}
+
+/** 只在括号深度为 0 时按逗号切分；括号不配平返回 null。 */
+function splitTopLevel(text: string): string[] | null {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")") {
+      depth -= 1;
+      if (depth < 0) return null;
+    } else if (ch === "," && depth === 0) {
+      parts.push(text.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  if (depth !== 0) return null;
+  parts.push(text.slice(start).trim());
+  return parts;
+}
+
+function parseWktRing(text: string): number[][] | null {
+  const body = unwrapParens(text);
+  if (body === null || body === "") return null;
+  const ring: number[][] = [];
+  for (const pair of body.split(",")) {
+    const nums = pair.trim().split(/\s+/).map(Number);
+    if (nums.length < 2) return null;
+    const [lon, lat] = nums;
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
+    if (Math.abs(lon) > 180 || Math.abs(lat) > 90) return null;
+    ring.push([lon, lat]);
+  }
+  if (ring.length < 3) return null;
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  if (first[0] !== last[0] || first[1] !== last[1]) ring.push([first[0], first[1]]);
+  return ring;
+}
+
+/**
+ * 天地图行政区划 `boundary` 是 WKT 字符串（`POLYGON((...))` / `MULTIPOLYGON(((...)),((...)))`，
+ * 坐标为 CGCS2000 经纬度，空格分隔、点之间用逗号）。转换成 GeoJSON Polygon/MultiPolygon，
+ * 可直接交给 `cesium__geometry_load` 画边界；格式不合法时返回 null（不影响行政区信息本身）。
+ */
+export function parseWktBoundary(raw: string): JsonRecord | null {
+  const text = raw.trim();
+  const match = /^(MULTIPOLYGON|POLYGON)\s*([\s\S]*)$/i.exec(text);
+  if (!match) return null;
+  const multi = match[1].toUpperCase() === "MULTIPOLYGON";
+  const body = unwrapParens(match[2]);
+  if (body === null) return null;
+  const polygonBlocks = multi ? splitTopLevel(body) : [body];
+  if (!polygonBlocks || polygonBlocks.length === 0) return null;
+  const polygons: number[][][][] = [];
+  for (const block of polygonBlocks) {
+    const ringsText = multi ? unwrapParens(block) : block;
+    if (ringsText === null) return null;
+    const ringBlocks = splitTopLevel(ringsText);
+    if (!ringBlocks || ringBlocks.length === 0) return null;
+    const rings: number[][][] = [];
+    for (const ringText of ringBlocks) {
+      const ring = parseWktRing(ringText);
+      if (!ring) return null;
+      rings.push(ring);
+    }
+    polygons.push(rings);
+  }
+  return multi
+    ? { type: "MultiPolygon", coordinates: polygons }
+    : { type: "Polygon", coordinates: polygons[0] };
+}
+
+function parseAdminCenter(raw: unknown): { lon: number; lat: number } | null {
+  if (!isRecord(raw)) return null;
+  const lon = Number(raw.lng);
+  const lat = Number(raw.lat);
+  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
+  if (Math.abs(lon) > 180 || Math.abs(lat) > 90) return null;
+  return { lon, lat };
+}
+
+function normalizeAdminNode(raw: unknown): JsonRecord | null {
+  if (!isRecord(raw)) return null;
+  const rawBoundary =
+    typeof raw.boundary === "string" && raw.boundary.trim() !== "" ? raw.boundary.trim() : null;
+  const rawLevel = Number(raw.level);
+  const level = Number.isFinite(rawLevel) ? rawLevel : null;
+  const children: JsonRecord[] = [];
+  if (Array.isArray(raw.children)) {
+    for (const child of raw.children) {
+      const normalized = normalizeAdminNode(child);
+      if (normalized) children.push(normalized);
+    }
+  }
+  return {
+    name: typeof raw.name === "string" ? raw.name : "",
+    gb: typeof raw.gb === "string" ? raw.gb : "",
+    level,
+    levelName: level !== null ? (ADMIN_LEVEL_NAMES[level] ?? null) : null,
+    center: parseAdminCenter(raw.center),
+    geojson: rawBoundary ? parseWktBoundary(rawBoundary) : null,
+    children,
+  };
+}
+
+function collectBoundaryFeatures(nodes: JsonRecord[]): JsonRecord[] {
+  const features: JsonRecord[] = [];
+  for (const node of nodes) {
+    if (node.geojson) {
+      features.push({
+        type: "Feature",
+        properties: {
+          name: node.name,
+          gb: node.gb,
+          level: node.level,
+          levelName: node.levelName,
+        },
+        geometry: node.geojson,
+      });
+    }
+    if (Array.isArray(node.children)) {
+      features.push(...collectBoundaryFeatures(node.children as JsonRecord[]));
+    }
+  }
+  return features;
 }
 
 export function createTdtClient(options: TdtClientOptions) {
@@ -354,6 +538,51 @@ export function createTdtClient(options: TdtClientOptions) {
     };
   }
 
+  async function adminDivision(params: Params): Promise<JsonRecord> {
+    const keyword = readString(params, "keyword", true)!;
+    const childLevel = readNumber(params, "childLevel") ?? 0;
+    if (!Number.isInteger(childLevel) || childLevel < 0 || childLevel > 3) {
+      throw new Error("childLevel 必须是 0-3 的整数（0 不返回下级，1/2/3 返回下一/两/三级）");
+    }
+    const extensions = readBoolean(params, "extensions", false);
+    const json = await requestJson("/v2/administrative", {
+      keyword,
+      childLevel,
+      extensions: extensions ? "true" : "false",
+    });
+    const status = Number(json.status);
+    if (status !== 200) {
+      const desc =
+        typeof json.message === "string"
+          ? json.message
+          : typeof json.msg === "string"
+            ? json.msg
+            : "未知错误";
+      throw new Error(`天地图行政区划失败（${String(json.status ?? "?")}）：${desc}`);
+    }
+    const data = isRecord(json.data) ? json.data : {};
+    const suggestion = Array.isArray(data.suggestion) ? data.suggestion : [];
+    const districts: JsonRecord[] = [];
+    if (Array.isArray(data.district)) {
+      for (const raw of data.district) {
+        const normalized = normalizeAdminNode(raw);
+        if (normalized) districts.push(normalized);
+      }
+    }
+    const features = collectBoundaryFeatures(districts);
+    return {
+      status,
+      message: typeof json.message === "string" ? json.message : null,
+      keyword,
+      childLevel,
+      extensions,
+      suggestion,
+      districts,
+      count: districts.length,
+      featureCollection: features.length > 0 ? { type: "FeatureCollection", features } : null,
+    };
+  }
+
   async function call(name: string, params: Params): Promise<JsonRecord> {
     switch (name) {
       case "tdt_poi_search":
@@ -366,6 +595,8 @@ export function createTdtClient(options: TdtClientOptions) {
         return drivePlan(params);
       case "tdt_bus_plan":
         return busPlan(params);
+      case "tdt_admin_division":
+        return adminDivision(params);
       default:
         throw new Error(`未知天地图工具：${name}`);
     }

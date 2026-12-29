@@ -15,7 +15,8 @@ EXO_CAPABILITY_INDEX=<wiki 目录>/_capability-index.json node packages/capabili
 |---|---|---|---|
 | `EXO_CAPABILITY_INDEX` | 否* | — | `_capability-index.json` 路径；用于 id 白名单与缺参校验 |
 | `EXO_ALLOW_UNINDEXED` | 否 | — | `1` = 允许无索引启动；工具仍拒绝一切调用（fail-closed） |
-| `EXO_CONFIRM_TTL_MS` | 否 | `8000` | 危险操作确认 token 有效期，一次性 |
+| `EXO_CONFIRM_TTL_MS` | 否 | `120000` | 危险操作确认 token 有效期，一次性 |
+| `EXO_TURN_GATE` | 否 | `off` | 设为 `search` 时启用本轮原话关键词检索白名单（默认关闭，索引内能力均可调用） |
 | `EXO_CONFIRM_SWEEP_MS` | 否 | `30000` | pending token 周期清理；`unref()`，不会吊住进程 |
 | `EXO_TURN_CONTEXT_FILE` | 否 | — | 子进程模式的跨进程侧信道：读该文件作为本轮用户原话 |
 | `EXO_AUDIT_LOG` | 否 | — | `call_capability` 审计日志路径（JSON Lines）；留空写 stderr。参数里的 token/key/secret 等字段脱敏为 `[REDACTED]` |
@@ -37,7 +38,7 @@ import { createMcpServer, createToolRuntime, startBridge, setTurnContext, runCon
 
 const runtime = createToolRuntime(bridge, index);        // 每个实例独立状态
 const server = createMcpServer({ runtime });             // 不监听、不连 stdio
-runtime.setTurnContext(message);                         // 白名单只看用户原话
+runtime.setTurnContext(message);                         // EXO_TURN_GATE=search 时的本轮原话白名单来源
 await runtime.runConfirmed(token, params);                // 用户点击后由服务端兑换
 runtime.close();                                          // 宿主关闭：清清理定时器与 pending 表
 ```
@@ -56,7 +57,7 @@ CLI 在 stdin 关闭 / SIGTERM 时立即关 WS 并 `exit(0)`，2s 兜底强退�
 回执（页面 → server）：`{"id":"c1","ok":true,"result":{"zoom":6},"message":"放大 2 级"}`
 
 - `id` 由 server 生成（`c1`, `c2`…），页面必须原样回传，server 按它匹配等待中的 Promise。
-- 单页面场景：只转发给第一个连上的客户端，它断开后由下一个接替。
+- 单活动页面语义：登记所有页面，但请求只发给「活动页面」——存活且自报可见（老页面可见性未知时按可见处理）；后台标签 `visible:false` 时不接管请求；活动页断开后回落到最近活跃的可见页面，没有可用页时立即返回 `NO_PAGE`，不会静默打到隐藏标签上。
 - 没有页面连接时立即 isError，不挂起；超时同样 isError。
 
 ## opencode 配置

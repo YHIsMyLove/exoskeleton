@@ -171,6 +171,45 @@
       "returns": "是否已开始环绕，以及中心点、半径、高度、俯角、时长、圈数、方向。"
     },
     {
+      "id": "camera_fly_along_line",
+      "name": "沿线飞行",
+      "domain": "camera",
+      "description": "让相机沿一条折线匀速飞行：始终锁在航线上、机头朝向航线前方，保持固定高度；速度与高度可调，可被 camera_stop 中断。",
+      "whenToUse": "用户说沿线飞行、沿这条路线飞一遍、沿着画好的线飞、跟着路线走时使用；路线可以是用 tdt_drive_plan 返回的 geojson 经 geometry_load 画出的线（传 geometryId），也可以直接给坐标串或 GeoJSON LineString。",
+      "params": [
+        {
+          "name": "geometryId",
+          "type": "string",
+          "required": false,
+          "description": "场景中已加载的线几何 id（geometry_load 返回）；与 line 二选一"
+        },
+        {
+          "name": "line",
+          "type": "string",
+          "required": false,
+          "description": "直接给路线：「lon,lat;lon,lat;...」坐标串或 GeoJSON LineString 字符串；与 geometryId 二选一"
+        },
+        {
+          "name": "speed",
+          "type": "number",
+          "required": false,
+          "description": "飞行速度（米/秒），缺省 60；沿折线匀速，总时长由路线长度决定"
+        },
+        {
+          "name": "height",
+          "type": "number",
+          "required": false,
+          "description": "飞行高度（米，海拔高度），缺省 300"
+        }
+      ],
+      "example": "沿 geometry-1 的路线飞一遍，速度 80，高度 250",
+      "kind": "mutation",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 10000,
+      "returns": "是否已开始飞行、路线来源、点数、总长度（米）、速度、高度与预计时长（秒）。"
+    },
+    {
       "id": "camera_stop",
       "name": "停止相机运动",
       "domain": "camera",

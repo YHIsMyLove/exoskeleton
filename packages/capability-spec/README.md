@@ -3,6 +3,8 @@
 极简的「前端能力描述标准」，借鉴 WebMCP 的字段思路（id / name / description / whenToUse / params / example），但不依赖它。
 目的：让没有标准接口的前端能力，用一份 JSON 就能被 wiki 生成器与 MCP 工具发现并调用。
 
+除下述 `loadSpec` / `validateSpec` 的旧式 spec 外，当前网关注册表（`EXO_REGISTRY_MODE=descriptor`）以 **descriptor 格式**为真源：在原有字段基础上增加 `source`、`sourceType`、`risk`（`read`/`write`/`destructive`）、`danger`、`approval` 等字段，由 `loadDescriptor` 校验并归一化为多来源注册表；旧式 spec 仍兼容，会按所在目录推导来源。
+
 ## 数据格式
 
 ```json
@@ -41,7 +43,7 @@
 ```ts
 import { loadSpec, validateSpec } from "@exoskeleton/capability-spec";
 
-const result = loadSpec("apps/demo/capabilities/map/capabilities.json");
+const result = loadSpec("apps/demo/capabilities/cesium/capabilities.json");
 if (result.ok) console.log(result.spec.capabilities.length);
 else console.error(result.errors);
 

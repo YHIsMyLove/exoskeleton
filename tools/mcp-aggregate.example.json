@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "tianditu": {
+      "command": "node",
+      "args": ["node_modules/@exoskeleton/tianditu-mcp/dist/index.js"],
+      "timeoutMs": 20000,
+      "capabilitiesFile": "node_modules/@exoskeleton/tianditu-mcp/capabilities.json"
+    }
+  }
+}

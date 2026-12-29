@@ -10,8 +10,8 @@ import { createCopilotKitNodeListener } from "@copilotkit/runtime/node";
 import type { ToolRuntime } from "@exoskeleton/capability-mcp";
 import {
   buildSystemPrompt,
-  MODEL,
   type Opencode,
+  readModel,
   TURN_CONTEXT_FILE,
 } from "@exoskeleton/map-chat-server/opencode";
 import { type AguiClient, ExoAgent } from "./agent.js";
@@ -43,7 +43,7 @@ export function createAguiListener(options: AguiListenerOptions): AguiListener {
   const agent = new ExoAgent({
     client: options.client,
     ...(options.runtime === undefined ? {} : { runtime: options.runtime }),
-    model: MODEL,
+    model: readModel(),
     buildSystemPrompt,
     turnContextFile: TURN_CONTEXT_FILE,
     ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
@@ -52,6 +52,10 @@ export function createAguiListener(options: AguiListenerOptions): AguiListener {
   const runtime = new CopilotKitRuntime({
     agents: { exo: agent },
     runner: new InMemoryAgentRunner({ onConcurrentRun: "supersede" }),
+    // 本地单用户网关：无身份提供方（匿名访问即本机用户），显式放开线程列表/清空，
+    // 避免默认 owner 模式下 GET /agui/threads、POST /agui/threads/clear 返回 403。
+    // 若未来对外多用户部署，应改为 identifyUser（配合支持 owner 的 runner）而不是保留 open。
+    threads: { access: "open" },
   });
   return createCopilotKitNodeListener({
     runtime,

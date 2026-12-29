@@ -1,11 +1,12 @@
 /**
  * exo-gateway（M1）：一个进程、一个端口（EXO_PORT，默认 4097）。
- * - /api/*   旧对话 API（复用 map-chat-server 的 createChatApp）
+ * - /api/*   健康/语音/审计/注册表 +（EXO_LEGACY_API=1 时）旧对话 API
  * - /bridge  能力桥 WebSocket（同一 http.Server 的 upgrade，noServer 模式）
  * - /agui    CopilotKit AG-UI（M4，同进程同端口；EXO_AGUI=0 关闭）
  * - /        对话页静态
  * - /map/*   地图页静态
  * opencode 仍是受管子进程；MCP host 仍只绑 loopback 临时端口。
+ * 语音 HTTP 路由与 /bridge 不依赖 opencode 是否就绪，模型进程挂了它们仍可用。
  */
 import fs from "node:fs";
 import http from "node:http";
@@ -23,6 +24,8 @@ import {
   startOpencode,
   WIKI_DIR,
 } from "@exoskeleton/map-chat-server/opencode";
+import { createVoiceRouteHandler } from "@exoskeleton/map-chat-server/voice-http";
+import { resolveVoiceAdapterSafe } from "@exoskeleton/voice-runtime";
 import {
   type AguiListener,
   aguiEnabled,
@@ -40,7 +43,7 @@ import {
 import { type LoadedRegistry, loadRegistry, registrySummary } from "./registry/load.js";
 import { handleRegistryRoute } from "./registry/routes.js";
 import { classifyPath } from "./routing.js";
-import { createQwenVoiceAdapter } from "./voice/qwen-adapter.js";
+import { injectRuntimeConfig, TIANDITU_TK_ENV } from "./runtime-config.js";
 import { createVoiceServer } from "./voice/server.js";
 
 const TEXT = { "content-type": "text/plain; charset=utf-8" } as const;
@@ -85,8 +88,17 @@ async function main(): Promise<void> {
 
   const chatStatic = createStaticHandler({ root: APP.webChatDir });
   const mapStatic = createStaticHandler({ root: APP.webMapDir, mountPath: "/map" });
-  /** 语音协议入口独立于 opencode；即使 opencode 未就绪也先可握手并返回配置状态。 */
-  const voiceServer = createVoiceServer({ adapter: createQwenVoiceAdapter(process.env) });
+  /** 语音协议入口独立于 opencode；provider 由外部 env 决定，即使 opencode 未就绪也先可握手并返回配置状态。 */
+  const voiceAdapter = await resolveVoiceAdapterSafe(process.env, (error) => {
+    console.warn(`[gateway] 语音 provider 配置无效，已降级（configured=false）：${error.message}`);
+  });
+  const voiceServer = createVoiceServer({ adapter: voiceAdapter });
+  /** /api/voice/*：独立于 opencode 与 ChatApp，opencode 未就绪时也能查询配置/转写/合成。 */
+  const voiceRoute = createVoiceRouteHandler({
+    voice: voiceAdapter,
+    corsOrigins: APP.corsOrigins,
+    host: APP.host,
+  });
 
   // M3：审计唯一落点是按日 JSONL；工具层写失败时默认 fail-closed（EXO_AUDIT_FAIL_OPEN=1 可放开）。
   const auditDir = auditDirOf();
@@ -167,18 +179,49 @@ async function main(): Promise<void> {
     }
     switch (classifyPath(pathname)) {
       case "api":
-        if (!app) {
-          unavailable(res, startupError);
-          return;
-        }
-        void app.handler(req, res);
+        void (async () => {
+          const url = new URL(req.url ?? "/", "http://127.0.0.1");
+          // 语音路由先于 app 判定：opencode 未就绪时 /api/voice/* 仍正常返回。
+          if (await voiceRoute(req, res, url)) return;
+          if (!app) {
+            unavailable(res, startupError);
+            return;
+          }
+          await app.handler(req, res);
+        })().catch((error: unknown) => {
+          if (!res.headersSent) {
+            res.writeHead(500, JSON_HEADERS).end(
+              JSON.stringify({
+                error: error instanceof Error ? error.message : String(error),
+              }),
+            );
+          }
+        });
         return;
       case "map":
         serveStatic(mapStatic, req, res);
         return;
-      case "chat":
+      case "chat": {
+        // .env.local 的敏感运行时配置（如 EXO_TDT_TK）只在响应 /config.js 时注入，不落仓库。
+        if (
+          pathname === "/config.js" &&
+          (req.method === "GET" || req.method === "HEAD") &&
+          (process.env[TIANDITU_TK_ENV] ?? "").trim()
+        ) {
+          const configFile = path.join(APP.webChatDir, "config.js");
+          if (fs.existsSync(configFile)) {
+            const script = injectRuntimeConfig(fs.readFileSync(configFile, "utf8"), process.env);
+            res.writeHead(200, {
+              "content-type": "text/javascript; charset=utf-8",
+              "cache-control": "no-store",
+            });
+            res.end(req.method === "HEAD" ? undefined : script);
+            return;
+          }
+        }
         serveStatic(chatStatic, req, res);
         return;
+      }
       case "bridge":
       case "voice":
         // 普通 HTTP 打到 WS 路径：明确提示 upgrade，而不是落到静态 404
@@ -209,7 +252,9 @@ async function main(): Promise<void> {
 
   const shownHost = APP.host === "0.0.0.0" ? "127.0.0.1" : APP.host;
   console.log(`[gateway] http://${shownHost}:${APP.gatewayPort}`);
-  console.log(`[gateway] / Demo（2D + 3D + 助手） · /api/* · /bridge WS · /voice WS · /agui AG-UI`);
+  console.log(
+    `[gateway] / Demo（三维 Cesium + 助手） · /api/* · /bridge WS · /voice WS · /agui AG-UI`,
+  );
 
   // M2：registry 是唯一真源。加载失败时 /api 与 /bridge 都不启动（fail-closed），静态页仍可用。
   const firstLoad = await reloadRegistry();
@@ -229,23 +274,25 @@ async function main(): Promise<void> {
     bridgeUpgrade = mcpHost?.handleUpgrade;
 
     const opencode = await startOpencode({ server, mcpHost });
-    app = createChatApp(opencode);
+    app = await createChatApp(opencode, { voice: voiceAdapter });
     aguiListener = createAguiForOpencode(opencode) ?? undefined;
     console.log(
       `[gateway] /agui ${aguiOn ? (aguiListener === undefined ? "关闭" : "就绪（同端口）") : "关闭（EXO_AGUI=0）"}`,
     );
     console.log(`[gateway] opencode 就绪：${opencode.url}`);
 
-    // opencode 子进程不关就会变成孤儿继续占端口，必须和 HTTP server 一起收。
+    // opencode 子进程不关就会变成孤儿继续占端口，必须和 HTTP server 一起收；
+    // mcpHost 生命周期归 gateway（startOpencode 不再关闭外部传入的 mcpHost），这里一并回收。
     installShutdown(server, () => {
       voiceServer.close();
       opencode.close();
+      if (mcpHost) void mcpHost.close();
     });
   } catch (error) {
     startupError = error instanceof Error ? error.message : String(error);
     aguiReason = startupError;
     console.error(
-      `[gateway] opencode 未就绪，/api/* 返回 503（/bridge 与静态页不受影响）：${startupError}`,
+      `[gateway] opencode 未就绪，对话类 /api/* 返回 503（/api/voice/*、/bridge 与静态页不受影响）：${startupError}`,
     );
     installShutdown(server, () => {
       voiceServer.close();

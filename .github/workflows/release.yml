@@ -46,6 +46,15 @@ jobs:
           $ocBin = Join-Path $ocPrefix "node_modules\opencode-ai\bin"
           pwsh -File tools\pack-offline.ps1 -SkipBuild -OpenCodeBinDir $ocBin -OutRoot dist-offline
 
+      - name: Smoke test offline package
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dist-offline\exoskeleton-demo-*.zip |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+          if (-not $zip) { throw "dist-offline 下没有离线 zip" }
+          pwsh -File tools\smoke-offline.ps1 -Zip $zip.FullName -TimeoutSec 120
+
       - name: Create GitHub Release
         shell: pwsh
         env:

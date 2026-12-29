@@ -87,4 +87,18 @@ describe("searchCapabilities", () => {
       "camera_zoom_in",
     ]);
   });
+
+  it("飞行同义词：确认飞行到武汉。命中 camera_fly_to", () => {
+    const entries: SearchEntry[] = [
+      cap("camera_fly_to", "相机飞行到目标", "camera", {
+        description: "把相机飞到指定地点并保持俯视高度，带过渡动画。",
+        whenToUse: "用户说去某地、定位到某个位置或飞到某个坐标时使用。",
+      }),
+      cap("camera_fly_along_line", "沿线飞行", "camera", {
+        description: "让相机沿一条折线匀速飞行：始终锁在航线上、机头朝向航线前方。",
+        whenToUse: "用户说沿线飞行、沿这条路线飞一遍时使用。",
+      }),
+    ];
+    expect(ids(searchCapabilities(entries, "确认飞行到武汉。"))).toContain("camera_fly_to");
+  });
 });

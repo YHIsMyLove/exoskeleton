@@ -18,8 +18,6 @@
   --accent: #f5b14c;
   --accent-ink: #10202a;
   --accent-soft: rgb(245 177 76 / 12%);
-  --map: #5cc8f2;
-  --map-soft: rgb(92 200 242 / 12%);
   --cesium: #b597ff;
   --cesium-soft: rgb(181 151 255 / 12%);
   --ok: #5fd38d;
@@ -131,41 +129,6 @@ body {
   text-overflow: ellipsis;
 }
 
-.modes {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  margin: 0 auto;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-
-.modes button {
-  padding: 6px 14px;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 550;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 7px;
-  transition:
-    color 0.15s ease,
-    background-color 0.15s ease;
-}
-
-.modes button:hover {
-  color: var(--text);
-}
-
-.modes button.active {
-  color: var(--accent-ink);
-  background: var(--accent);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 25%);
-}
-
 .statuses {
   display: flex;
   gap: 8px;
@@ -221,24 +184,11 @@ body {
   position: relative;
   display: grid;
   flex: 1;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 1px;
   min-width: 0;
   min-height: 0;
   background: var(--line);
-}
-
-.maps[data-mode="2d"] {
-  grid-template-columns: 1fr;
-}
-
-.maps[data-mode="3d"] {
-  grid-template-columns: 1fr;
-}
-
-.maps[data-mode="2d"] .pane-3d,
-.maps[data-mode="3d"] .pane-2d {
-  display: none;
 }
 
 .map-pane {
@@ -280,74 +230,9 @@ body {
   border-radius: 50%;
 }
 
-.pane-dot--2d {
-  background: var(--map);
-  box-shadow: 0 0 8px var(--map);
-}
-
 .pane-dot--3d {
   background: var(--cesium);
   box-shadow: 0 0 8px var(--cesium);
-}
-
-/* OpenLayers 默认控件改成同色系 */
-.map .ol-control {
-  padding: 2px;
-  background: rgb(10 17 23 / 72%);
-  border-radius: 8px;
-}
-
-.map .ol-control button {
-  width: 28px;
-  height: 28px;
-  margin: 2px;
-  color: var(--text);
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.map .ol-control button:hover,
-.map .ol-control button:focus {
-  background: var(--elevated);
-  border-color: var(--line-strong);
-}
-
-.map .ol-zoom {
-  top: 12px;
-  left: 12px;
-}
-
-.map .ol-attribution {
-  right: 8px;
-  bottom: 8px;
-  max-width: calc(100% - 16px);
-  background: rgb(10 17 23 / 76%);
-  border-radius: 8px;
-}
-
-.map .ol-attribution ul {
-  margin: 0;
-  padding: 0 4px;
-  color: var(--muted);
-  font-size: 10px;
-  text-shadow: none;
-}
-
-.map .ol-attribution a {
-  color: var(--muted);
-}
-
-.map .ol-attribution button {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
 }
 
 /* ---------- 侧栏 ---------- */
@@ -436,11 +321,6 @@ body {
   font: 600 10px / 1 var(--font-mono);
   letter-spacing: 0.04em;
   border-radius: 5px;
-}
-
-.chip-tag--2d {
-  color: var(--map);
-  background: var(--map-soft);
 }
 
 .chip-tag--3d {
@@ -539,10 +419,6 @@ body {
   word-break: break-word;
 }
 
-.log-row--map {
-  border-left-color: var(--map);
-}
-
 .log-row--cesium {
   border-left-color: var(--cesium);
 }
@@ -599,16 +475,6 @@ body {
     padding: 10px 12px;
   }
 
-  .modes {
-    order: 3;
-    width: 100%;
-    margin: 0;
-  }
-
-  .modes button {
-    flex: 1;
-  }
-
   .statuses {
     margin-left: auto;
   }
@@ -619,14 +485,7 @@ body {
 
   .maps {
     flex: none;
-    grid-template-rows: 1fr 1fr;
     grid-template-columns: 1fr;
-    min-height: 72vh;
-  }
-
-  .maps[data-mode="2d"],
-  .maps[data-mode="3d"] {
-    grid-template-rows: 1fr;
     min-height: 60vh;
   }
 
@@ -642,7 +501,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .modes button,
   .chip,
   .link-btn {
     transition: none;

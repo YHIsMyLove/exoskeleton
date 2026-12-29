@@ -15,6 +15,20 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
+# 离线包必须内置的 workspace 包：与 gateway / map-chat-server 运行时的 dist import 保持一致。
+# 漏掉 voice-core / voice-qwen 会导致离线启动 ERR_MODULE_NOT_FOUND（/voice 与旧 /api/voice/* 都依赖它们）；
+# tianditu-mcp 是可选聚合 MCP（EXO_MCP_AGGREGATE_CONFIG 指向 mcp-aggregate.example.json 时用到）。
+$WorkspacePackages = @(
+  "capability-core",
+  "capability-mcp",
+  "capability-spec",
+  "agent-server",
+  "voice-core",
+  "voice-qwen",
+  "voice-runtime",
+  "tianditu-mcp"
+)
+
 # ---- 前置：node / opencode / pnpm 都显式解析，找不到就给出可操作的提示 ----
 if (-not $NodeExe) {
   $nodeCmd = Get-Command node.exe -ErrorAction SilentlyContinue
@@ -71,6 +85,7 @@ if (-not $SkipBuild) {
 Write-Host "[2/8] 复制代码与页面（单端口 gateway 布局）"
 Copy-Item exo.config.json, .env.example, start.bat, README.md, LICENSE $Out -Recurse -Force
 Copy-Item docs\deployment.md (Join-Path $Out "部署说明.md") -Force
+Copy-Item tools\mcp-aggregate.example.json "$Out\mcp-aggregate.example.json" -Force
 New-Item -ItemType Directory -Force "$Out\tools" | Out-Null
 Copy-Item tools\start.mjs "$Out\tools\" -Force
 New-Item -ItemType Directory -Force `
@@ -79,12 +94,18 @@ Copy-Item apps\gateway\dist "$Out\apps\gateway\dist" -Recurse -Force
 Copy-Item apps\gateway\package.json "$Out\apps\gateway\"
 Copy-Item apps\map-chat-server\dist "$Out\apps\map-chat-server\dist" -Recurse -Force
 Copy-Item apps\map-chat-server\package.json "$Out\apps\map-chat-server\"
+# 外置系统提示词在 dist 之外，opencode 模块加载时即读取；漏拷会导致离线启动直接 ENOENT
+Copy-Item apps\map-chat-server\system-prompt.md "$Out\apps\map-chat-server\"
 Copy-Item apps\demo\capabilities "$Out\apps\demo\capabilities" -Recurse -Force
 Copy-Item apps\demo\dist "$Out\apps\demo\dist" -Recurse -Force
-foreach ($p in @("capability-core", "capability-mcp", "capability-spec", "agent-server")) {
+foreach ($p in $WorkspacePackages) {
   New-Item -ItemType Directory -Force "$Out\packages\$p" | Out-Null
   Copy-Item "packages\$p\package.json" "$Out\packages\$p\"
   Copy-Item "packages\$p\dist" "$Out\packages\$p\dist" -Recurse -Force
+  # 可选能力声明（如 tianditu-mcp）：聚合 MCP 用它生成中文目录与风险元数据
+  if (Test-Path "packages\$p\capabilities.json") {
+    Copy-Item "packages\$p\capabilities.json" "$Out\packages\$p\"
+  }
 }
 
 Write-Host "[3/8] 安装运行时依赖（hoisted，仅 dependencies）"
@@ -97,7 +118,11 @@ foreach ($pkgDir in @(
     "packages\capability-mcp",
     "packages\capability-core",
     "packages\capability-spec",
-    "packages\agent-server"
+    "packages\agent-server",
+    "packages\voice-core",
+    "packages\voice-qwen",
+    "packages\voice-runtime",
+    "packages\tianditu-mcp"
   )) {
   $pkg = Get-Content "$pkgDir\package.json" -Raw | ConvertFrom-Json
   if (-not $pkg.dependencies) { continue }
@@ -117,7 +142,7 @@ pnpm install --prod --node-linker=hoisted --ignore-scripts
 if ($LASTEXITCODE -ne 0) { throw "依赖安装失败" }
 Pop-Location
 New-Item -ItemType Directory -Force "$Out\node_modules\@exoskeleton" | Out-Null
-foreach ($p in @("capability-core", "capability-mcp", "capability-spec", "agent-server")) {
+foreach ($p in $WorkspacePackages) {
   Copy-Item "$Out\packages\$p" "$Out\node_modules\@exoskeleton\$p" -Recurse -Force
 }
 # gateway 的 dist 用包名导入 map-chat-server 的 ./app 与 ./opencode 子路径
@@ -128,19 +153,54 @@ $missing = @()
 foreach ($depName in $deps.Keys) {
   if (-not (Test-Path "$Out\node_modules\$depName")) { $missing += $depName }
 }
+foreach ($p in $WorkspacePackages) {
+  if (-not (Test-Path "$Out\node_modules\@exoskeleton\$p\dist")) { $missing += "@exoskeleton/$p" }
+}
+if (-not (Test-Path "$Out\node_modules\@exoskeleton\map-chat-server\dist")) { $missing += "@exoskeleton/map-chat-server" }
 if ($missing.Count -gt 0) { throw "离线包缺依赖：$($missing -join ', ')" }
 foreach ($required in @(
     "apps\gateway\dist\index.js",
+    "apps\map-chat-server\dist\index.js",
+    "apps\map-chat-server\system-prompt.md",
     "apps\demo\dist\index.html",
     "apps\demo\dist\cesium\Widgets\widgets.css",
     "packages\capability-core\dist\cli.js",
-    "node_modules\@exoskeleton\map-chat-server\dist\app.js"
+    "node_modules\@exoskeleton\map-chat-server\dist\app.js",
+    "node_modules\@exoskeleton\tianditu-mcp\dist\index.js",
+    "node_modules\@exoskeleton\tianditu-mcp\capabilities.json",
+    "node_modules\@modelcontextprotocol\sdk\package.json",
+    "mcp-aggregate.example.json"
   )) {
   if (-not (Test-Path (Join-Path $Out $required))) { throw "离线包缺构建产物：$required" }
 }
 
-Write-Host "[5/8] 生成能力 wiki（capabilities.json -> .cap-wiki）"
-& $NodeExe "$Out\packages\capability-core\dist\cli.js" --spec "$Out\apps\demo\capabilities\map\capabilities.json" --out "$Out\apps\map-chat-server\.cap-wiki"
+Write-Host "[5/8] 生成能力 wiki（registry.files -> .cap-wiki，与网关启动口径一致）"
+$wikiScript = @'
+import fs from "node:fs";
+import path from "node:path";
+const root = process.argv[1];
+const cfg = JSON.parse(fs.readFileSync(path.join(root, "exo.config.json"), "utf8"));
+const fileUrl = (p) => "file://" + p.replace(/\\/g, "/");
+const spec = await import(fileUrl(path.join(root, "node_modules/@exoskeleton/capability-spec/dist/index.js")));
+const core = await import(fileUrl(path.join(root, "node_modules/@exoskeleton/capability-core/dist/index.js")));
+const files = cfg.registry?.files ?? [];
+if (files.length === 0) throw new Error("exo.config.json 的 registry.files 为空");
+const descriptors = files.map((f) => {
+  const loaded = spec.loadDescriptor(path.join(root, f), {
+    sourceId: path.basename(path.dirname(f)),
+    sourceType: "frontend",
+    origin: f,
+  });
+  if (!loaded.ok) throw new Error(f + ": " + loaded.errors.join("; "));
+  return loaded.descriptor;
+});
+const merged = core.mergeDescriptors(descriptors);
+if (!merged.ok) throw new Error(merged.errors.join("; "));
+const out = path.join(root, cfg.capabilities?.wikiDir || "apps/map-chat-server/.cap-wiki");
+const result = await core.generateFromRegistry(merged.registry, out);
+console.log("生成 " + result.domainCount + " 个域 / " + result.capabilityCount + " 个能力 → " + out);
+'@
+& $NodeExe --input-type=module -e $wikiScript $Out
 if ($LASTEXITCODE -ne 0) { throw "能力 wiki 生成失败" }
 
 Write-Host "[6/8] 内置 Node 与 opencode $OpenCodeVersion"

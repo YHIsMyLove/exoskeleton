@@ -147,7 +147,7 @@ export function checkCapabilities(input: CheckInput): Issue[] {
         file: input.frontend.file,
         id,
         kind: "frontend-missing",
-        message: "前端未注册该能力（window.exoMap / hello）",
+        message: "前端未注册该能力（接口实现 / hello 自报）",
       });
     }
   }

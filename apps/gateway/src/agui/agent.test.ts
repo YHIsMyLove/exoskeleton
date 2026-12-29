@@ -12,7 +12,7 @@ import type {
 } from "@exoskeleton/capability-mcp";
 import { createToolRuntime } from "@exoskeleton/capability-mcp";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AguiClient } from "./agent.js";
+import { type AguiClient, composeTurnUserText, ExoAgent, isShortFollowUp } from "./agent.js";
 import { type AguiListener, createAguiListener, handleAguiRoute, isAguiPath } from "./mount.js";
 
 const SESSION_ID = "ses_agui_1";
@@ -55,13 +55,39 @@ function createHarness(): Harness {
   return { runtime, records, bridgeCalls };
 }
 
-/** 假 opencode：promptAsync 时真调一次 runtime.call 拿到 NEEDS_CONFIRM，再把事件推给流。 */
-function createFakeClient(runtime: ToolRuntime): AguiClient {
+/** 假 opencode：首轮真调一次 runtime.call 拿到 NEEDS_CONFIRM；审批回执汇报轮只回文本不再调工具。 */
+function createFakeClient(runtime: ToolRuntime): {
+  client: AguiClient;
+  promptCalls: Array<{ sessionID?: string; text: string }>;
+} {
   let buffered: unknown[] = [];
-  return {
+  const promptCalls: Array<{ sessionID?: string; text: string }> = [];
+  const client: AguiClient = {
     session: {
       create: () => Promise.resolve({ data: { id: SESSION_ID } }),
-      promptAsync: async () => {
+      promptAsync: async (input) => {
+        const req = input as {
+          path?: { id?: string };
+          body?: { parts?: Array<{ text?: string }> };
+        };
+        const text = req.body?.parts?.[0]?.text ?? "";
+        promptCalls.push({ sessionID: req.path?.id, text });
+        if (text.startsWith("[系统审批回执")) {
+          buffered = [
+            {
+              type: "message.part.delta",
+              properties: {
+                sessionID: SESSION_ID,
+                messageID: "msg-summary",
+                partID: "p-sum",
+                field: "text",
+                delta: "已为你放大地图。",
+              },
+            },
+            { type: "session.idle", properties: { sessionID: SESSION_ID } },
+          ];
+          return {};
+        }
         const reply = await runtime.call({ id: "zoom_in", params: { delta: 2 } });
         const output = reply.content
           .map((part) => (part.type === "text" ? part.text : ""))
@@ -109,6 +135,7 @@ function createFakeClient(runtime: ToolRuntime): AguiClient {
         }),
     },
   };
+  return { client, promptCalls };
 }
 
 async function readSse(response: Response): Promise<BaseEvent[]> {
@@ -171,15 +198,20 @@ afterEach(async () => {
   servers = [];
 });
 
-async function startHarness(): Promise<{ harness: Harness; server: TestServer }> {
+async function startHarness(): Promise<{
+  harness: Harness;
+  server: TestServer;
+  promptCalls: Array<{ sessionID?: string; text: string }>;
+}> {
   const harness = createHarness();
+  const fake = createFakeClient(harness.runtime);
   const listener = createAguiListener({
-    client: createFakeClient(harness.runtime),
+    client: fake.client,
     runtime: harness.runtime,
   });
   const server = await startServer(listener);
   servers.push(server);
-  return { harness, server };
+  return { harness, server, promptCalls: fake.promptCalls };
 }
 
 async function runOnce(server: TestServer, body: unknown): Promise<BaseEvent[]> {
@@ -192,9 +224,46 @@ async function runOnce(server: TestServer, body: unknown): Promise<BaseEvent[]> 
   return readSse(response);
 }
 
+describe("确认语继承上一任务上下文", () => {
+  const T = 1_000_000;
+
+  it("短确认/标点识别：只认纯确认语与标点，新任务句子不继承", () => {
+    expect(isShortFollowUp("。")).toBe(true);
+    expect(isShortFollowUp("嗯。")).toBe(true);
+    expect(isShortFollowUp("确认，确认。")).toBe(true);
+    expect(isShortFollowUp("好的，确认。")).toBe(true);
+    expect(isShortFollowUp("确认飞行到武汉。")).toBe(false);
+    expect(isShortFollowUp("帮我飞到北京")).toBe(false);
+  });
+
+  it("5 分钟内继承上一条任务文本；超时或无上一条则原样返回", () => {
+    const prev = { text: "先帮我定位到武汉。", at: T };
+    expect(composeTurnUserText(prev, "。", T + 1000)).toBe("先帮我定位到武汉。 。");
+    expect(composeTurnUserText(prev, "确认，确认。", T + 1000)).toContain("先帮我定位到武汉。");
+    expect(composeTurnUserText(prev, "嗯。", T + 6 * 60_000)).toBe("嗯。");
+    expect(composeTurnUserText(undefined, "。", T)).toBe("。");
+  });
+
+  it("同一线程接着说「。」「嗯。」仍继承上一条任务的写能力允许集", async () => {
+    const { server } = await startHarness();
+    const first = await runOnce(server, runBody("1"));
+    expect((first.at(-1) as { outcome?: { type?: string } })?.outcome?.type).toBe("interrupt");
+    const second = await runOnce(server, {
+      ...runBody("2"),
+      messages: [{ id: "m2", role: "user", content: "。" }],
+    });
+    expect((second.at(-1) as { outcome?: { type?: string } })?.outcome?.type).toBe("interrupt");
+    const third = await runOnce(server, {
+      ...runBody("3"),
+      messages: [{ id: "m3", role: "user", content: "嗯。" }],
+    });
+    expect((third.at(-1) as { outcome?: { type?: string } })?.outcome?.type).toBe("interrupt");
+  });
+});
+
 describe("M4 /agui 审批闭环", () => {
-  it("interrupt → 批准 → 继续执行，审计留 approved + threadId", async () => {
-    const { harness, server } = await startHarness();
+  it("interrupt → 批准 → 结果回写同一模型会话并汇报，审计留 approved + threadId", async () => {
+    const { harness, server, promptCalls } = await startHarness();
     try {
       const first = await runOnce(server, runBody());
       expect(first[0]?.type).toBe("RUN_STARTED");
@@ -206,18 +275,48 @@ describe("M4 /agui 审批闭环", () => {
         ...runBody("2"),
         resume: [{ interruptId: token, status: "resolved", payload: {} }],
       });
-      expect(resumed.at(-1)?.type).toBe("RUN_FINISHED");
+      expect(resumed.at(-1)).toMatchObject({
+        type: "RUN_FINISHED",
+        outcome: { type: "success" },
+      });
       const result = resumed.find((event) => event.type === "TOOL_CALL_RESULT") as
         | { content?: string; toolCallId?: string }
         | undefined;
       expect(result?.toolCallId).toBe("call-1");
       expect(result?.content).toContain("ok: zoom_in");
 
+      // 模型总结与 opencode 会话历史同步：第二轮 prompt 带着真实执行结果回到同一 sessionID
+      expect(promptCalls).toHaveLength(2);
+      expect(promptCalls[1]?.sessionID).toBe(SESSION_ID);
+      expect(promptCalls[1]?.text).toContain("ok: zoom_in");
+      const summaryText = resumed
+        .filter((event) => event.type === "TEXT_MESSAGE_CONTENT")
+        .map((event) => (event as { delta?: string }).delta ?? "")
+        .join("");
+      expect(summaryText).toBe("已为你放大地图。");
+
       expect(harness.bridgeCalls).toEqual([{ id: "zoom_in", params: { delta: 2 } }]);
       const approved = harness.records.find((record) => record.decision === "approved");
       expect(approved?.operation).toBe("zoom_in");
       expect(approved?.threadId).toBe("thread-1");
       expect(approved?.actor).toEqual({ kind: "user", id: "user:thread-1" });
+    } finally {
+      harness.runtime.close();
+    }
+  });
+
+  it("payload.auto=true 时审计 actor 标记 :auto 且摘要写明自动确认", async () => {
+    const { harness, server } = await startHarness();
+    try {
+      const first = await runOnce(server, runBody());
+      const token = interruptIdOf(first);
+      await runOnce(server, {
+        ...runBody("auto"),
+        resume: [{ interruptId: token, status: "resolved", payload: { auto: true } }],
+      });
+      const approved = harness.records.find((record) => record.decision === "approved");
+      expect(approved?.actor).toEqual({ kind: "user", id: "user:thread-1:auto" });
+      expect(approved?.result.summary).toContain("自动确认");
     } finally {
       harness.runtime.close();
     }
@@ -316,8 +415,7 @@ describe("M4 /agui 停止与同 thread 立即重发", () => {
       expect(firstChunk?.value?.byteLength ?? 0).toBeGreaterThan(0);
       await vi.waitFor(() => expect(promptCalls).toBe(1));
 
-      await reader?.cancel().catch(() => undefined);
-      controller.abort();
+      // 客户端连接保持不断开，仅靠 /stop 路由中止当前 run（验证不依赖断连兜底）
       const stopResponse = await fetch(`${server.base}/agui/agent/exo/stop/thread-1`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -326,6 +424,8 @@ describe("M4 /agui 停止与同 thread 立即重发", () => {
       expect(stopResponse.status).toBe(200);
       expect(await stopResponse.json()).toMatchObject({ stopped: true });
       expect(abortedSessions).toContain(sessionID);
+      await reader?.cancel().catch(() => undefined);
+      controller.abort();
 
       streamMode = "finish";
       const events = await runOnce(server, runBody("next"));
@@ -337,5 +437,151 @@ describe("M4 /agui 停止与同 thread 立即重发", () => {
     } finally {
       await server.close();
     }
+  });
+});
+
+describe("ExoAgent 最新优先单活跃运行（跨 clone 共享）", () => {
+  const localRun = (agent: ExoAgent, threadId: string): Promise<BaseEvent[]> =>
+    new Promise((resolve, reject) => {
+      const events: BaseEvent[] = [];
+      agent
+        .clone()
+        .run({
+          threadId,
+          runId: `run-${threadId}`,
+          state: {},
+          messages: [{ id: `m-${threadId}`, role: "user", content: "查一下" }],
+          tools: [],
+          context: [],
+          forwardedProps: {},
+        })
+        .subscribe({
+          next: (e) => events.push(e),
+          error: reject,
+          complete: () => resolve(events),
+        });
+    });
+
+  it("新 run 直接顶掉旧 run，不排队；旧 run 被中止，最新 run 立即执行", async () => {
+    const startedPrompts: string[] = [];
+    const abortedSessions: string[] = [];
+    let lastPromptSession = "";
+    let nextSession = 0;
+    const hanging = new Set(["ses-1"]);
+
+    const client: AguiClient = {
+      session: {
+        create: () => {
+          nextSession += 1;
+          return Promise.resolve({ data: { id: `ses-${nextSession}` } });
+        },
+        promptAsync: (input) => {
+          const req = input as { path?: { id?: string } };
+          lastPromptSession = req.path?.id ?? "ses-1";
+          startedPrompts.push(lastPromptSession);
+          return Promise.resolve({});
+        },
+        abort: (input: unknown) => {
+          const id = (input as { path?: { id?: string } } | undefined)?.path?.id;
+          if (id) abortedSessions.push(id);
+          return Promise.resolve({});
+        },
+      },
+      event: {
+        subscribe: () =>
+          Promise.resolve({
+            stream: (async function* () {
+              const sid = lastPromptSession;
+              if (hanging.has(sid)) {
+                yield {
+                  type: "message.part.delta",
+                  properties: {
+                    sessionID: sid,
+                    messageID: "msg-hang",
+                    partID: "p-hang",
+                    field: "text",
+                    delta: "开始",
+                  },
+                };
+                await new Promise(() => {});
+              }
+              yield { type: "session.idle", properties: { sessionID: sid } };
+            })(),
+          }),
+      },
+    };
+    const agent = new ExoAgent({
+      client,
+      model: { providerID: "p", modelID: "m" },
+      buildSystemPrompt: () => "sys",
+      turnContextFile: "",
+    });
+
+    const p1 = localRun(agent, "t-A");
+    await vi.waitFor(() => expect(startedPrompts).toEqual(["ses-1"]));
+    const p2 = localRun(agent, "t-B");
+    await vi.waitFor(() => expect(startedPrompts).toEqual(["ses-1", "ses-2"]), {
+      timeout: 2000,
+    });
+    expect(abortedSessions).toContain("ses-1");
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.at(-1)?.type).not.toBe("RUN_FINISHED");
+    expect(r2.at(-1)?.type).toBe("RUN_FINISHED");
+  });
+
+  it("stop/abortRun 在其他 clone 上调用也能中止正在执行的 run", async () => {
+    let aborted = 0;
+    let started = false;
+    const client: AguiClient = {
+      session: {
+        create: () => Promise.resolve({ data: { id: "ses-abort" } }),
+        promptAsync: () => {
+          started = true;
+          return Promise.resolve({});
+        },
+        abort: () => {
+          aborted += 1;
+          return Promise.resolve({});
+        },
+      },
+      event: {
+        subscribe: () =>
+          Promise.resolve({
+            stream: (async function* () {
+              yield {
+                type: "message.part.delta",
+                properties: {
+                  sessionID: "ses-abort",
+                  messageID: "msg-1",
+                  partID: "p-1",
+                  field: "text",
+                  delta: "开始",
+                },
+              };
+              await new Promise(() => {});
+            })(),
+          }),
+      },
+    };
+    const agent = new ExoAgent({
+      client,
+      model: { providerID: "p", modelID: "m" },
+      buildSystemPrompt: () => "sys",
+      turnContextFile: "",
+    });
+
+    const p = localRun(agent, "t-stop");
+    await vi.waitFor(() => expect(started).toBe(true));
+    agent.clone().abortRun();
+    const events = await Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        const timer = setTimeout(() => reject(new Error("abortRun 未中止 run")), 2000);
+        timer.unref?.();
+      }),
+    ]);
+    expect(aborted).toBeGreaterThanOrEqual(1);
+    expect(events.at(-1)?.type).not.toBe("RUN_FINISHED");
   });
 });

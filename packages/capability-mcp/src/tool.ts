@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { searchCapabilities } from "@exoskeleton/capability-core";
@@ -92,20 +93,21 @@ interface TurnAllowance {
 }
 
 /**
- * 本轮允许集：用户原话命中几条就只放行几条。
- * 零命中时**不清空**白名单，退化为只读全集——否则用户换个说法就整个地图都调不动。
+ * 本轮允许集：写能力只放行用户原话命中的；只读能力始终并入（辅助查询如地理编码、
+ * 读视角不会改页面状态，且零命中时本来就退化为只读全集，不能因命中写能力反而把辅助只读拦掉）。
  */
 function allowanceFor(index: CapabilityIndex, userText: string): TurnAllowance {
   const entries = [...index.byId.values()];
   warnUnknownKinds(entries);
+  const readonlyIds = entries.filter(isReadonly).map((entry) => entry.id);
   const hits = searchCapabilities(entries, userText);
   if (hits.length > 0) {
-    return { ids: new Set(hits.map((hit) => hit.id)), readonlyFallback: false };
+    return {
+      ids: new Set([...hits.map((hit) => hit.id), ...readonlyIds]),
+      readonlyFallback: false,
+    };
   }
-  return {
-    ids: new Set(entries.filter(isReadonly).map((entry) => entry.id)),
-    readonlyFallback: true,
-  };
+  return { ids: new Set(readonlyIds), readonlyFallback: true };
 }
 
 /** 缺参由 index 的 required 字段判定。 */
@@ -150,12 +152,16 @@ interface PendingConfirm {
   paramsHash: string;
   expiresAt: number;
   bridge: Bridge;
+  /** 签发时的会话归属：确认执行时沿用它做限流/审计兜底，不读后续被覆盖的全局值。 */
+  sessionId: string;
+  threadId?: string;
 }
 
-const DEFAULT_CONFIRM_TTL_MS = 8000; // 与 /app 的 8s 一致
+/** 人工确认 token 默认有效期：留够阅读与点击时间（原 8s 常来不及点就过期）。 */
+const DEFAULT_CONFIRM_TTL_MS = 120_000;
 const DEFAULT_CONFIRM_SWEEP_MS = 30_000;
-/** 单能力每分钟默认配额；0 = 不限（测试/特殊部署可关）。 */
-const DEFAULT_RATE_LIMIT_PER_MIN = 120;
+/** 单能力每分钟默认配额；默认 0 = 关闭（默认只跑会话级限流），显式设置 EXO_RATE_LIMIT_PER_MIN 才开启。 */
+const DEFAULT_RATE_LIMIT_PER_MIN = 0;
 
 /** 每次现读 env：TTL / 清理周期是运维/测试旋钮，进程起来后也允许改。 */
 function readPositiveMs(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -246,6 +252,8 @@ export interface ConfirmOptions {
   receipt?: string;
   /** AG-UI 线程 id；审计按 threadId 检索时使用，MCP 直连可缺省。 */
   threadId?: string;
+  /** true 表示前端「跳过确认」自动触发；审计 actor 追加 :auto 且摘要注明，与人点区分。 */
+  auto?: boolean;
 }
 
 /** 运行时构造选项：测试注入审计 sink / 限流时钟。 */
@@ -254,9 +262,18 @@ export interface ToolRuntimeOptions {
   now?: () => number;
 }
 
+/** 工具运行时单次调用的隔离上下文（经 AsyncLocalStorage 传递，不跨并发请求共享可变变量）。 */
+export interface RuntimeTurnContext {
+  userText?: string;
+  sessionId?: string;
+  threadId?: string;
+  source?: "mcp" | "confirm";
+}
+
 /**
- * 工具运行时：一个实例一份状态（本轮用户原话 + 待确认表），多实例并存互不影响。
- * 模型永远无法自行完成确认：它只能填 id/params，token 由服务端签发、只能经 runConfirmed 兑换。
+ * 工具运行时：一个实例一份待确认表；轮次上下文默认按调用链隔离。
+ * 直接顺序调用 setTurnContext/setSession 仍写实例兜底值（兼容旧用法），
+ * 并发宿主请用 `runWithContext(ctx, () => runtime.call(...))` 或宿主的单活跃 run 闸门。
  */
 export interface ToolRuntime {
   /** 本轮用户原话。白名单唯一来源；模型只能填工具参数，写不到这里。 */
@@ -265,6 +282,8 @@ export interface ToolRuntime {
   setSession(sessionId: string): void;
   /** AG-UI 线程 id：只用于审计（按 threadId 检索），不参与任何放行判定。 */
   setThreadId(threadId: string): void;
+  /** 在隔离上下文里执行一段调用（内部所有 call/runConfirmed 继承该上下文）。 */
+  runWithContext<T>(ctx: RuntimeTurnContext, fn: () => Promise<T>): Promise<T>;
   /** 用户确认后由服务端调用：存在、未过期、未使用、paramsHash 一致、破坏性回执一致才下发页面。 */
   runConfirmed(
     token: string,
@@ -309,19 +328,33 @@ async function safeDispatch(
   }
 }
 
+interface ResolvedTurnScope {
+  userText: string;
+  sessionId: string;
+  threadId: string;
+  source: "mcp" | "confirm";
+  startedAt: number;
+}
+
 export function createToolRuntime(
   bridge: Bridge,
   index: CapabilityIndex | undefined,
   env: NodeJS.ProcessEnv = process.env,
   options: ToolRuntimeOptions = {},
 ): ToolRuntime {
-  let userText = "";
-  let sessionId = "";
-  /** AG-UI 线程 id：只进审计，不参与放行；由宿主在每轮 run 前设置。 */
-  let threadId = "";
+  /** 顺序调用 set* 的实例兜底值；并发调用通过 ALS 快照隔离，不读写这里的引用。 */
+  const fallbackScope: ResolvedTurnScope = {
+    userText: "",
+    sessionId: "",
+    threadId: "",
+    source: "mcp",
+    startedAt: Date.now(),
+  };
+  const als = new AsyncLocalStorage<ResolvedTurnScope>();
+  const currentScope = (): ResolvedTurnScope => als.getStore() ?? fallbackScope;
   const pending = new Map<string, PendingConfirm>();
-  // 两套限流并存：main 线按会话（EXO_RATE_LIMIT_PER_MINUTE，默认 60），
-  // B 分支按能力 id（EXO_RATE_LIMIT_PER_MIN，默认 120）。两套契约各有测试覆盖。
+  // 两套限流并存：默认只启用会话级（EXO_RATE_LIMIT_PER_MINUTE，默认 60）；
+  // 能力级（EXO_RATE_LIMIT_PER_MIN）默认关闭（0），显式配置才开启，两套契约各有测试覆盖。
   const sessionRateLimit = readPositiveInt(
     env,
     "EXO_RATE_LIMIT_PER_MINUTE",
@@ -368,9 +401,7 @@ export function createToolRuntime(
   }, confirmSweepMs(env));
   sweeper.unref();
 
-  let currentSource: "mcp" | "confirm" = "mcp";
-  let currentStartedAt = Date.now();
-  const elapsedMs = (): number => Math.max(0, Date.now() - currentStartedAt);
+  const elapsedMs = (): number => Math.max(0, Date.now() - currentScope().startedAt);
   const approvalIdOf = (token: string): string =>
     `sha256:${createHash("sha256").update(token).digest("hex")}`;
 
@@ -379,11 +410,12 @@ export function createToolRuntime(
    * read 审计失败只告警；EXO_AUDIT_FAIL_OPEN=1 时所有等级都继续（紧急恢复用）。
    */
   const emitAudit = (fields: AuditRecordFields): boolean => {
-    const effectiveThread = fields.threadId ?? (threadId === "" ? undefined : threadId);
+    const scope = currentScope();
+    const effectiveThread = fields.threadId ?? (scope.threadId === "" ? undefined : scope.threadId);
     const record = createAuditRecord({
       ...fields,
       ...(effectiveThread === undefined ? {} : { threadId: effectiveThread }),
-      source: fields.source ?? currentSource,
+      source: fields.source ?? scope.source,
       result: { durationMs: elapsedMs(), ...fields.result },
     });
     try {
@@ -470,6 +502,7 @@ export function createToolRuntime(
       expiresAt: now + confirmTtlMs(env),
       ...(receipt === undefined ? {} : { receipt }),
     };
+    const scope = currentScope();
     pending.set(payload.confirmToken, {
       id: entry.id,
       level,
@@ -477,6 +510,8 @@ export function createToolRuntime(
       paramsHash: payload.paramsHash,
       expiresAt: payload.expiresAt,
       bridge,
+      sessionId: scope.sessionId,
+      ...(scope.threadId === "" ? {} : { threadId: scope.threadId }),
     });
     const written = emitAudit({
       actor: { kind: "policy" },
@@ -504,13 +539,17 @@ export function createToolRuntime(
     params: Record<string, unknown> = {},
     opts: ConfirmOptions = {},
   ): Promise<CallToolResult> => {
-    const actor: AuditActor = { kind: "user", id: opts.actor ?? "user" };
+    const actor: AuditActor = {
+      kind: "user",
+      id: opts.auto ? `${opts.actor ?? "user"}:auto` : (opts.actor ?? "user"),
+    };
     const found = pending.get(token);
     // 一次性：先作废再校验，猜错 / 重放都不给第二次机会
     if (found) pending.delete(token);
     const operation = found?.id ?? "";
     const level: ExposureLevel = found?.level ?? "write";
     const approvalId = found === undefined ? undefined : approvalIdOf(token);
+    const auditThreadId = opts.threadId ?? found?.threadId;
     /** 拒绝/过期/参数不符都留痕；写不成审计时 fail-closed。 */
     const rejected = (
       code: ToolErrorCode,
@@ -525,7 +564,7 @@ export function createToolRuntime(
         input: { params },
         result: { ok: false, code, summary: detail },
         ...(approvalId === undefined ? {} : { approvalId }),
-        ...(opts.threadId === undefined ? {} : { threadId: opts.threadId }),
+        ...(auditThreadId === undefined ? {} : { threadId: auditThreadId }),
       });
       return written ? toolError(code, detail) : auditUnavailable();
     };
@@ -544,25 +583,44 @@ export function createToolRuntime(
       operation: found.id,
       level,
       input: { params },
-      result: { ok: false, code: "EXECUTING", summary: "用户已确认，开始执行" },
+      result: {
+        ok: false,
+        code: "EXECUTING",
+        summary: opts.auto ? "自动确认（跳过确认模式），开始执行" : "用户已确认，开始执行",
+      },
       ...(approvalId === undefined ? {} : { approvalId }),
-      ...(opts.threadId === undefined ? {} : { threadId: opts.threadId }),
+      ...(auditThreadId === undefined ? {} : { threadId: auditThreadId }),
     });
     if (!approved) return auditUnavailable();
     const reply = await safeDispatch(found.bridge, found.id, params);
-    auditReply(actor, "approved", found.id, params, level, reply, approvalId);
+    // 审计会话归属跟随 token 签发时的 sessionId，不随其他并发会话漂移
+    als.run(
+      {
+        ...currentScope(),
+        sessionId: found.sessionId || currentScope().sessionId,
+        ...(auditThreadId === undefined ? {} : { threadId: auditThreadId }),
+      },
+      () => auditReply(actor, "approved", found.id, params, level, reply, approvalId),
+    );
     return reply;
   };
 
-  /** 审计由 runConfirmedInner 内部各决策点记录，这里只切入口标识与计时。 */
+  /** 审计由 runConfirmedInner 内部各决策点记录，这里只切入口标识与计时（ALS 隔离）。 */
   const runConfirmed = async (
     token: string,
     params: Record<string, unknown> = {},
     opts: ConfirmOptions = {},
   ): Promise<CallToolResult> => {
-    currentSource = "confirm";
-    currentStartedAt = Date.now();
-    return runConfirmedInner(token, params, opts);
+    const base = currentScope();
+    return als.run(
+      {
+        ...base,
+        source: "confirm",
+        startedAt: Date.now(),
+        ...(opts.threadId === undefined ? {} : { threadId: opts.threadId }),
+      },
+      () => runConfirmedInner(token, params, opts),
+    );
   };
 
   /**
@@ -573,8 +631,12 @@ export function createToolRuntime(
     const found = pending.get(token);
     if (found) pending.delete(token);
     const expired = found !== undefined && Date.now() > found.expiresAt;
+    const auditThreadId = opts.threadId ?? found?.threadId;
     return emitAudit({
-      actor: { kind: "user", id: opts.actor ?? "user" },
+      actor: {
+        kind: "user",
+        id: opts.auto ? `${opts.actor ?? "user"}:auto` : (opts.actor ?? "user"),
+      },
       decision: expired ? "expired" : "rejected",
       operation: found?.id ?? "",
       level: found?.level ?? "write",
@@ -582,10 +644,14 @@ export function createToolRuntime(
       result: {
         ok: false,
         code: expired ? "EXPIRED" : "REJECTED",
-        summary: expired ? "token 已过期，未执行" : "用户拒绝执行",
+        summary: expired
+          ? "token 已过期，未执行"
+          : opts.auto
+            ? "自动取消审批（跳过确认模式关闭/中断），未执行"
+            : "用户拒绝执行",
       },
       ...(found === undefined ? {} : { approvalId: approvalIdOf(token) }),
-      ...(opts.threadId === undefined ? {} : { threadId: opts.threadId }),
+      ...(auditThreadId === undefined ? {} : { threadId: auditThreadId }),
     });
   };
 
@@ -645,11 +711,11 @@ export function createToolRuntime(
       );
     }
 
-    // 本轮检索闸门：默认按用户原话限定可调 id。
-    // EXO_TURN_GATE=off 时只保留「id 必须存在于索引」+ 三级闸门，模糊指代交给模型
-    // （2026-11-26 真机：「加载西峰区倾斜」关键词检索为空，模型已正确 layer_tree→layer_load
-    //  却被只读兜底拦掉）。
-    if ((env.EXO_TURN_GATE ?? "search") !== "off") {
+    // 默认放开：只保留「id 必须存在于索引」+ 三级闸门（只读直通、写需确认、破坏性要回执）。
+    // 关键词检索闸门过于脆弱（「连线/画出来」检索不到 geometry_load 就整类写能力被拦），
+    // 仅严格部署显式设置 EXO_TURN_GATE=search 时才启用本轮原话白名单。
+    if ((env.EXO_TURN_GATE ?? "").trim().toLowerCase() === "search") {
+      const userText = currentScope().userText;
       const allowance = allowanceFor(index, userText || readTurnFile());
       if (!allowance.ids.has(id)) {
         return deny(
@@ -708,7 +774,7 @@ export function createToolRuntime(
 
     // 能力级限流先于签发 token：写操作也不能靠刷请求堆 pending 表
     // 桶键带调用方（会话/来源）：同一能力被不同会话使用时互不挤占
-    if (!capabilityLimiter.take(`${sessionId || "source:mcp"}:${id}`)) {
+    if (!capabilityLimiter.take(`${currentScope().sessionId || "source:mcp"}:${id}`)) {
       return deny(
         id,
         params,
@@ -728,9 +794,8 @@ export function createToolRuntime(
     }
     return issueConfirm(entry, params, level);
   };
-  const call = async (args: Record<string, unknown>): Promise<CallToolResult> => {
-    currentSource = "mcp";
-    currentStartedAt = Date.now();
+  const runCall = async (args: Record<string, unknown>): Promise<CallToolResult> => {
+    const sessionId = currentScope().sessionId;
     const id = typeof args.id === "string" ? args.id.trim() : "";
     const params = readParams(args.params) ?? {};
     // 每会话每分钟上限；拿不到会话就按来源兜底，避免所有匿名调用共用一个桶
@@ -754,17 +819,35 @@ export function createToolRuntime(
     return callInner(args);
   };
 
+  const call = (args: Record<string, unknown>): Promise<CallToolResult> => {
+    const base = currentScope();
+    return als.run({ ...base, source: "mcp", startedAt: Date.now() }, () => runCall(args));
+  };
+
   return {
     setTurnContext: (text) => {
-      userText = text;
+      fallbackScope.userText = text;
     },
     setSession: (id) => {
-      sessionId = id.trim();
+      fallbackScope.sessionId = id.trim();
       // 每轮入口都会先 setSession：旧 SSE 借此清掉上一轮 AG-UI 的 threadId，审计不串线
-      threadId = "";
+      fallbackScope.threadId = "";
     },
     setThreadId: (id) => {
-      threadId = id.trim();
+      fallbackScope.threadId = id.trim();
+    },
+    runWithContext: (ctx, fn) => {
+      const base = currentScope();
+      return als.run(
+        {
+          userText: ctx.userText ?? base.userText,
+          sessionId: ctx.sessionId ?? base.sessionId,
+          threadId: ctx.threadId ?? base.threadId,
+          source: ctx.source ?? base.source,
+          startedAt: Date.now(),
+        },
+        fn,
+      );
     },
     runConfirmed,
     rejectConfirmed,

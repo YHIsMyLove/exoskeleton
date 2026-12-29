@@ -23,15 +23,12 @@
     "port": 8099
   },
   "capabilities": {
-    "specFile": "apps/demo/capabilities/map/capabilities.json",
+    "specFile": "apps/demo/capabilities/cesium/capabilities.json",
     "wikiDir": "apps/map-chat-server/.cap-wiki"
   },
   "registry": {
     "mode": "descriptor",
-    "files": [
-      "apps/demo/capabilities/map/capabilities.json",
-      "apps/demo/capabilities/cesium/capabilities.json"
-    ],
+    "files": ["apps/demo/capabilities/cesium/capabilities.json"],
     "dirs": [],
     "reload": false
   },

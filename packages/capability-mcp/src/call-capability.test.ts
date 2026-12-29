@@ -427,6 +427,25 @@ describe("call_capability", () => {
     expect(received).toEqual([]);
   });
 
+  it("默认不启用本轮检索闸门：未命中的通用写能力也可调用并走确认", async () => {
+    const index = indexOf([
+      {
+        id: "geometry_load",
+        name: "加载几何",
+        params: [{ name: "geojson", required: true }],
+        kind: "mutation",
+        description: "把 GeoJSON 加载成场景几何。",
+        whenToUse: "用户要把点线面画到地图上时使用。",
+      },
+      { id: "camera_get_view", name: "读取相机视角", params: [], kind: "readonly" },
+    ]);
+    const runtime = createToolRuntime(noPageBridge, index, {});
+    runtime.setTurnContext("把这两个地方中间连一条线");
+    const res = await runtime.call({ id: "geometry_load", params: { geojson: "LineString" } });
+    expect(textOf(res)).toContain("NEEDS_CONFIRM");
+    runtime.close();
+  });
+
   it("白名单来源是侧信道：参数里塞 query 无效，setTurnContext 才决定允许集", async () => {
     const index = indexOf([
       { id: "camera_zoom_in", name: "放大地图", params: [], kind: "readonly" },
@@ -436,7 +455,7 @@ describe("call_capability", () => {
     ]);
     const bridge = await startBridge(0, 5000);
     cleanups.push(() => bridge.close());
-    const { client, runtime } = await startMcp(bridge, index);
+    const { client, runtime } = await startMcp(bridge, index, { EXO_TURN_GATE: "search" });
     cleanups.push(() => client.close());
 
     const received: string[] = [];
@@ -455,7 +474,7 @@ describe("call_capability", () => {
     })) as ToolReply;
     expect(blocked.isError).toBe(true);
     expect(textOf(blocked)).toContain("NOT_ALLOWED");
-    expect(textOf(blocked)).toContain("本轮用户原话只放行：camera_zoom_in");
+    expect(textOf(blocked)).toContain("本轮用户原话只放行：camera_zoom_in、camera_zoom_out");
     expect(received).toEqual([]);
 
     const allowed = (await client.callTool({
@@ -498,7 +517,10 @@ describe("call_capability", () => {
       },
       close: () => Promise.resolve(),
     };
-    const runtime = createToolRuntime(recording, index, { EXO_TURN_CONTEXT_FILE: file });
+    const runtime = createToolRuntime(recording, index, {
+      EXO_TURN_CONTEXT_FILE: file,
+      EXO_TURN_GATE: "search",
+    });
 
     const blocked = await runtime.call({ id: "layer_hide", params: {} });
     expect(textOf(blocked)).toContain("NOT_ALLOWED");
@@ -509,8 +531,8 @@ describe("call_capability", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 10));
     await writeFile(file, "图层", "utf8");
-    const switched = await runtime.call({ id: "camera_zoom_in", params: {} });
-    expect(textOf(switched)).toContain("NOT_ALLOWED");
+    const switched = await runtime.call({ id: "layer_hide", params: {} });
+    expect(textOf(switched)).toContain("NEEDS_CONFIRM");
     expect(pageCalls).toEqual(["camera_zoom_in"]);
   });
 
@@ -522,7 +544,7 @@ describe("call_capability", () => {
     ]);
     const bridge = await startBridge(0, 5000);
     cleanups.push(() => bridge.close());
-    const { client, runtime } = await startMcp(bridge, index);
+    const { client, runtime } = await startMcp(bridge, index, { EXO_TURN_GATE: "search" });
     cleanups.push(() => client.close());
 
     const received: string[] = [];
@@ -634,6 +656,63 @@ describe("call_capability", () => {
       arguments: { id: "measure_clear", params: {} },
     })) as ToolReply;
     expect(JSON.parse(textOf(destructive)).code).toBe("NEEDS_CONFIRM");
+  });
+
+  it("本轮写能力命中时仍放行只读辅助能力（飞到武汉可先调天地图地理编码）", async () => {
+    const index = indexOf([
+      {
+        id: "camera_fly_to",
+        name: "相机飞行到目标",
+        params: [{ name: "target", required: true }],
+        kind: "mutation",
+        description: "把相机飞到指定地点并保持俯视高度，带过渡动画。",
+        whenToUse: "用户说去某地、定位到某个位置或飞到某个坐标时使用。",
+      },
+      {
+        id: "tdt_addr_to_geocode",
+        name: "天地图地理编码",
+        params: [{ name: "address", required: true }],
+        kind: "readonly",
+        description: "把完整地址解析为经纬度（CGCS2000/WGS84），返回 lon、lat、score、level。",
+        whenToUse: "用户给出详细地址要查坐标，或需要把地址转换为经纬度再调用地图能力时使用。",
+      },
+      { id: "layer_hide", name: "隐藏图层", params: [], kind: "mutation" },
+    ]);
+    const bridge = await startBridge(0, 5000);
+    cleanups.push(() => bridge.close());
+    const { runtime } = await startMcp(bridge, index);
+    const received: string[] = [];
+    const page = await connectPage(bridge.port, (raw) => {
+      const req = raw as { id: string; name: string };
+      received.push(req.name);
+      page.send(JSON.stringify({ id: req.id, ok: true, result: { lon: 114.3055, lat: 30.5928 } }));
+    });
+    cleanups.push(() => page.terminate());
+
+    runtime.setTurnContext("嗯，帮忙飞到武汉。");
+    const geocode = await runtime.call({
+      id: "tdt_addr_to_geocode",
+      params: { address: "湖北省武汉市" },
+    });
+    expect(textOf(geocode)).not.toContain("NOT_ALLOWED");
+    expect(received).toEqual(["tdt_addr_to_geocode"]);
+
+    const fly = await runtime.call({ id: "camera_fly_to", params: { target: "114.30,30.59" } });
+    expect(textOf(fly)).toContain("NEEDS_CONFIRM");
+    expect(received).toEqual(["tdt_addr_to_geocode"]);
+  });
+
+  it("默认确认 TTL 足够人工确认（≥120s）", async () => {
+    const index = indexOf([{ id: "layer_hide", name: "隐藏图层", params: [], kind: "mutation" }]);
+    const runtime = createToolRuntime(noPageBridge, index, {});
+    runtime.setTurnContext("隐藏图层");
+    const before = Date.now();
+    const issued = JSON.parse(textOf(await runtime.call({ id: "layer_hide", params: {} }))) as {
+      code: string;
+      expiresAt: number;
+    };
+    expect(issued.code).toBe("NEEDS_CONFIRM");
+    expect(issued.expiresAt - before).toBeGreaterThanOrEqual(110_000);
   });
 
   it("token TTL：过期后 runConfirmed 拒绝", async () => {
@@ -898,7 +977,12 @@ describe("call_capability 暴露面与三级闸门", () => {
       call: () => Promise.resolve({ ok: true, result: {} }),
       close: () => Promise.resolve(),
     };
-    const runtime = createToolRuntime(bridge, index, {}, { audit: (r) => records.push(r) });
+    const runtime = createToolRuntime(
+      bridge,
+      index,
+      { EXO_TURN_GATE: "search" },
+      { audit: (r) => records.push(r) },
+    );
     runtime.setTurnContext("放大");
 
     await runtime.call({ id: "camera_zoom_in", params: { delta: 2 } }); // allowed

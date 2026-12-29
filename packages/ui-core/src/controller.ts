@@ -304,10 +304,26 @@ export function createExoChat(options: ExoChatOptions): ExoChatController {
       interruptId,
       status: entry.status === "resolved" ? "approved" : "rejected",
     };
-    await execute(buildInput([entry]));
+    const actualEntry: ResumeEntry = auto
+      ? {
+          ...entry,
+          payload: {
+            ...((entry.payload as Record<string, unknown> | undefined) ?? {}),
+            auto: true,
+          },
+        }
+      : entry;
+    const messagesBefore = state.messages.length;
+    await execute(buildInput([actualEntry]));
     if (!destroyed && state.status !== "error") {
       markDecision(decision);
-      if (decision.status === "approved") appendApprovalOutcome(approval, auto);
+      // 后端 resume 会把结果回写模型并流式输出模型总结；已有新总结时不重复本地拼接
+      const modelSummarized = state.messages
+        .slice(messagesBefore)
+        .some((item) => item.role === "assistant" && item.content.trim() !== "");
+      if (decision.status === "approved" && !modelSummarized) {
+        appendApprovalOutcome(approval, auto);
+      }
     }
   };
 

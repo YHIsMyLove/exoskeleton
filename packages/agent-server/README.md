@@ -5,18 +5,19 @@ agent 后端的公共层：把 opencode 事件流翻译为统一的浏览器事�
 ## 分层
 
 ```
-core/                   协议无关，两代 opencode 通用
+core/                   协议无关
 ├─ sse.ts               SSE 响应头 / Last-Event-ID 补帧 / 心跳 / 客户端集合
 └─ http-shell.ts        路由表 / CORS / readBody / json
 
 adapters/               协议差异全部隔离在这里
-├─ opencode-v1.ts       SDK 1.3.2 事件 → BrowserEvent   （当前主用）
-└─ opencode-v2.ts       /api/event 事件 → BrowserEvent   （v2 协议适配）
+└─ opencode-v1.ts       SDK 1.3.2 事件 → BrowserEvent（opencode 1.19.x 专用）
 
 types.ts                统一输出契约 BrowserEvent
 ```
 
 上层只认 `BrowserEvent`，换 opencode 版本时只换 adapter，不动业务代码。
+opencode 版本由网关启动校验锁定在 1.19.x（`@opencode-ai/sdk` 1.3.2），
+旧的 v2 协议适配（`/api/event`）已随 opencode 2.x 不支持而删除。
 
 ## 用法
 
@@ -37,18 +38,19 @@ for await (const event of stream) {
 table.get("/api/events", (req, res, url) => sse.handle(req, res, url.searchParams.get("sessionId")!));
 ```
 
-## 两代协议差异（实测，非推断）
+## 协议要点（实测，非推断）
 
-| | v1.3.2 | v2.4.5 `/api/event` |
-|---|---|---|
-| 传输 | SDK `client.event.subscribe()` | 裸 SSE `GET /api/event`（Basic 鉴权） |
-| 取值路径 | `properties.*` | `data.*` |
-| 正文增量 | `message.part.delta`（`field:"text"`） | `session.text.delta` |
-| 思考增量 | 同 `message.part.delta`，靠 `partID→type` 过滤 | **独立事件** `session.reasoning.delta` |
-| 工具调用 | `message.part.updated`（`part.type==="tool"`） | `session.tool.input.started / called / input.ended / success / failed` |
-| 结束 | `session.idle` | `session.execution.succeeded / failed / interrupted` |
+| 项 | opencode 1.19.x（SDK 1.3.2） |
+|---|---|
+| 传输 | SDK `client.event.subscribe()` |
+| 取值路径 | `properties.*` |
+| 正文增量 | `message.part.delta`（`field:"text"`） |
+| 思考增量 | 同 `message.part.delta`，靠 `partID→type` 过滤 |
+| 工具调用 | `message.part.updated`（`part.type==="tool"`） |
+| 结束 | `session.idle` |
 
-**v2 不需要 reasoning 过滤补丁**——正文与思考是不同事件类型，v1 那 13 行 `partID` 映射在 v2 天然不存在。
+> 历史备注：opencode v2 的 `/api/event` 曾用独立 `session.text.delta` / `session.reasoning.delta` 与
+> `session.execution.*`，但当前运行时只支持 1.19.x，v2 adapter 已删除（需要时从 git 历史取回）。
 
 ## 刻意不抽的东西
 
@@ -60,4 +62,4 @@ table.get("/api/events", (req, res, url) => sse.handle(req, res, url.searchParam
 pnpm --filter @exoskeleton/agent-server test
 ```
 
-测试样本全部来自真机抓包（v1 取自两个 app 的线上实现，v2 取自 2026-12-06 的 `GET /api/event`），改 adapter 时它们是回归基线。
+测试样本全部来自真机抓包，改 adapter 时它们是回归基线。

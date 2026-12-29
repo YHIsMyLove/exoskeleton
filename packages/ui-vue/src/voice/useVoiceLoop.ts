@@ -1,13 +1,18 @@
 /**
  * 常驻语音 loop 编排（语音线 ↔ 任务线）：
- * - 语音线：麦克风常开 → 本地 VAD 断句 → 网关 ASR → 得到最终文本；同时负责 TTS 播报；
+ * - 语音线：麦克风常开 → 本地 VAD 断句 → 网关流式 ASR（partial 实时字幕）→ 得到最终文本；
+ * - 播报线：按句流水线 TTS（首句先出声，合成与播放重叠），随时可被开口/打断取消；
  * - 任务线：通过 TaskLane 交给共享 ExoChat controller，执行中普通新话排队；
+ * - 审批：等待确认时说“确认/取消”直接批准/拒绝当前待审批；
  * - 打断：手动按钮或“停下”明确意图 → abort 当前 run + 清队列 + 停播报/清缓冲；
  * - 播报时用户开口：本地 VAD 立即停止播报（不取消任务），继续收音识别。
  */
+
+import type { ApprovalCard } from "@exoskeleton/ui-core";
 import {
   base64ToBytes,
   createTaskLane,
+  parseApprovalIntent,
   parseStopIntent,
   VOICE_PCM_FORMAT,
   VOICE_TARGET_SAMPLE_RATE,
@@ -18,6 +23,7 @@ import { getCurrentScope, onScopeDispose, type Ref, ref, watch } from "vue";
 import type { UseExoChatReturn } from "../useExoChat.js";
 import { createVoiceCapture, type VoiceCapture } from "./capture.js";
 import { createVoicePlayer } from "./player.js";
+import { createSentenceSpeaker } from "./sentence-speaker.js";
 
 export type VoiceLoopStatus =
   | "idle"
@@ -61,9 +67,9 @@ export interface UseVoiceLoopReturn {
 
 const DEFAULT_THRESHOLD = 0.02;
 const DEFAULT_BARGE_THRESHOLD = 0.06;
-const DEFAULT_SILENCE_MS = 900;
+/** 静音断句阈值：450ms 静音即收句，配合网关流式 ASR 缩短端到端等待。 */
+const DEFAULT_SILENCE_MS = 450;
 const DEFAULT_MAX_UTTERANCE_MS = 15_000;
-const SPEAK_TIMEOUT_MS = 120_000;
 
 function defaultWsUrl(): string {
   const runtime = (globalThis as { __EXO_CONFIG__?: { voiceWsUrl?: string } }).__EXO_CONFIG__;
@@ -89,13 +95,15 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
   const player = createVoicePlayer();
   let capture: VoiceCapture | null = null;
   const pendingUtterances = new Set<string>();
+  /** 打断代际：打断前已开始说话、晚到的 ASR partial/final 直接丢弃。 */
+  let speechEpoch = 0;
+  const utteranceEpochs = new Map<string, number>();
+  /** 已收到 tts.audio 的句子 id：紧随其后的 tts.done 不应把该句标成无音频。 */
+  const audioSeen = new Set<string>();
   let speakingId: string | null = null;
-  let speakResolve: (() => void) | null = null;
-  let speakTimer: ReturnType<typeof setTimeout> | null = null;
-  let ttsHasAudio = false;
-  let ttsSeq = 0;
   let lastSpokenMessageId: string | null = null;
-  let suppressedAssistantId: string | null = null;
+  /** 不自动播报的助手消息（审批提示句、被打断的半截回复）。 */
+  const suppressedAssistantIds = new Set<string>();
   let idleTask: Promise<void> | null = null;
   let disposed = false;
 
@@ -152,49 +160,60 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
     socket.send(pcm);
   };
 
-  const finishSpeaking = (id: string): void => {
-    if (speakingId !== id) return;
-    speakingId = null;
-    if (speakTimer) {
-      clearTimeout(speakTimer);
-      speakTimer = null;
-    }
-    const resolve = speakResolve;
-    speakResolve = null;
-    capture?.setThreshold(options.threshold ?? DEFAULT_THRESHOLD);
-    syncStatus();
-    resolve?.();
-  };
+  const speaker = createSentenceSpeaker({
+    request: (id, text) => {
+      const socket = wsRef.value;
+      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+      log(`播报：${text.slice(0, 80)}`);
+      send({ type: "tts.speak", id, text });
+      return true;
+    },
+    cancel: (id) => {
+      send({ type: "tts.cancel", id });
+    },
+    play: (audio) => player.play(audio),
+    onStart: (sessionId) => {
+      speakingId = sessionId;
+      audioSeen.clear();
+      capture?.setThreshold(options.bargeThreshold ?? DEFAULT_BARGE_THRESHOLD);
+      syncStatus();
+    },
+    onFinish: () => {
+      speakingId = null;
+      audioSeen.clear();
+      capture?.setThreshold(options.threshold ?? DEFAULT_THRESHOLD);
+      syncStatus();
+    },
+  });
 
   const stopSpeaking = (): void => {
+    const wasSpeaking = speaker.isSpeaking() || speakingId !== null || player.isPlaying();
+    speaker.stop();
+    // 取消在播句之外，也把已预取、仍在合成的后续句子一并取消
+    if (wasSpeaking) send({ type: "tts.cancel" });
     player.cancel();
-    if (speakingId !== null) {
-      const id = speakingId;
-      send({ type: "tts.cancel", id });
-      finishSpeaking(id);
-    }
   };
 
   const speak = (text: string): Promise<void> => {
     if (!(options.tts ?? true) || text.trim() === "") return Promise.resolve();
     const socket = wsRef.value;
     if (!socket || socket.readyState !== WebSocket.OPEN) return Promise.resolve();
-    if (speakingId !== null) stopSpeaking();
+    if (speaker.isSpeaking() || speakingId !== null) stopSpeaking();
+    return speaker.speak(text);
+  };
 
-    ttsSeq += 1;
-    const id = `tts-${ttsSeq}`;
-    speakingId = id;
-    ttsHasAudio = false;
-    capture?.setThreshold(options.bargeThreshold ?? DEFAULT_BARGE_THRESHOLD);
-    syncStatus();
-    log(`播报：${text.slice(0, 80)}`);
-    return new Promise<void>((resolve) => {
-      speakResolve = resolve;
-      send({ type: "tts.speak", id, text });
-      speakTimer = setTimeout(() => {
-        if (speakingId === id) finishSpeaking(id);
-      }, SPEAK_TIMEOUT_MS);
-    });
+  /** 等待确认时的语音提示：把审批内容念出来，并告诉用户可以说“确认/取消”。 */
+  const approvalPrompt = (approval: ApprovalCard): string => {
+    const head = approval.message.trim();
+    const base = head !== "" ? head : `需要确认：${approval.operation ?? "该操作"}`;
+    const suffix = /[。！？.!?]$/.test(base) ? "" : "。";
+    return `${base}${suffix}请说“确认”执行，或说“取消”拒绝。`;
+  };
+
+  const pendingApproval = (): ApprovalCard | null => {
+    const current = chat.state.value;
+    if (current.status !== "awaiting-approval") return null;
+    return current.approvals.find((approval) => approval.status === "pending") ?? null;
   };
 
   const scheduleAfterRun = (): void => {
@@ -207,14 +226,14 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
           latest &&
           latest.status === "done" &&
           latest.id !== lastSpokenMessageId &&
-          latest.id !== suppressedAssistantId
+          !suppressedAssistantIds.has(latest.id)
         ) {
           lastSpokenMessageId = latest.id;
           await speak(latest.content);
         }
         if (!active.value || disposed) return;
         syncStatus();
-        if (speakingId === null && !isChatBusy()) lane.resume();
+        if (!speaker.isSpeaking() && speakingId === null && !isChatBusy()) lane.resume();
         syncStatus();
       })
       .finally(() => {
@@ -235,15 +254,23 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
   });
 
   const interrupt = (): void => {
-    suppressedAssistantId = lastSpokenMessageId ?? latestAssistantMessage()?.id ?? null;
+    const latest = latestAssistantMessage();
+    if (latest) suppressedAssistantIds.add(latest.id);
+    speechEpoch += 1;
     log("已打断当前任务");
     lane.interrupt();
     stopSpeaking();
     syncStatus();
   };
 
+  const isStaleUtterance = (utteranceId: string): boolean => {
+    const epoch = utteranceEpochs.get(utteranceId);
+    return epoch !== undefined && epoch < speechEpoch;
+  };
+
   const handleSpeechStart = (utteranceId: string): void => {
     if (!active.value) return;
+    utteranceEpochs.set(utteranceId, speechEpoch);
     send({ type: "input.speech_started", utteranceId });
     // 播报期间用户一开口就停播报；任务线不因开口自动取消
     if (speakingId !== null || player.isPlaying()) {
@@ -270,15 +297,40 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
         return;
       }
       case "asr.partial": {
+        if (isStaleUtterance(message.utteranceId)) return;
         transcript.value = message.text;
         return;
       }
       case "asr.final": {
+        const stale = isStaleUtterance(message.utteranceId);
+        utteranceEpochs.delete(message.utteranceId);
         pendingUtterances.delete(message.utteranceId);
+        if (stale) {
+          syncStatus();
+          return;
+        }
         transcript.value = message.text;
         if (!active.value) {
           syncStatus();
           return;
+        }
+        // 等待确认时，“确认/取消”等整句指令直接映射为审批决定（先于停止意图，避免“取消”被当成打断任务）
+        const pending = pendingApproval();
+        if (pending) {
+          const decision = parseApprovalIntent(message.text);
+          if (decision !== null) {
+            error.value = null;
+            transcript.value = message.text;
+            log(`语音审批：${decision === "approve" ? "确认" : "拒绝"}（${pending.id}）`);
+            if (decision === "approve") {
+              void chat.approve(pending.id);
+            } else {
+              lane.clearPending();
+              void chat.reject(pending.id);
+            }
+            syncStatus();
+            return;
+          }
         }
         const intent = parseStopIntent(message.text);
         if (intent.stop) {
@@ -296,32 +348,37 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
         if (message.text.trim() !== "") {
           error.value = null;
           const outcome = lane.submit(message.text);
-          log(`语音→Agent：${message.text}（${outcome === "queued" ? "已排队" : "已发送"}）`);
+          log(
+            `语音→Agent：${message.text}（${outcome === "queued" ? "已记为最新待办" : "已发送"}）`,
+          );
         }
         syncStatus();
         return;
       }
       case "tts.audio": {
-        if (message.id !== speakingId) return;
-        ttsHasAudio = true;
-        const bytes = base64ToBytes(message.data);
-        void player.play({ data: bytes, mimeType: message.mimeType }).then(() => {
-          if (speakingId === message.id) finishSpeaking(message.id);
+        audioSeen.add(message.id);
+        speaker.handleAudio(message.id, {
+          data: base64ToBytes(message.data),
+          mimeType: message.mimeType,
         });
         return;
       }
       case "tts.done": {
-        if (message.id === speakingId && !ttsHasAudio) finishSpeaking(message.id);
+        // 正常流程先到 tts.audio 再到 tts.done；只有没收到音频的句子才按无音频跳过
+        if (audioSeen.delete(message.id)) return;
+        speaker.handleUnavailable(message.id);
         return;
       }
       case "tts.cancelled": {
-        if (message.id === speakingId) finishSpeaking(message.id);
+        audioSeen.delete(message.id);
+        speaker.handleUnavailable(message.id);
         return;
       }
       case "error": {
         if (message.utteranceId) pendingUtterances.delete(message.utteranceId);
-        if (message.requestId && message.requestId === speakingId) {
-          finishSpeaking(message.requestId);
+        if (message.requestId) {
+          audioSeen.delete(message.requestId);
+          speaker.handleUnavailable(message.requestId);
         }
         error.value = message.message;
         log(`语音错误：${message.message}`);
@@ -400,7 +457,8 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
     transcript.value = "";
     lane.clearPending();
     lastSpokenMessageId = latestAssistantMessage()?.id ?? null;
-    suppressedAssistantId = null;
+    suppressedAssistantIds.clear();
+    audioSeen.clear();
     pendingUtterances.clear();
     active.value = true;
     capture = createVoiceCapture({
@@ -432,6 +490,7 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
   };
 
   const stop = (): void => {
+    speechEpoch += 1;
     active.value = false;
     capture?.stop();
     capture = null;
@@ -467,7 +526,11 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
     if (next.status === "awaiting-approval") {
       // 「需要你确认」那句不是最终结果，批准后不拿旧文案继续播报
       const pending = latestAssistantMessage();
-      if (pending) suppressedAssistantId = pending.id;
+      if (pending) suppressedAssistantIds.add(pending.id);
+      if (previous !== "awaiting-approval" && !next.autoApprove) {
+        const approval = next.approvals.find((item) => item.status === "pending");
+        if (approval) void speak(approvalPrompt(approval));
+      }
     }
     if (next.status === "idle" && previous !== "idle") {
       scheduleAfterRun();
@@ -483,6 +546,7 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
       capture?.stop();
       capture = null;
       lane.dispose();
+      speaker.stop();
       player.cancel();
       const socket = wsRef.value;
       wsRef.value = null;

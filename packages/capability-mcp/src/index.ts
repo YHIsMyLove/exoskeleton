@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { composeBridge, createMcpAggregatorFromEnv, type McpAggregator } from "./aggregate.js";
 import { startBridge } from "./bridge.js";
-import { readCapabilityIndex } from "./capability-index.js";
+import { mergeCapabilityIndex, readCapabilityIndex } from "./capability-index.js";
 import { loadConfig } from "./config.js";
 import { createMcpServer } from "./server.js";
 import { createToolRuntime } from "./tool.js";
@@ -17,6 +17,7 @@ export {
   createMcpAggregator,
   createMcpAggregatorFromEnv,
   loadAggregateConfig,
+  loadServerCapabilities,
   type McpAggregator,
   type McpToolClient,
   parseAggregateConfig,
@@ -43,6 +44,8 @@ export { startBridge } from "./bridge.js";
 export {
   type CapabilityIndex,
   type CapabilityIndexEntry,
+  mergeCapabilityIndex,
+  parseCapabilityEntry,
   readCapabilityIndex,
 } from "./capability-index.js";
 export { type CapabilityConfig, ConfigError, type KindTimeouts, loadConfig } from "./config.js";
@@ -61,6 +64,7 @@ export {
   type ConfirmOptions,
   createToolRuntime,
   type NeedsConfirmPayload,
+  type RuntimeTurnContext,
   runConfirmed,
   setTurnContext,
   TOOL_ERROR_TEXT,
@@ -70,10 +74,12 @@ export {
 
 export async function main(): Promise<void> {
   const config = loadConfig();
-  const index = readCapabilityIndex(config.indexFile, { allowUnindexed: config.allowUnindexed });
+  const baseIndex = readCapabilityIndex(config.indexFile, {
+    allowUnindexed: config.allowUnindexed,
+  });
   // 协议参数从 config 注入；只改这一行接线，不改任何既有行为
   const pageBridge = await startBridge(config.port, config.timeoutMs, {
-    index,
+    index: baseIndex,
     kindTimeouts: config.kindTimeouts,
     maxCallTimeoutMs: config.maxCallTimeoutMs,
     host: config.host,
@@ -88,6 +94,7 @@ export async function main(): Promise<void> {
     await pageBridge.close();
     throw error;
   }
+  const index = mergeCapabilityIndex(baseIndex, aggregator?.capabilities() ?? []);
   const bridge = composeBridge(pageBridge, aggregator);
   // 只报监听地址、端口与能力数，没有任何敏感信息（令牌不落日志）
   const mcpTools = aggregator ? aggregator.toolNames().length : 0;

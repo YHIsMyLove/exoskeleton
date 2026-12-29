@@ -1,7 +1,5 @@
 export type { V1Adapter } from "./adapters/opencode-v1.js";
 export { createV1Adapter } from "./adapters/opencode-v1.js";
-export type { V2Adapter } from "./adapters/opencode-v2.js";
-export { createV2Adapter } from "./adapters/opencode-v2.js";
 export type {
   CorsOptions,
   HttpRequest,

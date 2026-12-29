@@ -7,12 +7,15 @@ import type { Duplex } from "node:stream";
 import { buildPromptCatalog, renderCatalogEntry } from "@exoskeleton/capability-core";
 import {
   type AuditSink,
+  type CapabilityIndex,
+  type CapabilityIndexEntry,
   composeBridge,
   createMcpAggregatorFromEnv,
   createMcpServer,
   createToolRuntime,
   loadConfig,
   type McpAggregator,
+  mergeCapabilityIndex,
   readCapabilityIndex,
   startBridge,
   type ToolRuntime,
@@ -44,9 +47,11 @@ const MCP_ENTRY =
 /**
  * 进程内托管 MCP：能力执行（bridge）与工具状态（runtime）都搬进本进程，
  * 这样 setTurnContext / runConfirmed 才是同一份状态，不会跨会话串号。
- * 设 `EXO_MCP_INPROC=0` 可退回子进程老路（调试用）。
+ * 设 `EXO_MCP_INPROC=0` 可退回子进程老路（调试用）。惰性读取，不在 import 期固化 env。
  */
-const INPROC_MCP = process.env.EXO_MCP_INPROC !== "0";
+function inprocMcpEnabled(): boolean {
+  return process.env.EXO_MCP_INPROC !== "0";
+}
 /** S2 产物：capability-core 生成的 wiki。predev/prestart 会先跑 gen 补齐。 */
 export const WIKI_DIR =
   process.env.EXO_WIKI_DIR ?? path.join(ROOT, "apps/map-chat-server/.cap-wiki");
@@ -58,34 +63,27 @@ const WS_PORT = process.env.EXO_WS_PORT ?? "8099";
 
 /**
  * 模型配置：一律从环境变量读，按自己的 OpenAI 兼容服务填写 .env.local。
+ * 每次调用时现读 env（不在 import 期固化），避免 import 产生副作用或被加载顺序影响。
  */
-const PROVIDER_ID = process.env.EXO_PROVIDER_ID ?? "openai";
-const MODEL_ID = process.env.EXO_MODEL ?? "your-model";
-const PROVIDER_NAME = process.env.EXO_PROVIDER_NAME ?? PROVIDER_ID;
-const BASE_URL = process.env.EXO_BASE_URL ?? "http://127.0.0.1:9000/v1";
-// 密钥只从环境变量读，缺省为空，绝不硬编码；缺密钥时启动 warn（下方）。
-const API_KEY = process.env.EXO_API_KEY ?? "";
-if (!API_KEY) {
-  console.warn(
-    "[opencode] 警告：EXO_API_KEY 未设置，模型请求将鉴权失败；请配置 .env.local 或环境变量。",
-  );
+export type ModelConfig = { readonly providerID: string; readonly modelID: string };
+
+export function readModel(): ModelConfig {
+  return {
+    providerID: process.env.EXO_PROVIDER_ID ?? "openai",
+    modelID: process.env.EXO_MODEL ?? "your-model",
+  };
 }
-const CONTEXT_LIMIT = Number(process.env.EXO_CONTEXT ?? 32768);
-const OUTPUT_LIMIT = Number(process.env.EXO_MAX_OUTPUT ?? 2048);
-/**
- * 关思考默认走 reasoning_effort（OpenAI 兼容服务常用；留空则不发送）。
- * EXO_DISABLE_THINKING=1 时才发 qwen 风格的 chat_template_kwargs.enable_thinking。
- */
-const DISABLE_THINKING = process.env.EXO_DISABLE_THINKING === "1";
-const REASONING_EFFORT = process.env.EXO_REASONING_EFFORT ?? "none";
 
-/** provider / model 两级共用的请求选项：按需带 reasoning_effort / enable_thinking */
-const REQUEST_OPTIONS = {
-  ...(DISABLE_THINKING ? { chat_template_kwargs: { enable_thinking: false } } : {}),
-  ...(REASONING_EFFORT ? { reasoning_effort: REASONING_EFFORT } : {}),
-};
-
-export const MODEL = { providerID: PROVIDER_ID, modelID: MODEL_ID } as const;
+/** 密钥只从环境变量读，缺省为空，绝不硬编码；缺密钥时 warn（启动装配模型配置时调用一次）。 */
+function readApiKey(): string {
+  const key = process.env.EXO_API_KEY ?? "";
+  if (!key) {
+    console.warn(
+      "[opencode] 警告：EXO_API_KEY 未设置，模型请求将鉴权失败；请配置 .env.local 或环境变量。",
+    );
+  }
+  return key;
+}
 
 /**
  * 能力目录直接写进系统提示（不再让模型 read 文件）。
@@ -97,6 +95,16 @@ export const MODEL = { providerID: PROVIDER_ID, modelID: MODEL_ID } as const;
  * 2026-12-12：≤80 条全量平铺；>80 条按本轮用户原话做 top-k 召回再注入，
  * 避免 200+ 能力把 system prompt 撑爆（检索逻辑复用 capability-core/search.ts）。
  */
+/** 进程内聚合 MCP 工具的能力条目；startMcpHost 启动聚合器后写入，供 prompt 目录一并展示。 */
+let aggregatedCapabilities: CapabilityIndexEntry[] = [];
+
+function entriesWithAggregated(index: CapabilityIndex): CapabilityIndexEntry[] {
+  if (aggregatedCapabilities.length === 0) return [...index.byId.values()];
+  const byId = new Map(index.byId);
+  for (const entry of aggregatedCapabilities) byId.set(entry.id, entry);
+  return [...byId.values()];
+}
+
 function promptCatalog(
   query: string,
   file = process.env.EXO_CAPABILITY_INDEX ?? CAPABILITY_INDEX,
@@ -104,7 +112,7 @@ function promptCatalog(
   try {
     const index = readCapabilityIndex(file, { allowUnindexed: true });
     if (!index) return { mode: "flat", text: "" };
-    const catalog = buildPromptCatalog([...index.byId.values()], query);
+    const catalog = buildPromptCatalog(entriesWithAggregated(index), query);
     return { mode: catalog.mode, text: catalog.text };
   } catch (error: unknown) {
     process.stderr.write(
@@ -119,7 +127,7 @@ export function buildCatalog(file = process.env.EXO_CAPABILITY_INDEX ?? CAPABILI
   try {
     const index = readCapabilityIndex(file, { allowUnindexed: true });
     if (!index) return "";
-    return [...index.byId.values()].map(renderCatalogEntry).join("\n");
+    return entriesWithAggregated(index).map(renderCatalogEntry).join("\n");
   } catch {
     return "";
   }
@@ -151,9 +159,6 @@ export function loadSystemPrompt(query = ""): string {
 export function buildSystemPrompt(query = ""): string {
   return loadSystemPrompt(query);
 }
-
-/** 兼容旧调用方：模块加载时构建一次（空 query）；每轮对话请用 buildSystemPrompt(message)。 */
-export const SYSTEM_PROMPT = buildSystemPrompt();
 
 export type Opencode = {
   client: OpencodeClient;
@@ -256,7 +261,7 @@ export type McpHost = {
 export async function startMcpHost(
   options: { server?: http.Server; audit?: AuditSink } = {},
 ): Promise<McpHost | null> {
-  if (!INPROC_MCP) return null;
+  if (!inprocMcpEnabled()) return null;
   // bridge 以前在子进程里由它自己起，现在搬到这里；env 契约与子进程完全一致
   process.env.EXO_CAPABILITY_INDEX ??= CAPABILITY_INDEX;
   process.env.EXO_WS_PORT ??= WS_PORT;
@@ -264,9 +269,11 @@ export async function startMcpHost(
   process.env.EXO_WS_HOST ??= APP.host;
   process.env.EXO_TURN_CONTEXT_FILE ??= TURN_CONTEXT_FILE;
   const config = loadConfig();
-  const index = readCapabilityIndex(config.indexFile, { allowUnindexed: config.allowUnindexed });
+  const baseIndex = readCapabilityIndex(config.indexFile, {
+    allowUnindexed: config.allowUnindexed,
+  });
   const pageBridge = await startBridge(config.port, config.timeoutMs, {
-    index,
+    index: baseIndex,
     kindTimeouts: config.kindTimeouts,
     maxCallTimeoutMs: config.maxCallTimeoutMs,
     host: config.host,
@@ -280,9 +287,13 @@ export async function startMcpHost(
   try {
     aggregator = await createMcpAggregatorFromEnv();
   } catch (error: unknown) {
+    aggregatedCapabilities = [];
     await pageBridge.close();
     throw error;
   }
+  // 聚合 MCP 工具并入本次运行的索引：既能被 call_capability 查到/校验参数，也进 prompt 目录
+  aggregatedCapabilities = aggregator?.capabilities() ?? [];
+  const index = mergeCapabilityIndex(baseIndex, aggregatedCapabilities);
   const bridge = composeBridge(pageBridge, aggregator);
   const runtime = createToolRuntime(
     bridge,
@@ -320,8 +331,10 @@ export async function startMcpHost(
     host.listen(0, MCP_HOST, resolve);
   });
   const port = (host.address() as net.AddressInfo).port;
+  const bridgeWhere =
+    options.server !== undefined ? "bridge=/bridge（同端口）" : `ws=${MCP_HOST}:${bridge.port}`;
   process.stderr.write(
-    `[map-chat-server] mcp=${MCP_HOST}:${port} ws=${bridge.port} mcp_tools=${aggregator ? aggregator.toolNames().length : 0}\n`,
+    `[map-chat-server] mcp=${MCP_HOST}:${port} ${bridgeWhere} mcp_tools=${aggregator ? aggregator.toolNames().length : 0}\n`,
   );
   return {
     url: `http://${MCP_HOST}:${port}/mcp`,
@@ -342,6 +355,8 @@ export async function startOpencode(
   assertOpencodeVersion();
   // 顺序要求：MCP 先就绪，opencode 启动时才连得上。
   // gateway 可以先起 MCP host 拿 /bridge，再单独承担 opencode 启动失败（桥不依赖模型进程）。
+  // 外部传入 mcpHost（gateway）时生命周期归调用方：opencode 启动失败或关闭都不能连带关掉 /bridge。
+  const ownMcpHost = options.mcpHost === undefined;
   const mcpHost = options.mcpHost !== undefined ? options.mcpHost : await startMcpHost(options);
   if (!mcpHost) {
     // 回落也必须可观测：日志里能看到走的是子进程，而不是静默降级
@@ -357,10 +372,30 @@ export async function startOpencode(
   process.env.XDG_CONFIG_HOME = CONFIG_DIR;
   process.env.XDG_DATA_HOME = DATA_DIR;
 
+  const MODEL = readModel();
+  const PROVIDER_NAME = process.env.EXO_PROVIDER_NAME ?? MODEL.providerID;
+  const BASE_URL = process.env.EXO_BASE_URL ?? "http://127.0.0.1:9000/v1";
+  const API_KEY = readApiKey();
+  const CONTEXT_LIMIT = Number(process.env.EXO_CONTEXT ?? 32768);
+  const OUTPUT_LIMIT = Number(process.env.EXO_MAX_OUTPUT ?? 2048);
+  /**
+   * 关思考默认走 reasoning_effort（OpenAI 兼容服务常用；留空则不发送）。
+   * EXO_DISABLE_THINKING=1 时才发 qwen 风格的 chat_template_kwargs.enable_thinking。
+   */
+  const DISABLE_THINKING = process.env.EXO_DISABLE_THINKING === "1";
+  const REASONING_EFFORT = process.env.EXO_REASONING_EFFORT ?? "none";
+  /** provider / model 两级共用的请求选项：按需带 reasoning_effort / enable_thinking */
+  const REQUEST_OPTIONS = {
+    ...(DISABLE_THINKING ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+    ...(REASONING_EFFORT ? { reasoning_effort: REASONING_EFFORT } : {}),
+  };
+
   const config: Config = {
     model: `${MODEL.providerID}/${MODEL.modelID}`,
     small_model: `${MODEL.providerID}/${MODEL.modelID}`,
     enabled_providers: [MODEL.providerID],
+    // 关闭 git 快照：演示仓库无需每步快照，且并发/频繁工具调用时 git index.lock 会互相冲突
+    snapshot: false,
     provider: {
       [MODEL.providerID]: {
         name: PROVIDER_NAME,
@@ -401,6 +436,9 @@ export async function startOpencode(
               ...(process.env.EXO_AUDIT_LOG ? { EXO_AUDIT_LOG: process.env.EXO_AUDIT_LOG } : {}),
               ...(process.env.EXO_RATE_LIMIT_PER_MINUTE
                 ? { EXO_RATE_LIMIT_PER_MINUTE: process.env.EXO_RATE_LIMIT_PER_MINUTE }
+                : {}),
+              ...(process.env.EXO_RATE_LIMIT_PER_MIN
+                ? { EXO_RATE_LIMIT_PER_MIN: process.env.EXO_RATE_LIMIT_PER_MIN }
                 : {}),
               // 聚合外部 MCP：天地图等工具经同一份能力索引路由
               ...(process.env.EXO_MCP_AGGREGATE_CONFIG
@@ -445,12 +483,13 @@ export async function startOpencode(
       ...(mcpHost?.handleUpgrade ? { handleUpgrade: mcpHost.handleUpgrade } : {}),
       close: () => {
         server.close();
-        if (mcpHost) void mcpHost.close();
+        if (ownMcpHost && mcpHost) void mcpHost.close();
       },
     };
   } catch (error) {
-    // opencode 起不来时，已建好的 bridge + MCP host 必须回收（否则占着 loopback 端口与索引）
-    if (mcpHost) await mcpHost.close();
+    // 自建的 bridge + MCP host 必须回收（否则占着 loopback 端口与索引）；
+    // 外部传入的 mcpHost 由调用方决定去留（gateway 在 opencode 失败时仍需 /bridge）。
+    if (ownMcpHost && mcpHost) await mcpHost.close();
     throw error;
   }
 }

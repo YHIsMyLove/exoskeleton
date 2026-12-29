@@ -4,6 +4,7 @@ import {
   asTagged,
   invalid,
   isRecord,
+  type LonLat,
   parseJsonObject,
   readOptionalString,
   readRequiredString,
@@ -239,6 +240,66 @@ export function normalizeClampToGroundGeoJson(
     return clampableGeometry(value) as Record<string, unknown>;
   }
   return value;
+}
+
+/** 读取 polyline.positions：兼容 ConstantProperty/CallbackProperty 与测试里的裸数组。 */
+function polylinePositionsOf(entity: unknown): unknown[] {
+  if (!isRecord(entity)) return [];
+  const polyline = asTagged(entity.polyline);
+  if (!polyline) return [];
+  const positions = polyline.positions;
+  if (Array.isArray(positions)) return positions;
+  if (isRecord(positions) && typeof positions.getValue === "function") {
+    try {
+      const value = (positions as { getValue: (time: Cesium.JulianDate) => unknown }).getValue(
+        Cesium.JulianDate.now(),
+      );
+      return Array.isArray(value) ? value : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function polylinePointsOf(entity: unknown): LonLat[] {
+  const points: LonLat[] = [];
+  for (const position of polylinePositionsOf(entity)) {
+    try {
+      const cartographic = Cesium.Cartographic.fromCartesian(position as Cesium.Cartesian3);
+      if (!cartographic) continue;
+      const lon = Cesium.Math.toDegrees(cartographic.longitude);
+      const lat = Cesium.Math.toDegrees(cartographic.latitude);
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+      if (lon < -180 || lon > 180 || lat < -90 || lat > 90) continue;
+      points.push({ lon, lat });
+    } catch {
+      // 非 Cartesian3 的异常位置直接跳过
+    }
+  }
+  return points;
+}
+
+export type GeometryLineResult = { ok: true; points: LonLat[] } | { ok: false; message: string };
+
+/**
+ * 从已加载的几何里取出一条可供沿线飞行使用的折线：
+ * 几何不存在或只含点/面时报错；多条折线取点数最多的一条。
+ */
+export function geometryLinePoints(viewer: Viewer, geometryId: string): GeometryLineResult {
+  const found = geometriesOf(viewer).find((item) => item.id === geometryId);
+  if (!found) return { ok: false, message: `几何不存在：${geometryId}` };
+  const entities = (found.dataSource.entities as { values?: unknown[] } | undefined)?.values;
+  const lines: LonLat[][] = [];
+  for (const entity of Array.isArray(entities) ? entities : []) {
+    const points = polylinePointsOf(entity);
+    if (points.length >= 2) lines.push(points);
+  }
+  if (lines.length === 0) {
+    return { ok: false, message: `几何 ${geometryId} 不含折线，无法沿线飞行` };
+  }
+  lines.sort((a, b) => b.length - a.length);
+  return { ok: true, points: lines[0] };
 }
 
 export function createExoCesiumGeometry(viewer: Viewer): ExoCesiumGeometry {

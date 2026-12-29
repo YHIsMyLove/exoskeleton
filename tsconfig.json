@@ -1,7 +1,6 @@
 {
   "files": [],
   "references": [
-    { "path": "packages/core" },
     { "path": "packages/capability-spec" },
     { "path": "packages/capability-core" },
     { "path": "packages/capability-mcp" },
@@ -9,7 +8,7 @@
     { "path": "packages/tianditu-mcp" },
     { "path": "packages/voice-core" },
     { "path": "packages/voice-qwen" },
-    { "path": "packages/mcp" },
+    { "path": "packages/voice-runtime" },
     { "path": "packages/ui-core" },
     { "path": "packages/ui-vue" },
     { "path": "packages/cli" },

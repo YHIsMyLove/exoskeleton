@@ -27,7 +27,7 @@ export interface VoiceCapture {
 }
 
 const DEFAULT_THRESHOLD = 0.02;
-const DEFAULT_SILENCE_MS = 900;
+const DEFAULT_SILENCE_MS = 450;
 const DEFAULT_MAX_UTTERANCE_MS = 15_000;
 
 function micErrorMessage(error: unknown): string {

@@ -219,6 +219,39 @@
       "requires": [],
       "timeoutMs": 20000,
       "returns": "resultCode、message 说明、results 换乘方案（各分段线路、站点、距离、时间）。"
+    },
+    {
+      "id": "tdt_admin_division",
+      "name": "天地图行政区划",
+      "domain": "tianditu",
+      "description": "按行政区划名称（支持模糊）或 9 位行政区划编码查询行政区信息：名称、gb 编码、级别（国家级5/省级4/市级3/区县级2）、中心点、下级行政区树，以及边界轮廓 GeoJSON。",
+      "whenToUse": "用户要查某省/市/区县的行政区划代码、中心点、下级区划，或要把行政区边界画到地图上时使用；把返回的 featureCollection 或某级 geojson 交给 cesium__geometry_load 即可画边界。",
+      "params": [
+        {
+          "name": "keyword",
+          "type": "string",
+          "required": true,
+          "description": "行政区划名称或 9 位行政区划编码，如「北京」「酒泉市」「156110000」；名称支持模糊"
+        },
+        {
+          "name": "childLevel",
+          "type": "number",
+          "required": false,
+          "description": "返回下级的级数：0=不返回下级（默认），1=下一级，2=下两级，3=下三级"
+        },
+        {
+          "name": "extensions",
+          "type": "boolean",
+          "required": false,
+          "description": "是否需要边界轮廓 geojson，默认 false"
+        }
+      ],
+      "example": "查酒泉市行政区划及下辖区县并拿到边界，childLevel=1、extensions=true",
+      "kind": "readonly",
+      "danger": false,
+      "requires": [],
+      "timeoutMs": 20000,
+      "returns": "districts 行政区数组（name/gb/level/levelName/center{lon,lat}/geojson/children 递归）、suggestion 候选词、count、featureCollection（所有带边界区的 FeatureCollection，可直接画线/画面）。"
     }
   ]
 }

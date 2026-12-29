@@ -12,6 +12,10 @@ apps/demo/public/cesium/
 
 # 离线包产物（tools/pack-offline.ps1 输出，不入库）
 dist-offline/
+# 本地工作区记忆（非项目交付物）
+.workbuddy/
+# 本地 MCP 聚合配置（从 mcp-aggregate.example.json 复制，含本机路径）
+mcp-aggregate.json
 .env*
 !.env.example
 .DS_Store

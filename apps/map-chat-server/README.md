@@ -4,11 +4,11 @@
 
 ## 路由
 
-- `POST /api/chat`：发送消息（`sessionId` + `message`），立即返回，正文与工具轨迹走 SSE。
-- `GET /api/events?sessionId=`：SSE 事件流（`delta` / `tool` / `status` / `done` / `error`）。
+- `POST /api/chat`（默认关闭，`EXO_LEGACY_API=1` 开启）：发送消息（`sessionId` + `message`），立即返回，正文与工具轨迹走 SSE。
+- `GET /api/events?sessionId=`（默认关闭，同上）：SSE 事件流（`delta` / `tool` / `status` / `done` / `error`）。
 - `GET /api/health`：就绪状态（opencode、MCP、语音配置）。
-- `POST /api/confirm`：确认写/破坏性操作；需 `X-Confirm-Session`，token 一次性且与会话绑定，参数逐字一致。
-- `GET /api/voice/health`、`POST /api/voice/asr`、`POST /api/voice/tts`：可选语音能力（未配置 Key 时返回 503 `VOICE_NOT_CONFIGURED`）。
+- `POST /api/confirm`（默认关闭，同上）：确认写/破坏性操作；需 `X-Confirm-Session`，token 一次性且与会话绑定，参数逐字一致。
+- `GET /api/voice/health`、`POST /api/voice/asr`、`POST /api/voice/tts`：可选语音能力（独立于 opencode 挂载，未配置 Key 时返回 503 或 `configured=false`）。
 
 ## 模型配置
 
@@ -27,7 +27,7 @@
 
 ## 能力与 wiki
 
-- `SYSTEM_PROMPT`：外置模板 `system-prompt.md`（可经 `EXO_SYSTEM_PROMPT_FILE` 覆盖），每次 `/api/chat` 现读；`{{CATALOG}}` 替换为当前能力目录（≤80 条全量平铺，>80 条按本轮原话 top-k 召回）。
+- `loadSystemPrompt` / `buildSystemPrompt`：外置模板 `system-prompt.md`（可经 `EXO_SYSTEM_PROMPT_FILE` 覆盖），每轮对话现读；`{{CATALOG}}` 替换为当前能力目录（≤80 条全量平铺，>80 条按本轮原话 top-k 召回）。
 - MCP host：默认进程内托管 bridge + runtime + MCP server，只绑 `127.0.0.1` 临时端口；`EXO_MCP_INPROC=0` 可退回 stdio 子进程模式。
 - `EXO_MCP_AGGREGATE_CONFIG`：把外部 stdio MCP（如天地图）工具并入同一能力索引，模型仍只看到 `call_capability`。
 
@@ -37,7 +37,7 @@
 pnpm check:capabilities
 ```
 
-校验 `apps/demo/capabilities/{map,cesium}/capabilities.json` ↔ wiki ↔ system prompt 能力目录 ↔ 前端注册；漏项、多余、重复、改名残留都会失败并打印文件与 id。
+校验 `apps/demo/capabilities/cesium/capabilities.json` ↔ wiki ↔ system prompt 能力目录 ↔ 前端注册；漏项、多余、重复、改名残留都会失败并打印文件与 id。
 
 ## 依赖版本锁
 

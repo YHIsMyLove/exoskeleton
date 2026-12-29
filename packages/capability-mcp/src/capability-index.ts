@@ -33,7 +33,7 @@ export interface CapabilityIndex {
 }
 
 /** 畸形条目不进索引：宁可判「id 不存在」，也不把不认识的 id 转发给页面。 */
-function toEntry(value: unknown): CapabilityIndexEntry | undefined {
+export function parseCapabilityEntry(value: unknown): CapabilityIndexEntry | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { id, name, params, description, whenToUse, kind, danger, timeoutMs, requires } =
     value as Record<string, unknown>;
@@ -111,7 +111,7 @@ export function readCapabilityIndex(
       : {};
   const capabilities = Array.isArray(record.capabilities) ? record.capabilities : [];
   const entries = capabilities
-    .map(toEntry)
+    .map(parseCapabilityEntry)
     .filter((entry): entry is CapabilityIndexEntry => entry !== undefined);
   if (entries.length === 0) throw new ConfigError(`能力索引没有可用条目：${file}`);
   const aliases =
@@ -126,6 +126,25 @@ export function readCapabilityIndex(
     ids: entries.map((entry) => entry.id),
     byId: new Map(entries.map((e) => [e.id, e])),
     aliases,
+  };
+}
+
+/**
+ * 运行时合并外部 MCP 工具条目：返回新索引，不改原对象。
+ * 同名 id 以 extra 覆盖（与 composeBridge「聚合器优先于页面桥」的路由口径一致）。
+ */
+export function mergeCapabilityIndex(
+  index: CapabilityIndex | undefined,
+  extra: readonly CapabilityIndexEntry[],
+): CapabilityIndex | undefined {
+  if (!index) return undefined;
+  if (extra.length === 0) return index;
+  const byId = new Map(index.byId);
+  for (const entry of extra) byId.set(entry.id, entry);
+  return {
+    ids: [...byId.keys()],
+    byId,
+    aliases: index.aliases,
   };
 }
 

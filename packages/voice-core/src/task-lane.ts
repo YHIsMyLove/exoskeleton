@@ -1,10 +1,10 @@
 /**
- * 任务线（Agent lane）的排队与打断状态机。
+ * 任务线（Agent lane）的待办与打断状态机。
  *
  * 与语音线解耦：
- * - Agent 正忙时收到普通新话 → 入队，不打断当前 run；
- * - 明确打断 → abort 当前 run、清空队列，并让旧的 send Promise 完成后不再影响状态；
- * - 任务完成、语音播报结束或审批处理完后由编排层调用 resume() 取下一句。
+ * - Agent 正忙时收到普通新话 → 只保留最新一条待办（新话覆盖旧话，不累积队列）；
+ * - 明确打断 → abort 当前 run、清空待办，并让旧的 send Promise 完成后不再影响状态；
+ * - 任务完成、语音播报结束或审批处理完后由编排层调用 resume() 取待办执行。
  */
 
 export interface TaskLaneSnapshot {
@@ -38,9 +38,13 @@ export function createTaskLane(options: TaskLaneOptions): TaskLane {
   let generation = 0;
   let running = false;
   let disposed = false;
-  const pending: string[] = [];
+  /** 最多一条最新待办：新话覆盖旧待办，不做多命令 FIFO 队列。 */
+  let pending: string | null = null;
 
-  const snapshot = (): TaskLaneSnapshot => ({ running, pending: [...pending] });
+  const snapshot = (): TaskLaneSnapshot => ({
+    running,
+    pending: pending === null ? [] : [pending],
+  });
   const emit = (): void => {
     options.onChange?.(snapshot());
   };
@@ -64,7 +68,7 @@ export function createTaskLane(options: TaskLaneOptions): TaskLane {
       const trimmed = text.trim();
       if (trimmed === "" || disposed) return "queued";
       if (running || options.isBusy()) {
-        pending.push(trimmed);
+        pending = trimmed;
         emit();
         return "queued";
       }
@@ -75,23 +79,24 @@ export function createTaskLane(options: TaskLaneOptions): TaskLane {
     interrupt() {
       if (disposed) return;
       generation += 1;
-      const wasActive = running || pending.length > 0 || options.isBusy();
+      const wasActive = running || pending !== null || options.isBusy();
       running = false;
-      pending.length = 0;
+      pending = null;
       if (wasActive) options.abort();
       emit();
     },
 
     clearPending() {
-      if (disposed || pending.length === 0) return;
-      pending.length = 0;
+      if (disposed || pending === null) return;
+      pending = null;
       emit();
     },
 
     resume() {
-      if (disposed || running || pending.length === 0 || options.isBusy()) return;
-      const next = pending.shift();
-      if (next !== undefined) start(next);
+      if (disposed || running || pending === null || options.isBusy()) return;
+      const next = pending;
+      pending = null;
+      start(next);
     },
 
     snapshot,
@@ -100,7 +105,7 @@ export function createTaskLane(options: TaskLaneOptions): TaskLane {
       disposed = true;
       generation += 1;
       running = false;
-      pending.length = 0;
+      pending = null;
     },
   };
 }

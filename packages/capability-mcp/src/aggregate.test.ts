@@ -1,11 +1,16 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   composeBridge,
   createAggregatorFromClients,
+  loadServerCapabilities,
   type McpToolClient,
   parseAggregateConfig,
 } from "./aggregate.js";
 import type { Bridge } from "./bridge.js";
+import { type CapabilityIndex, mergeCapabilityIndex } from "./capability-index.js";
 import { ConfigError } from "./config.js";
 
 const tool = (name: string) => ({
@@ -36,6 +41,16 @@ describe("parseAggregateConfig", () => {
     expect(() => parseAggregateConfig({ servers: {} })).toThrow(/不能为空/);
     expect(() => parseAggregateConfig({ servers: { bad: { args: "x" } } })).toThrow(/args/);
     expect(() => parseAggregateConfig({ servers: { bad: { timeoutMs: 0 } } })).toThrow(/timeoutMs/);
+    expect(() => parseAggregateConfig({ servers: { bad: { capabilitiesFile: "" } } })).toThrow(
+      /capabilitiesFile/,
+    );
+    expect(
+      parseAggregateConfig({
+        servers: { tianditu: { command: "node", capabilitiesFile: "caps.json" } },
+      }),
+    ).toEqual({
+      servers: { tianditu: { command: "node", capabilitiesFile: "caps.json" } },
+    });
   });
 });
 
@@ -79,6 +94,84 @@ describe("createAggregatorFromClients", () => {
     await aggregator.close();
     expect(first.close).toHaveBeenCalledTimes(1);
     expect(second.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("capabilities()：声明元数据优先，缺声明时从 MCP schema 派生参数", async () => {
+    const declaredClient: McpToolClient = {
+      listTools: async () => ({
+        tools: [
+          {
+            name: "tdt_poi_search",
+            description: "schema desc",
+            inputSchema: {
+              type: "object",
+              properties: { keyword: { type: "string" } },
+              required: ["keyword"],
+            },
+          },
+        ] as never,
+      }),
+      callTool: async () => ({ content: [] }),
+      close: async () => undefined,
+    };
+    const derivedClient: McpToolClient = {
+      listTools: async () => ({
+        tools: [
+          {
+            name: "other_lookup",
+            title: "其他查询",
+            description: "按名字查询",
+            inputSchema: {
+              type: "object",
+              properties: { name: { type: "string" }, limit: { type: "number" } },
+              required: ["name"],
+            },
+            annotations: { readOnlyHint: true },
+          },
+        ] as never,
+      }),
+      callTool: async () => ({ content: [] }),
+      close: async () => undefined,
+    };
+    const aggregator = await createAggregatorFromClients([
+      {
+        name: "tianditu",
+        client: declaredClient,
+        capabilities: [
+          {
+            id: "tdt_poi_search",
+            name: "天地图地名搜索",
+            kind: "readonly",
+            description: "中文描述",
+            whenToUse: "找地名时用",
+            params: [{ name: "keyword", required: true, type: "string" }],
+          },
+        ],
+      },
+      { name: "other", client: derivedClient },
+    ]);
+    expect(aggregator.capabilities()).toEqual([
+      {
+        id: "tdt_poi_search",
+        name: "天地图地名搜索",
+        kind: "readonly",
+        description: "中文描述",
+        whenToUse: "找地名时用",
+        params: [{ name: "keyword", required: true, type: "string" }],
+      },
+      {
+        id: "other_lookup",
+        name: "其他查询",
+        description: "按名字查询",
+        whenToUse: "按名字查询",
+        params: [
+          { name: "name", required: true, type: "string" },
+          { name: "limit", required: false, type: "number" },
+        ],
+        kind: "readonly",
+      },
+    ]);
+    await aggregator.close();
   });
 
   it("MCP 工具返回 isError 或抛异常都折成 ok:false，不伪装成功", async () => {
@@ -128,6 +221,51 @@ describe("createAggregatorFromClients", () => {
     ]);
     const reply = await aggregator.call("slow_tool", {});
     expect(reply).toMatchObject({ ok: false, code: "TIMEOUT" });
+  });
+});
+
+describe("loadServerCapabilities / mergeCapabilityIndex", () => {
+  it("读取 capabilitiesFile 并只保留合法条目；结构不对明确报错", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-caps-"));
+    try {
+      const file = join(dir, "caps.json");
+      writeFileSync(
+        file,
+        JSON.stringify({
+          capabilities: [
+            { id: "tdt_poi_search", name: "地名搜索", kind: "readonly", params: [] },
+            { name: "缺 id" },
+          ],
+        }),
+        "utf8",
+      );
+      expect(loadServerCapabilities(file).map((entry) => entry.id)).toEqual(["tdt_poi_search"]);
+      const bad = join(dir, "bad.json");
+      writeFileSync(bad, JSON.stringify({ servers: {} }), "utf8");
+      expect(() => loadServerCapabilities(bad)).toThrow(ConfigError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("合并聚合工具条目：追加新 id、同名覆盖、不改原索引", () => {
+    const base: CapabilityIndex = {
+      ids: ["camera_fly_to", "tdt_poi_search"],
+      byId: new Map([
+        ["camera_fly_to", { id: "camera_fly_to", name: "相机", params: [] }],
+        ["tdt_poi_search", { id: "tdt_poi_search", name: "旧", params: [] }],
+      ]),
+      aliases: new Map(),
+    };
+    const merged = mergeCapabilityIndex(base, [
+      { id: "tdt_poi_search", name: "天地图地名搜索", kind: "readonly", params: [] },
+      { id: "tdt_drive_plan", name: "驾车路线", kind: "readonly", params: [] },
+    ]);
+    expect(merged?.ids).toEqual(["camera_fly_to", "tdt_poi_search", "tdt_drive_plan"]);
+    expect(merged?.byId.get("tdt_poi_search")?.name).toBe("天地图地名搜索");
+    expect(base.byId.get("tdt_poi_search")?.name).toBe("旧");
+    expect(mergeCapabilityIndex(undefined, [])).toBeUndefined();
+    expect(mergeCapabilityIndex(base, [])).toBe(base);
   });
 });
 

@@ -1,6 +1,11 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import type { VoiceAdapter, VoiceServerMessage } from "@exoskeleton/voice-core";
+import type {
+  VoiceAdapter,
+  VoiceServerMessage,
+  VoiceStreamTranscribeHandlers,
+  VoiceStreamTranscriber,
+} from "@exoskeleton/voice-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { createVoiceServer, defaultOriginAllowed, type VoiceServer } from "./server.js";
@@ -36,6 +41,50 @@ function createFakeAdapter(): FakeAdapter {
         if (input.signal?.aborted) throw new Error("aborted");
       }
       return { audio: new Uint8Array([1, 2, 3]), mimeType: "audio/wav" };
+    },
+  };
+}
+
+interface StreamingBehavior {
+  finish: "text" | "empty" | "reject";
+  partials?: string[];
+}
+
+function createStreamingAdapter(behavior: StreamingBehavior): FakeAdapter & {
+  streamedChunks: Uint8Array[];
+  aborted: number;
+  handlers: VoiceStreamTranscribeHandlers[];
+} {
+  const base = createFakeAdapter();
+  const streamedChunks: Uint8Array[] = [];
+  const handlers: VoiceStreamTranscribeHandlers[] = [];
+  const state = { aborted: 0 };
+  return {
+    ...base,
+    streamedChunks,
+    handlers,
+    get aborted() {
+      return state.aborted;
+    },
+    streamTranscribe(_input, nextHandlers) {
+      if (nextHandlers) handlers.push(nextHandlers);
+      const transcriber: VoiceStreamTranscriber = {
+        push(chunk) {
+          streamedChunks.push(chunk);
+          const index = streamedChunks.length - 1;
+          const partial = behavior.partials?.[index];
+          if (partial !== undefined) nextHandlers?.onPartial?.(partial);
+        },
+        finish() {
+          if (behavior.finish === "reject") return Promise.reject(new Error("stream failed"));
+          if (behavior.finish === "empty") return Promise.resolve("");
+          return Promise.resolve("定位到北京");
+        },
+        abort() {
+          state.aborted += 1;
+        },
+      };
+      return transcriber;
     },
   };
 }
@@ -125,6 +174,118 @@ describe("voice WebSocket 协议", () => {
     expect(adapter.transcriptions).toHaveLength(1);
     expect(Array.from(adapter.transcriptions[0]?.audio ?? [])).toEqual([1, 2, 3, 4, 5, 6]);
     expect(adapter.transcriptions[0]?.sampleRate).toBe(16_000);
+  });
+
+  it("流式 adapter：说话期间转发 asr.partial，结束后用流式 final 不调用批量转写", async () => {
+    const adapter = createStreamingAdapter({
+      finish: "text",
+      partials: ["定位", "定位到北京"],
+    });
+    const { port, voice, server } = await start(adapter);
+    cleanups.push(() => {
+      voice.close();
+      server.close();
+    });
+    const ws = await connect(port);
+    cleanups.push(() => ws.close());
+
+    ws.send(
+      JSON.stringify({
+        type: "session.start",
+        audio: { format: "pcm16", sampleRate: 16_000 },
+        tts: true,
+      }),
+    );
+    await nextMessage(ws);
+
+    ws.send(JSON.stringify({ type: "input.speech_started", utteranceId: "u2" }));
+    ws.send(new Uint8Array([1, 2]));
+    expect(await nextMessage(ws)).toEqual({
+      type: "asr.partial",
+      utteranceId: "u2",
+      text: "定位",
+    });
+    ws.send(new Uint8Array([3, 4]));
+    expect(await nextMessage(ws)).toEqual({
+      type: "asr.partial",
+      utteranceId: "u2",
+      text: "定位到北京",
+    });
+    ws.send(JSON.stringify({ type: "input.speech_ended", utteranceId: "u2" }));
+
+    expect(await nextMessage(ws)).toEqual({
+      type: "asr.final",
+      utteranceId: "u2",
+      text: "定位到北京",
+    });
+    expect(adapter.transcriptions).toHaveLength(0);
+    expect(adapter.streamedChunks.map((chunk) => Array.from(chunk))).toEqual([
+      [1, 2],
+      [3, 4],
+    ]);
+    expect(adapter.handlers).toHaveLength(1);
+  });
+
+  it("流式结果为空时回退整段转写，且只发一次 asr.final", async () => {
+    const adapter = createStreamingAdapter({ finish: "empty" });
+    const { port, voice, server } = await start(adapter);
+    cleanups.push(() => {
+      voice.close();
+      server.close();
+    });
+    const ws = await connect(port);
+    cleanups.push(() => ws.close());
+    ws.send(
+      JSON.stringify({
+        type: "session.start",
+        audio: { format: "pcm16", sampleRate: 16_000 },
+        tts: true,
+      }),
+    );
+    await nextMessage(ws);
+
+    ws.send(JSON.stringify({ type: "input.speech_started", utteranceId: "u3" }));
+    ws.send(new Uint8Array([9, 8]));
+    ws.send(JSON.stringify({ type: "input.speech_ended", utteranceId: "u3" }));
+
+    expect(await nextMessage(ws)).toEqual({
+      type: "asr.final",
+      utteranceId: "u3",
+      text: "定位到北京",
+    });
+    expect(adapter.transcriptions).toHaveLength(1);
+    expect(Array.from(adapter.transcriptions[0]?.audio ?? [])).toEqual([9, 8]);
+    expect(adapter.aborted).toBe(1);
+  });
+
+  it("流式识别抛错时回退整段转写，不把内部错误发给前端", async () => {
+    const adapter = createStreamingAdapter({ finish: "reject" });
+    const { port, voice, server } = await start(adapter);
+    cleanups.push(() => {
+      voice.close();
+      server.close();
+    });
+    const ws = await connect(port);
+    cleanups.push(() => ws.close());
+    ws.send(
+      JSON.stringify({
+        type: "session.start",
+        audio: { format: "pcm16", sampleRate: 16_000 },
+        tts: true,
+      }),
+    );
+    await nextMessage(ws);
+
+    ws.send(JSON.stringify({ type: "input.speech_started", utteranceId: "u4" }));
+    ws.send(new Uint8Array([5]));
+    ws.send(JSON.stringify({ type: "input.speech_ended", utteranceId: "u4" }));
+
+    expect(await nextMessage(ws)).toEqual({
+      type: "asr.final",
+      utteranceId: "u4",
+      text: "定位到北京",
+    });
+    expect(adapter.transcriptions).toHaveLength(1);
   });
 
   it("tts.speak 返回 audio + done；tts.cancel 中止进行中的合成", async () => {

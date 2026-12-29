@@ -21,7 +21,20 @@ function createFakeViewer() {
     list.splice(index, 1);
     return true;
   };
+  const camera = {
+    positionCartographic: { longitude: 0, latitude: 0, height: 0 },
+    heading: 0,
+    pitch: 0,
+    roll: 0,
+    setView: (_options: unknown) => undefined,
+    cancelFlight: () => undefined,
+    lookAtTransform: () => undefined,
+    lookAt: () => undefined,
+    flyTo: () => undefined,
+    setViewCalls: 0,
+  };
   const viewer = {
+    camera,
     imageryLayers: {
       get length() {
         return imagery.length;
@@ -74,7 +87,7 @@ describe("apps/demo 3D Cesium 能力清单", () => {
     const declared = spec.capabilities.map((cap) => cap.id).sort();
     const implemented = Object.keys(api).sort();
     expect(implemented).toEqual(declared);
-    expect(implemented).toHaveLength(19);
+    expect(implemented).toHaveLength(20);
   });
 
   it("只包含约定的 camera/layer/geometry 能力，不保留旧业务/鼠标交互条目", () => {
@@ -84,6 +97,7 @@ describe("apps/demo 3D Cesium 能力清单", () => {
       "camera_set_view",
       "camera_get_view",
       "camera_orbit",
+      "camera_fly_along_line",
       "camera_stop",
       "camera_zoom_in",
       "camera_zoom_out",
@@ -146,6 +160,32 @@ describe("通用能力非法参数不假成功", () => {
     expect((await api.camera_fly_to({ target: "bad" })).code).toBe("INVALID_PARAMS");
     expect((await api.camera_orbit({ target: "bad" })).code).toBe("INVALID_PARAMS");
     expect((await api.camera_orbit({ target: "107.6,35.7", direction: "diag" })).code).toBe(
+      "INVALID_PARAMS",
+    );
+    const flyViewer = createFakeViewer();
+    const flyApi = createCesiumCapabilities(flyViewer.viewer);
+    expect((await flyApi.camera_fly_along_line({})).code).toBe("INVALID_PARAMS");
+    expect((await flyApi.camera_fly_along_line({ line: "107.6,35.7" })).code).toBe(
+      "INVALID_PARAMS",
+    );
+    expect((await flyApi.camera_fly_along_line({ line: "bad;107.7,35.7" })).code).toBe(
+      "INVALID_PARAMS",
+    );
+    expect(
+      (
+        await flyApi.camera_fly_along_line({
+          line: "107.6,35.7;107.7,35.7",
+          geometryId: "g-1",
+        })
+      ).code,
+    ).toBe("INVALID_PARAMS");
+    expect(
+      (await flyApi.camera_fly_along_line({ line: "107.6,35.7;107.7,35.7", speed: 0 })).code,
+    ).toBe("INVALID_PARAMS");
+    expect(
+      (await flyApi.camera_fly_along_line({ line: "107.6,35.7;107.7,35.7", height: -1 })).code,
+    ).toBe("INVALID_PARAMS");
+    expect((await flyApi.camera_fly_along_line({ geometryId: "missing" })).code).toBe(
       "INVALID_PARAMS",
     );
     expect((await api.camera_zoom_to_bbox({ bbox: "1,2,3" })).code).toBe("INVALID_PARAMS");
@@ -345,6 +385,98 @@ describe("通用图层与几何真实读写（假 viewer）", () => {
     });
     expect(loaded.ok).toBe(true);
     expect(Cesium.HeightReference.CLAMP_TO_GROUND).toBe(1);
+  });
+});
+
+describe("camera_fly_along_line 沿线飞行", () => {
+  it("按已加载线几何（如天地图驾车路线 geojson 加载的结果）启动，返回长度/速度/高度/时长，可 camera_stop 停止", async () => {
+    const { viewer } = createFakeViewer();
+    const api = createCesiumCapabilities(viewer);
+    const line = JSON.stringify({
+      type: "LineString",
+      coordinates: [
+        [107.6, 35.7],
+        [107.61, 35.71],
+        [107.62, 35.72],
+      ],
+    });
+    const loaded = await api.geometry_load({ geometryId: "route-1", geojson: line });
+    expect(loaded.ok).toBe(true);
+
+    const started = await api.camera_fly_along_line({
+      geometryId: "route-1",
+      speed: 100,
+      height: 250,
+    });
+    expect(started.ok).toBe(true);
+    expect(started.result).toMatchObject({
+      flying: true,
+      source: "geometry:route-1",
+      points: 3,
+      speed: 100,
+      height: 250,
+    });
+    const result = started.result as { lengthMeters: number; durationSeconds: number };
+    expect(result.lengthMeters).toBeGreaterThan(1000);
+    expect(result.durationSeconds).toBeCloseTo(result.lengthMeters / 100, 0);
+    expect(started.message).toContain("沿线飞行");
+
+    const stopped = await api.camera_stop({});
+    expect(stopped.ok).toBe(true);
+    expect((stopped.result as { stopped: boolean }).stopped).toBe(true);
+
+    // 停止后再操作相机（例如 fly_to）不会被旧飞行帧覆盖
+    const moved = await api.camera_fly_to({ target: "107.6,35.7", duration: 0 });
+    expect(moved.ok).toBe(true);
+  });
+
+  it("支持直接给坐标串或 GeoJSON LineString，缺省速度/高度生效；不含折线的几何明确拒绝", async () => {
+    const { viewer } = createFakeViewer();
+    const api = createCesiumCapabilities(viewer);
+    const fromText = await api.camera_fly_along_line({
+      line: "107.6,35.7;107.61,35.71",
+    });
+    expect(fromText.ok).toBe(true);
+    expect(fromText.result).toMatchObject({ source: "line", points: 2, speed: 60, height: 300 });
+    await api.camera_stop({});
+
+    const fromGeoJson = await api.camera_fly_along_line({
+      line: JSON.stringify({
+        type: "Feature",
+        properties: {},
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [107.6, 35.7],
+            [107.61, 35.71],
+          ],
+        },
+      }),
+      height: 500,
+    });
+    expect(fromGeoJson.ok).toBe(true);
+    expect(fromGeoJson.result).toMatchObject({ points: 2, height: 500 });
+    await api.camera_stop({});
+
+    // 用面几何验证「不含折线」拒绝；Point 在无 document 的单测环境里无法建 billboard
+    const polygon = await api.geometry_load({
+      geometryId: "poly-1",
+      geojson: JSON.stringify({
+        type: "Polygon",
+        coordinates: [
+          [
+            [107.6, 35.7],
+            [107.7, 35.7],
+            [107.7, 35.8],
+            [107.6, 35.7],
+          ],
+        ],
+      }),
+    });
+    expect(polygon.ok).toBe(true);
+    const rejected = await api.camera_fly_along_line({ geometryId: "poly-1" });
+    expect(rejected.code).toBe("INVALID_PARAMS");
+    expect(rejected.message).toContain("不含折线");
   });
 });
 

@@ -71,7 +71,8 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "tdt_drive_plan",
-    description: "天地图驾车路线规划：按起点、终点坐标返回距离、耗时与分段导航指令（可带途经点）。",
+    description:
+      "天地图驾车路线规划：按起点、终点坐标返回距离、耗时、分段导航指令（可带途经点）以及整条路线的坐标点 routeLine 与可直接用于 cesium__geometry_load 画线的 GeoJSON LineString（geojson 字段）；画线后可配合 cesium__camera_fly_along_line 沿线飞行。",
     inputSchema: {
       type: "object",
       properties: {
@@ -102,6 +103,31 @@ export const TOOLS: Tool[] = [
         },
       },
       required: ["origin", "destination"],
+    },
+  },
+  {
+    name: "tdt_admin_division",
+    description:
+      "天地图行政区划 V2.0：按行政区划名称（支持模糊）或 9 位行政区划编码查询行政区信息，返回名称、gb 编码、级别（国家级5/省级4/市级3/区县级2）、中心点 center（lon/lat）、下级 children 与边界 geojson。extensions=true 时返回边界轮廓的 GeoJSON（Polygon/MultiPolygon，可直接交给 cesium__geometry_load 画边界）；childLevel 控制展开几级下级（0-3）；keyword 只有一个字符时只返回 suggestion 候选词。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        keyword: {
+          type: "string",
+          description:
+            "行政区划名称或 9 位行政区划编码，如「北京」「酒泉市」「156110000」；名称支持模糊查询",
+        },
+        childLevel: {
+          type: "number",
+          description:
+            "返回下级的级数：0=不返回下级（默认），1=返回下一级，2=返回下两级，3=返回下三级",
+        },
+        extensions: {
+          type: "boolean",
+          description: "是否需要边界轮廓 geojson，默认 false；需要画行政区边界时设 true",
+        },
+      },
+      required: ["keyword"],
     },
   },
 ];

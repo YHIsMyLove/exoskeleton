@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
+import { dirname, resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { PageReply } from "./bridge.js";
+import { type CapabilityIndexEntry, parseCapabilityEntry } from "./capability-index.js";
 import { ConfigError } from "./config.js";
 
 /**
@@ -23,6 +25,8 @@ export interface AggregateServerConfig {
   env?: Record<string, string>;
   cwd?: string;
   timeoutMs?: number;
+  /** 可选能力声明 JSON（{capabilities:[...]}）：为同名 MCP 工具提供中文目录/参数/风险元数据。 */
+  capabilitiesFile?: string;
 }
 
 export interface AggregateConfig {
@@ -42,6 +46,8 @@ export interface McpAggregator {
   call(id: string, params: Record<string, unknown>): Promise<PageReply>;
   toolNames(): string[];
   servers(): Array<{ name: string; tools: string[] }>;
+  /** 聚合工具的能力条目：有 capabilitiesFile 用声明元数据，否则从 MCP schema 派生。 */
+  capabilities(): CapabilityIndexEntry[];
   close(): Promise<void>;
 }
 
@@ -63,8 +69,15 @@ export function parseAggregateConfig(raw: unknown): AggregateConfig {
     const env = value.env;
     const cwd = value.cwd;
     const timeoutMs = value.timeoutMs;
+    const capabilitiesFile = value.capabilitiesFile;
     if (command !== undefined && (typeof command !== "string" || command.trim() === "")) {
       throw new ConfigError(`MCP 聚合配置 servers.${name}.command 必须是非空字符串`);
+    }
+    if (
+      capabilitiesFile !== undefined &&
+      (typeof capabilitiesFile !== "string" || capabilitiesFile.trim() === "")
+    ) {
+      throw new ConfigError(`MCP 聚合配置 servers.${name}.capabilitiesFile 必须是非空字符串`);
     }
     if (
       args !== undefined &&
@@ -93,6 +106,7 @@ export function parseAggregateConfig(raw: unknown): AggregateConfig {
       ...(isRecord(env) ? { env: env as Record<string, string> } : {}),
       ...(typeof cwd === "string" ? { cwd } : {}),
       ...(typeof timeoutMs === "number" ? { timeoutMs } : {}),
+      ...(typeof capabilitiesFile === "string" ? { capabilitiesFile } : {}),
     };
   }
   if (Object.keys(servers).length === 0) {
@@ -114,7 +128,65 @@ export function loadAggregateConfig(
     const reason = error instanceof Error ? error.message : String(error);
     throw new ConfigError(`读取 MCP 聚合配置失败：${file}（${reason}）`);
   }
-  return parseAggregateConfig(raw);
+  const parsed = parseAggregateConfig(raw);
+  // capabilitiesFile 相对聚合配置文件所在目录解析，离线包与源码仓库同一份配置都能用
+  const baseDir = dirname(resolve(file));
+  for (const server of Object.values(parsed.servers)) {
+    if (server.capabilitiesFile)
+      server.capabilitiesFile = resolve(baseDir, server.capabilitiesFile);
+  }
+  return parsed;
+}
+
+/** 读 server 的能力声明文件（与 descriptor 同形 {capabilities:[...]}），只取索引所需字段。 */
+export function loadServerCapabilities(file: string): CapabilityIndexEntry[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ConfigError(`读取 MCP 能力声明失败：${file}（${reason}）`);
+  }
+  const list = isRecord(raw) && Array.isArray(raw.capabilities) ? raw.capabilities : null;
+  if (!list) throw new ConfigError(`MCP 能力声明必须是 { capabilities: [...] }：${file}`);
+  const entries = list
+    .map(parseCapabilityEntry)
+    .filter((entry): entry is CapabilityIndexEntry => entry !== undefined);
+  if (entries.length === 0) throw new ConfigError(`MCP 能力声明没有可用条目：${file}`);
+  return entries;
+}
+
+/** 无能力声明文件时从 MCP 工具 schema 派生目录条目；风险按只读标注保守判断。 */
+function deriveEntry(tool: Tool): CapabilityIndexEntry {
+  const schema: Record<string, unknown> = isRecord(tool.inputSchema) ? tool.inputSchema : {};
+  const props: Record<string, unknown> = isRecord(schema.properties) ? schema.properties : {};
+  const rawRequired: unknown[] = Array.isArray(schema.required) ? schema.required : [];
+  const required = rawRequired.filter((name): name is string => typeof name === "string");
+  const params = Object.entries(props).map(([name, definition]) => {
+    const record = isRecord(definition) ? definition : {};
+    const rawType = record.type;
+    const type =
+      typeof rawType === "string"
+        ? rawType
+        : Array.isArray(rawType)
+          ? rawType.find((item): item is string => typeof item === "string")
+          : undefined;
+    return {
+      name,
+      required: required.includes(name),
+      ...(type ? { type } : {}),
+    };
+  });
+  const desc = typeof tool.description === "string" ? tool.description.trim() : "";
+  const title = (tool as { title?: unknown }).title;
+  const annotations = (tool as { annotations?: { readOnlyHint?: unknown } }).annotations;
+  return {
+    id: tool.name,
+    name: typeof title === "string" && title.trim() !== "" ? title : tool.name,
+    params,
+    ...(desc ? { description: desc, whenToUse: desc } : {}),
+    ...(annotations?.readOnlyHint === true ? { kind: "readonly" } : {}),
+  };
 }
 
 function responseText(result: CallToolResult): string {
@@ -126,13 +198,21 @@ function responseText(result: CallToolResult): string {
 
 /** 组装路由表：同名工具跨 server 重复直接拒绝启动（不猜该调谁）。 */
 export async function createAggregatorFromClients(
-  entries: Array<{ name: string; client: McpToolClient; timeoutMs?: number }>,
+  entries: Array<{
+    name: string;
+    client: McpToolClient;
+    timeoutMs?: number;
+    /** 可选：该 server 的能力声明条目，按 id 覆盖从 MCP schema 派生的元数据。 */
+    capabilities?: CapabilityIndexEntry[];
+  }>,
 ): Promise<McpAggregator> {
   const routes = new Map<string, { server: string; client: McpToolClient; timeoutMs: number }>();
   const servers: Array<{ name: string; tools: string[] }> = [];
+  const toolEntries: CapabilityIndexEntry[] = [];
   for (const entry of entries) {
     const listed = await entry.client.listTools();
     const names: string[] = [];
+    const metadata = new Map((entry.capabilities ?? []).map((item) => [item.id, item]));
     for (const tool of listed.tools ?? []) {
       if (typeof tool?.name !== "string" || tool.name === "") continue;
       const existing = routes.get(tool.name);
@@ -148,6 +228,12 @@ export async function createAggregatorFromClients(
         timeoutMs: entry.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS,
       });
       names.push(tool.name);
+      const declared = metadata.get(tool.name);
+      toolEntries.push(
+        declared
+          ? { ...declared, params: declared.params.map((param) => ({ ...param })) }
+          : deriveEntry(tool),
+      );
     }
     servers.push({ name: entry.name, tools: names });
   }
@@ -212,6 +298,8 @@ export async function createAggregatorFromClients(
     has: (id) => routes.has(id),
     toolNames: () => [...routes.keys()],
     servers: () => servers.map((server) => ({ ...server, tools: [...server.tools] })),
+    capabilities: () =>
+      toolEntries.map((entry) => ({ ...entry, params: entry.params.map((p) => ({ ...p })) })),
     call: async (id, params) => {
       const route = routes.get(id);
       if (!route) {
@@ -230,8 +318,16 @@ export async function createMcpAggregator(
   config: AggregateConfig | undefined,
 ): Promise<McpAggregator | undefined> {
   if (!config) return undefined;
-  const entries: Array<{ name: string; client: McpToolClient; timeoutMs?: number }> = [];
+  const entries: Array<{
+    name: string;
+    client: McpToolClient;
+    timeoutMs?: number;
+    capabilities?: CapabilityIndexEntry[];
+  }> = [];
   for (const [name, server] of Object.entries(config.servers)) {
+    const capabilities = server.capabilitiesFile
+      ? loadServerCapabilities(server.capabilitiesFile)
+      : undefined;
     const command = server.command ?? process.execPath;
     const resolvedCommand = command === "node" ? process.execPath : command;
     const env = Object.fromEntries(
@@ -257,6 +353,7 @@ export async function createMcpAggregator(
       name,
       client: client as unknown as McpToolClient,
       ...(server.timeoutMs !== undefined ? { timeoutMs: server.timeoutMs } : {}),
+      ...(capabilities !== undefined ? { capabilities } : {}),
     });
   }
   try {

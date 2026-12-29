@@ -22,7 +22,7 @@ import { buildCatalog } from "./opencode.js";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PROMPT_FILE = "apps/map-chat-server/src/opencode.ts";
 
-/** 已声明、但 Cesium 前端尚未实现的能力；当前 19 条已全部实现，留空。 */
+/** 已声明、但 Cesium 前端尚未实现的能力；当前 20 条已全部实现，留空。 */
 const CESIUM_PENDING: string[] = [];
 
 interface FrontendSource {
@@ -48,18 +48,6 @@ interface Target {
 }
 
 const TARGETS: Target[] = [
-  {
-    name: "apps/demo 2D OpenLayers 能力",
-    specFile: "apps/demo/capabilities/map/capabilities.json",
-    wikiFile: "apps/demo/.cap-wiki/map/_capability-index.json",
-    frontendFiles: [{ file: "apps/demo/src/exo-map.ts", interfaceName: "ExoApi" }],
-    registration: {
-      file: "apps/demo/src/main.ts",
-      pattern: /window\.exoMap\s*=\s*Object\.fromEntries\(/,
-      message: "页面没有把 api 注册到 window.exoMap",
-    },
-    pending: [],
-  },
   {
     name: "apps/demo 3D Cesium 能力",
     specFile: "apps/demo/capabilities/cesium/capabilities.json",
