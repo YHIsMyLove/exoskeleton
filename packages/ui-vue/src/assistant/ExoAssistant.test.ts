@@ -13,6 +13,8 @@ import { createCopilotKitNodeListener } from "@copilotkit/runtime/node";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { Observable } from "rxjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { defineComponent, h } from "vue";
+import type { VoiceChatPort } from "../voice/port.js";
 import ExoAssistant from "./ExoAssistant.vue";
 
 interface RunRecord {
@@ -360,6 +362,60 @@ describe("ExoAssistant（CopilotKit 内盒 + 自研外壳）", () => {
       );
       expect(record.threadId).toBe(secondThread);
       expect(secondThread).not.toBe(firstThread);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("语音端口与文本共享同一 thread：voicePort.run 走当前线程，新会话后跟随新 threadId", async () => {
+    const captured: { port: VoiceChatPort | null } = { port: null };
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(
+            ExoAssistant,
+            { runtimeUrl: `${baseUrl}/agui`, showVoiceBar: false, title: "外骨骼助手" },
+            {
+              toolbar: (scope: { voice: VoiceChatPort }) => {
+                captured.port = scope.voice;
+                return null;
+              },
+            },
+          );
+      },
+    });
+    const wrapper = mount(Host, { attachTo: document.body });
+    try {
+      await waitFor(
+        "assistant ready",
+        () => wrapper.find('[data-testid="composer"]').attributes("disabled") === undefined,
+      );
+      const port = await waitFor("voice port", () => captured.port);
+      const firstThread = threadIdOf(wrapper);
+      expect(firstThread).not.toBe("");
+      expect(port.threadId.value).toBe(firstThread);
+
+      await port.run("voice hello");
+      const record = await waitFor("voice run", () =>
+        agent.runs.find((one) => one.lastUserText === "voice hello"),
+      );
+      expect(record.threadId).toBe(firstThread);
+      await waitFor("voice reply visible in text transcript", () =>
+        wrapper.text().includes("pong:voice hello"),
+      );
+
+      await wrapper.find('[data-testid="new-thread"]').trigger("click");
+      const secondThread = await waitFor("thread changed", () => {
+        const next = port.threadId.value;
+        return next !== "" && next !== firstThread ? next : null;
+      });
+      expect(secondThread).not.toBe(firstThread);
+
+      await port.run("voice again");
+      const nextRecord = await waitFor("voice run on new thread", () =>
+        agent.runs.find((one) => one.lastUserText === "voice again"),
+      );
+      expect(nextRecord.threadId).toBe(secondThread);
     } finally {
       wrapper.unmount();
     }

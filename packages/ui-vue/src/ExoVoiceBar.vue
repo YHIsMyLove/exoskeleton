@@ -77,7 +77,12 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="exo-voice" data-testid="exo-voice" :data-active="active">
+  <section
+    class="exo-voice"
+    data-testid="exo-voice"
+    :data-active="active"
+    :data-thread-id="chat.threadId.value"
+  >
     <div class="exo-voice__row">
       <button
         type="button"

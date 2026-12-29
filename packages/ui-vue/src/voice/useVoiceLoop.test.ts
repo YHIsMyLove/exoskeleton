@@ -325,6 +325,68 @@ describe("useVoiceLoop", () => {
     }
   });
 
+  it("线程切换：停播报、清 TaskLane 队列、推进 speechEpoch 丢弃旧句识别", async () => {
+    const ctx = await setup();
+    try {
+      const base = ctx.chat.state.value;
+      h.captureOptions?.onSpeechStart("u-old");
+      ctx.chat.state.value = { ...base, status: "streaming" };
+      await nextTick();
+      ctx.chat.state.value = {
+        ...base,
+        status: "idle",
+        messages: [
+          {
+            id: "a-thread-1",
+            role: "assistant",
+            content: "第一句。",
+            status: "done",
+          },
+        ],
+      };
+      await flush();
+      ctx.socket.emit({
+        type: "tts.audio",
+        id: "tts-1#0",
+        mimeType: "audio/wav",
+        data: AUDIO_BASE64,
+      });
+      await flush();
+      expect(ctx.loop.status.value).toBe("speaking");
+      expect(h.playQueue).toHaveLength(1);
+
+      // 忙时说话进入待办队列
+      ctx.chat.state.value = { ...ctx.chat.state.value, status: "streaming" };
+      await nextTick();
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-q", text: "旧线程待办" });
+      expect(ctx.loop.queue.value).toEqual(["旧线程待办"]);
+
+      // 切换线程（桥接层同步重置为新的空线程状态）
+      ctx.chat.threadId.value = "t-2";
+      ctx.chat.state.value = createVoiceChatState({ threadId: "t-2" });
+      await flush();
+
+      expect(ctx.loop.queue.value).toEqual([]);
+      expect(h.playQueue).toHaveLength(0);
+      expect(ctx.chat.stop).toHaveBeenCalled();
+      const cancels = ctx.socket.messages().filter((message) => message.type === "tts.cancel");
+      expect(cancels.some((message) => message.id === undefined)).toBe(true);
+      expect(ctx.loop.transcript.value).toBe("");
+      expect(ctx.loop.status.value).toBe("listening");
+
+      // 切换前已开口的迟到 final 不提交
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-old", text: "旧线程迟到" });
+      expect(ctx.chat.run).not.toHaveBeenCalledWith("旧线程迟到");
+
+      // 新线程开口正常提交
+      h.captureOptions?.onSpeechStart("u-new");
+      ctx.socket.emit({ type: "asr.final", utteranceId: "u-new", text: "新线程说话" });
+      expect(ctx.chat.run).toHaveBeenCalledWith("新线程说话");
+    } finally {
+      ctx.dispose();
+    }
+  });
+
   it("播报时用户开口立即停播报并取消后续句子合成", async () => {
     const ctx = await setup();
     try {

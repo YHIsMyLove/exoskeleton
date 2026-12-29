@@ -1,8 +1,8 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { shallowRef } from "vue";
+import { nextTick, shallowRef } from "vue";
 import ExoVoiceBar from "./ExoVoiceBar.vue";
-import { createVoiceChatState, type VoiceChatPort } from "./voice/port.js";
+import { createVoiceChatState } from "./voice/port.js";
 
 class FakeWebSocket {
   static readonly CONNECTING = 0;
@@ -36,7 +36,7 @@ class FakeWebSocket {
   }
 }
 
-const createChat = (): VoiceChatPort => ({
+const createChat = () => ({
   state: shallowRef(createVoiceChatState({ threadId: "t-1" })),
   threadId: shallowRef("t-1"),
   isRunning: shallowRef(false),
@@ -72,5 +72,18 @@ describe("ExoVoiceBar.vue", () => {
 
   it("显式传 tts=false 时关闭 TTS", () => {
     expect(sessionStartFor({ tts: false }).tts).toBe(false);
+  });
+
+  it("线程切换：语音条跟随端口 threadId 更新", async () => {
+    FakeWebSocket.instances = [];
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    const chat = createChat();
+    const wrapper = mount(ExoVoiceBar, { props: { chat } });
+    const bar = wrapper.find('[data-testid="exo-voice"]');
+    expect(bar.attributes("data-thread-id")).toBe("t-1");
+    chat.threadId.value = "t-2";
+    await nextTick();
+    expect(wrapper.find('[data-testid="exo-voice"]').attributes("data-thread-id")).toBe("t-2");
+    wrapper.unmount();
   });
 });

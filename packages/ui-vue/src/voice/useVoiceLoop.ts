@@ -112,7 +112,12 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
 
   const isChatBusy = (): boolean => {
     const current = chat.state.value.status;
-    return current === "streaming" || current === "reconnecting" || current === "awaiting-approval";
+    return (
+      chat.isRunning.value ||
+      current === "streaming" ||
+      current === "reconnecting" ||
+      current === "awaiting-approval"
+    );
   };
 
   const latestAssistantMessage = () => {
@@ -261,6 +266,26 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
     stopSpeaking();
     syncStatus();
   };
+
+  /** 线程切换清理：停播报、清 TaskLane/队列、推进 speechEpoch 丢弃旧句迟到识别。 */
+  const resetForThreadSwitch = (): void => {
+    speechEpoch += 1;
+    stopSpeaking();
+    lane.interrupt();
+    pendingUtterances.clear();
+    audioSeen.clear();
+    suppressedAssistantIds.clear();
+    lastSpokenMessageId = null;
+    transcript.value = "";
+    error.value = null;
+    syncStatus();
+    log("线程已切换：已停止播报并清空语音队列");
+  };
+
+  const stopThreadWatch = watch(chat.threadId, (next, previous) => {
+    if (next === previous || previous === "" || next === "") return;
+    resetForThreadSwitch();
+  });
 
   const isStaleUtterance = (utteranceId: string): boolean => {
     const epoch = utteranceEpochs.get(utteranceId);
@@ -541,6 +566,7 @@ export function useVoiceLoop(options: UseVoiceLoopOptions): UseVoiceLoopReturn {
     onScopeDispose(() => {
       disposed = true;
       stopWatch();
+      stopThreadWatch();
       active.value = false;
       capture?.stop();
       capture = null;
