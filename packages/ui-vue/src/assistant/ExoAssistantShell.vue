@@ -2,9 +2,12 @@
 /**
  * 自研外壳：布局/主题/审批/语音条。状态与动作全部经 useCopilotChatBridge 取自 CopilotKit。
  */
-import { computed, nextTick, ref, watch } from "vue";
+import type { AssistantMessage, Message } from "@ag-ui/core";
+import { CopilotChatToolCallsView, useDefaultRenderTool, useRenderTool } from "@copilotkit/vue";
+import { computed, h, nextTick, ref, watch } from "vue";
 import ExoVoiceBar from "../ExoVoiceBar.vue";
-import { buildTranscript } from "./chat-messages.js";
+import { buildTranscript, type TranscriptTool } from "./chat-messages.js";
+import ExoToolCard from "./ExoToolCard.vue";
 import { useCopilotChatBridge } from "./useCopilotChatBridge.js";
 
 const props = withDefaults(
@@ -44,6 +47,10 @@ const {
 const draft = ref("");
 const transcriptEl = ref<HTMLElement | null>(null);
 const entries = computed(() => buildTranscript(messages.value, isRunning.value));
+const rawMessages = computed<Message[]>(() => [...messages.value]);
+const pendingApprovalCount = computed(
+  () => approvals.value.filter((approval) => approval.status === "pending").length,
+);
 const composerDisabled = computed(() => !isReady.value || isAwaitingApproval.value);
 const newThreadDisabled = computed(() => !isReady.value || isRunning.value);
 
@@ -55,19 +62,104 @@ const statusText = computed(() => {
   return "";
 });
 
-const toolLabel = (status: "running" | "completed" | "error"): string => {
-  switch (status) {
-    case "running":
-      return "执行中";
-    case "completed":
-      return "已完成";
-    default:
-      return "失败";
-  }
+const CAPABILITY_TOOL_NAME = "call_capability";
+const CAPABILITY_ERROR_CODE =
+  /^(?:NOT_ALLOWED|NEEDS_CONFIRM|INVALID_TOKEN|INVALID_RECEIPT|INVALID_PARAMS|RATE_LIMITED|APPROVAL_DENIED|AUDIT_UNAVAILABLE|INTERNAL|REJECTED|UNAVAILABLE):/;
+
+interface ToolRenderInput {
+  name: string;
+  toolCallId: string;
+  parameters?: unknown;
+  status: "inProgress" | "executing" | "complete";
+  result?: string;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const isToolError = (result: string | undefined): boolean =>
+  result !== undefined && CAPABILITY_ERROR_CODE.test(result.trim());
+
+/** call_capability 参数 schema（Standard Schema 形状）：只做对象兜底，不丢原始参数。 */
+const capabilityArgsSchema = {
+  "~standard": {
+    version: 1 as const,
+    vendor: "exoskeleton",
+    validate: (value: unknown) => ({ value: isRecord(value) ? value : {} }),
+  },
 };
+
+const paramsOfCapabilityCall = (args: Record<string, unknown>): unknown => {
+  if (args.params !== undefined) return args.params;
+  const { id: _id, ...rest } = args;
+  return Object.keys(rest).length > 0 ? rest : undefined;
+};
+
+const capabilityCardProps = (input: ToolRenderInput) => {
+  const args = isRecord(input.parameters) ? input.parameters : {};
+  const capabilityId =
+    typeof args.id === "string" && args.id.trim() !== "" ? args.id.trim() : undefined;
+  const params = paramsOfCapabilityCall(args);
+  return {
+    toolCallId: input.toolCallId,
+    name: input.name,
+    ...(capabilityId === undefined ? {} : { capabilityId }),
+    ...(params === undefined ? {} : { params }),
+    ...(input.result === undefined ? {} : { result: input.result }),
+    status: input.status,
+    error: isToolError(input.result),
+    fallback: false,
+  };
+};
+
+const unknownToolCardProps = (input: ToolRenderInput) => ({
+  toolCallId: input.toolCallId,
+  name: input.name,
+  ...(input.parameters === undefined ? {} : { params: input.parameters }),
+  ...(input.result === undefined ? {} : { result: input.result }),
+  status: input.status,
+  error: isToolError(input.result),
+  fallback: true,
+});
+
+useRenderTool({
+  name: CAPABILITY_TOOL_NAME,
+  parameters: capabilityArgsSchema,
+  render: (renderProps: ToolRenderInput) => h(ExoToolCard, capabilityCardProps(renderProps)),
+});
+
+// 未知工具优雅降级：未注册具名 renderer 的调用统一落到默认工具卡。
+useDefaultRenderTool({
+  render: (renderProps: ToolRenderInput) => h(ExoToolCard, unknownToolCardProps(renderProps)),
+});
+
+/** 单条工具调用投影成 AssistantMessage，交给官方 CopilotChatToolCallsView 解析 renderer。 */
+const toolCallMessage = (entry: TranscriptTool): AssistantMessage => ({
+  id: `tool-entry:${entry.key}`,
+  role: "assistant",
+  content: "",
+  toolCalls: [
+    {
+      id: entry.id,
+      type: "function",
+      function: { name: entry.name, arguments: entry.args },
+    },
+  ],
+});
 
 const approvalLevelLabel = (level: "write" | "destructive"): string =>
   level === "destructive" ? "不可撤销操作" : "写操作";
+
+const approvalStatusLabel = (status: "pending" | "approved" | "rejected"): string => {
+  switch (status) {
+    case "approved":
+      return "已批准";
+    case "rejected":
+      return "已拒绝";
+    default:
+      return "待确认";
+  }
+};
 
 const submit = (): void => {
   if (composerDisabled.value) return;
@@ -149,25 +241,22 @@ watch(
             }}<span v-if="entry.streaming" class="exo-assistant__caret">▍</span>
           </p>
         </article>
-        <article
+        <CopilotChatToolCallsView
           v-else
-          class="exo-assistant__tool"
-          data-testid="tool-card"
-          :data-tool-id="entry.id"
-        >
-          <div class="exo-assistant__tool-head">
-            <strong>工具调用</strong>
-            <code>{{ entry.summary }}</code>
-            <span class="exo-assistant__badge" :class="`exo-assistant__badge--${entry.status}`">
-              {{ toolLabel(entry.status) }}
-            </span>
-          </div>
-          <pre v-if="entry.args" class="exo-assistant__pre">{{ entry.args }}</pre>
-          <pre v-if="entry.result" class="exo-assistant__pre exo-assistant__pre--result">{{
-            entry.result
-          }}</pre>
-        </article>
+          :message="toolCallMessage(entry)"
+          :messages="rawMessages"
+          display="separate"
+        />
       </template>
+
+      <div
+        v-if="approvals.length > 0"
+        class="exo-assistant__approval-summary"
+        data-testid="approval-summary"
+        :data-remaining="pendingApprovalCount"
+      >
+        共 {{ approvals.length }} 项待确认，剩余 {{ pendingApprovalCount }} 项
+      </div>
 
       <article
         v-for="approval in approvals"
@@ -176,11 +265,20 @@ watch(
         :class="`exo-assistant__approval--${approval.level}`"
         data-testid="approval-card"
         :data-interrupt-id="approval.id"
+        :data-status="approval.status"
       >
         <div class="exo-assistant__approval-head">
           <strong>需要确认</strong>
           <span class="exo-assistant__badge" :class="`exo-assistant__badge--${approval.level}`">
             {{ approvalLevelLabel(approval.level) }}
+          </span>
+          <span
+            v-if="approval.status !== 'pending'"
+            class="exo-assistant__badge exo-assistant__approval-status"
+            :class="`exo-assistant__badge--${approval.status}`"
+            data-testid="approval-status"
+          >
+            {{ approvalStatusLabel(approval.status) }}
           </span>
         </div>
         <p class="exo-assistant__approval-message" data-testid="approval-message">
@@ -194,7 +292,7 @@ watch(
             type="button"
             class="exo-assistant__primary"
             data-testid="approve"
-            :disabled="isRunning"
+            :disabled="isRunning || approval.status !== 'pending'"
             @click="approve(approval.id)"
           >
             批准并执行
@@ -203,7 +301,7 @@ watch(
             type="button"
             class="exo-assistant__ghost"
             data-testid="reject"
-            :disabled="isRunning"
+            :disabled="isRunning || approval.status !== 'pending'"
             @click="reject(approval.id)"
           >
             拒绝
@@ -427,17 +525,11 @@ watch(
   opacity: 0.6;
 }
 
-.exo-assistant__tool,
 .exo-assistant__approval {
   padding: 0.6rem 0.75rem;
-  background: var(--exo-color-elevated);
-  border: 1px solid var(--exo-color-border);
-  border-radius: var(--exo-radius-sm);
-}
-
-.exo-assistant__approval {
   background: var(--exo-color-warning-bg);
-  border-color: var(--exo-color-warning);
+  border: 1px solid var(--exo-color-warning);
+  border-radius: var(--exo-radius-sm);
 }
 
 .exo-assistant__approval--destructive {
@@ -445,21 +537,21 @@ watch(
   border-color: var(--exo-color-danger);
 }
 
-.exo-assistant__tool-head,
+.exo-assistant__approval-summary {
+  padding: 0.35rem 0.6rem;
+  color: var(--exo-color-warning);
+  font-size: 11px;
+  font-weight: 550;
+  background: var(--exo-color-surface);
+  border: 1px dashed var(--exo-color-border);
+  border-radius: var(--exo-radius-sm);
+}
+
 .exo-assistant__approval-head {
   display: flex;
   gap: 0.5rem;
   align-items: center;
   font-size: 12px;
-}
-
-.exo-assistant__tool-head code {
-  padding: 1px 5px;
-  color: var(--exo-color-primary);
-  font-family: var(--exo-font-mono);
-  font-size: 11px;
-  background: var(--exo-color-surface);
-  border-radius: 4px;
 }
 
 .exo-assistant__badge {
@@ -480,7 +572,8 @@ watch(
 }
 
 .exo-assistant__badge--error,
-.exo-assistant__badge--destructive {
+.exo-assistant__badge--destructive,
+.exo-assistant__badge--rejected {
   color: var(--exo-color-danger);
   background: var(--exo-badge-danger-bg);
 }
@@ -491,21 +584,8 @@ watch(
   background: var(--exo-badge-warning-bg);
 }
 
-.exo-assistant__pre {
-  max-height: 180px;
-  padding: 0.45rem 0.55rem;
-  margin: 0.4rem 0 0;
-  overflow: auto;
-  font: 11px / 1.5 var(--exo-font-mono);
-  white-space: pre-wrap;
-  word-break: break-all;
-  background: var(--exo-color-surface);
-  border: 1px solid var(--exo-color-border);
-  border-radius: 6px;
-}
-
-.exo-assistant__pre--result {
-  color: var(--exo-color-success);
+.exo-assistant__approval-status {
+  margin-left: 0;
 }
 
 .exo-assistant__approval-message {

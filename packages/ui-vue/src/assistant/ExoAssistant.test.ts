@@ -31,6 +31,17 @@ const APPROVAL_INTERRUPTS: Interrupt[] = [
   },
 ];
 
+const MULTI_INTERRUPTS: Interrupt[] = [
+  ...APPROVAL_INTERRUPTS,
+  {
+    id: "tok-2",
+    reason: "tool_approval",
+    message: "需要确认：新增图层",
+    toolCallId: "call-2",
+    metadata: { operation: "layer_add", level: "destructive" },
+  },
+];
+
 function lastUserText(messages: unknown): string {
   if (!Array.isArray(messages)) return "";
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -84,12 +95,79 @@ class TestAgent extends AbstractAgent {
           subscriber.next({
             type: "TOOL_CALL_RESULT",
             messageId: `resume-${entry.interruptId}`,
-            toolCallId: "call-1",
+            toolCallId: entry.interruptId === "tok-2" ? "call-2" : "call-1",
             content: entry.status === "cancelled" ? "REJECTED: 用户拒绝执行" : "APPROVED: ok",
             role: "tool",
           } as BaseEvent);
         }
         finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("tool error")) {
+        subscriber.next({
+          type: "TOOL_CALL_START",
+          toolCallId: "call-e1",
+          toolCallName: "call_capability",
+        } as BaseEvent);
+        subscriber.next({
+          type: "TOOL_CALL_ARGS",
+          toolCallId: "call-e1",
+          delta: JSON.stringify({ id: "zoom_in", params: { delta: 99 } }),
+        } as BaseEvent);
+        subscriber.next({ type: "TOOL_CALL_END", toolCallId: "call-e1" } as BaseEvent);
+        subscriber.next({
+          type: "TOOL_CALL_RESULT",
+          messageId: "tool-result-call-e1",
+          toolCallId: "call-e1",
+          content: "INVALID_PARAMS: 参数被拒绝。delta 超出范围",
+          role: "tool",
+        } as BaseEvent);
+        finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("mystery")) {
+        subscriber.next({
+          type: "TOOL_CALL_START",
+          toolCallId: "call-u1",
+          toolCallName: "mystery_tool",
+        } as BaseEvent);
+        subscriber.next({
+          type: "TOOL_CALL_ARGS",
+          toolCallId: "call-u1",
+          delta: JSON.stringify({ foo: "bar" }),
+        } as BaseEvent);
+        subscriber.next({ type: "TOOL_CALL_END", toolCallId: "call-u1" } as BaseEvent);
+        subscriber.next({
+          type: "TOOL_CALL_RESULT",
+          messageId: "tool-result-call-u1",
+          toolCallId: "call-u1",
+          content: "done: mystery",
+          role: "tool",
+        } as BaseEvent);
+        finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("multi")) {
+        for (const no of [1, 2]) {
+          subscriber.next({
+            type: "TOOL_CALL_START",
+            toolCallId: `call-${no}`,
+            toolCallName: "call_capability",
+          } as BaseEvent);
+          subscriber.next({
+            type: "TOOL_CALL_ARGS",
+            toolCallId: `call-${no}`,
+            delta: JSON.stringify({
+              id: no === 1 ? "zoom_in" : "layer_add",
+              params: { step: no },
+            }),
+          } as BaseEvent);
+          subscriber.next({ type: "TOOL_CALL_END", toolCallId: `call-${no}` } as BaseEvent);
+        }
+        finished({ type: "interrupt", interrupts: MULTI_INTERRUPTS });
         subscriber.complete();
         return;
       }
@@ -221,6 +299,16 @@ async function sendText(wrapper: VueWrapper, text: string): Promise<void> {
   await wrapper.find("form").trigger("submit");
 }
 
+async function waitForToolCard(
+  wrapper: VueWrapper,
+  label: string,
+): Promise<ReturnType<VueWrapper["find"]>> {
+  return waitFor(label, () => {
+    const node = wrapper.find('[data-testid="tool-card"]');
+    return node.exists() && node.find('[data-testid="tool-result"]').exists() ? node : null;
+  });
+}
+
 describe("ExoAssistant（CopilotKit 内盒 + 自研外壳）", () => {
   it("版本线：@copilotkit/vue 精确锁 2.0.0-rc.84", () => {
     const require = createRequire(import.meta.url);
@@ -249,17 +337,100 @@ describe("ExoAssistant（CopilotKit 内盒 + 自研外壳）", () => {
     }
   });
 
-  it("工具调用：工具卡显示能力名、参数与结果", async () => {
+  it("工具调用：useRenderTool 渲染能力卡，显示能力名、参数与结果", async () => {
     const wrapper = await mountAssistant();
     try {
       await sendText(wrapper, "tool please");
-      const card = await waitFor("tool card", () => {
-        const node = wrapper.find('[data-testid="tool-card"]');
-        return node.exists() ? node : null;
-      });
+      const card = await waitForToolCard(wrapper, "tool card");
+      expect(card.attributes("data-tool-kind")).toBe("capability");
+      expect(card.attributes("data-tool-id")).toBe("call-1");
+      expect(card.find('[data-testid="tool-name"]').text()).toBe("zoom_in");
+      expect(card.find('[data-testid="tool-params"]').text()).toContain('"delta": 2');
       expect(card.text()).toContain("zoom_in");
       expect(card.text()).toContain("ok: zoom_in");
-      expect(card.text()).toContain("已完成");
+      expect(card.find('[data-testid="tool-status"]').text()).toBe("已完成");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("工具错误：能力卡把错误结果标为失败并透出错误码", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "tool error please");
+      const card = await waitForToolCard(wrapper, "error tool card");
+      expect(card.attributes("data-tool-kind")).toBe("capability");
+      expect(card.find('[data-testid="tool-name"]').text()).toBe("zoom_in");
+      expect(card.find('[data-testid="tool-params"]').text()).toContain('"delta": 99');
+      expect(card.find('[data-testid="tool-status"]').text()).toBe("失败");
+      expect(card.find('[data-testid="tool-result"]').text()).toContain("INVALID_PARAMS");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("未知工具：默认 renderer 优雅降级，仍显示名称、原始参数与结果", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "mystery please");
+      const card = await waitForToolCard(wrapper, "fallback tool card");
+      expect(card.attributes("data-tool-kind")).toBe("unknown");
+      expect(card.find('[data-testid="tool-name"]').text()).toBe("mystery_tool");
+      expect(card.find('[data-testid="tool-fallback-hint"]').exists()).toBe(true);
+      expect(card.find('[data-testid="tool-params"]').text()).toContain('"foo": "bar"');
+      expect(card.find('[data-testid="tool-result"]').text()).toContain("done: mystery");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("多审批：累积展示剩余数量，逐项批准/拒绝后单次 resume 对齐 input.resume", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "multi approve");
+      await waitFor(
+        "two approval cards",
+        () => wrapper.findAll('[data-testid="approval-card"]').length === 2,
+      );
+      const summary = (): ReturnType<VueWrapper["find"]> =>
+        wrapper.find('[data-testid="approval-summary"]');
+      expect(summary().attributes("data-remaining")).toBe("2");
+      expect(summary().text()).toContain("剩余 2 项");
+      const secondCard = (): ReturnType<VueWrapper["find"]> =>
+        wrapper.find('[data-interrupt-id="tok-2"]');
+      expect(secondCard().text()).toContain("不可撤销操作");
+
+      await wrapper
+        .find('[data-interrupt-id="tok-1"]')
+        .find('[data-testid="approve"]')
+        .trigger("click");
+      await waitFor("remaining 1", () => summary().attributes("data-remaining") === "1");
+      expect(wrapper.find('[data-interrupt-id="tok-1"]').attributes("data-status")).toBe(
+        "approved",
+      );
+      expect(
+        wrapper
+          .find('[data-interrupt-id="tok-1"]')
+          .find('[data-testid="approve"]')
+          .attributes("disabled"),
+      ).toBeDefined();
+      expect(summary().text()).toContain("剩余 1 项");
+      // 批次未全部答复前不得提前发 resume
+      await sleep(60);
+      expect(agent.runs.some((run) => run.resume !== undefined)).toBe(false);
+
+      await secondCard().find('[data-testid="reject"]').trigger("click");
+      const resume = await waitFor("multi resume", () =>
+        agent.runs.find((run) => run.resume !== undefined),
+      );
+      expect(resume.resume).toEqual([
+        { interruptId: "tok-1", status: "resolved", payload: { approved: true } },
+        { interruptId: "tok-2", status: "cancelled" },
+      ]);
+      await waitFor(
+        "approval cards cleared",
+        () => wrapper.findAll('[data-testid="approval-card"]').length === 0,
+      );
     } finally {
       wrapper.unmount();
     }
