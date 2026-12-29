@@ -19,6 +19,7 @@ interface RunRecord {
   threadId: string;
   lastUserText: string;
   resume?: ResumeEntry[];
+  context: Array<{ description?: string; value?: string }>;
 }
 
 const APPROVAL_INTERRUPTS: Interrupt[] = [
@@ -88,6 +89,10 @@ class TestAgent extends AbstractAgent {
         threadId: input.threadId,
         lastUserText: text,
         ...(input.resume === undefined ? {} : { resume: input.resume }),
+        context: (input.context ?? []).map((entry) => ({
+          description: entry.description,
+          value: entry.value,
+        })),
       });
       started();
       if (input.resume !== undefined && input.resume.length > 0) {
@@ -100,6 +105,62 @@ class TestAgent extends AbstractAgent {
             role: "tool",
           } as BaseEvent);
         }
+        finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("genui unknown activity")) {
+        subscriber.next({
+          type: "ACTIVITY_SNAPSHOT",
+          messageId: "act-unknown-1",
+          activityType: "mystery-activity",
+          content: { hello: "world" },
+          replace: true,
+        } as BaseEvent);
+        finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("genui unknown component")) {
+        const fence = [
+          "渲染失败也不该中断对话：",
+          '```ui language="text/vnd.a2ui-express"',
+          'root = NoSuchComponent(text="x")',
+          "```",
+        ].join("\n");
+        subscriber.next({
+          type: "TEXT_MESSAGE_START",
+          messageId: "msg-gen-bad",
+          role: "assistant",
+        } as BaseEvent);
+        subscriber.next({
+          type: "TEXT_MESSAGE_CONTENT",
+          messageId: "msg-gen-bad",
+          delta: fence,
+        } as BaseEvent);
+        subscriber.next({ type: "TEXT_MESSAGE_END", messageId: "msg-gen-bad" } as BaseEvent);
+        finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("genui")) {
+        const fence = [
+          "这是地图概览：",
+          '```ui language="text/vnd.a2ui-express"',
+          'root = Column(children=[Title(text="外骨骼地图概览"), Map(markers=[{label: "上海", lat: 31.2304, lng: 121.4737, category: "城市"}], center={lat: 31.2304, lng: 121.4737}), Table(columns=["能力", "类型"], rows=[["zoom_in", "mutation"]])])',
+          "```",
+        ].join("\n");
+        subscriber.next({
+          type: "TEXT_MESSAGE_START",
+          messageId: "msg-gen-1",
+          role: "assistant",
+        } as BaseEvent);
+        subscriber.next({
+          type: "TEXT_MESSAGE_CONTENT",
+          messageId: "msg-gen-1",
+          delta: fence,
+        } as BaseEvent);
+        subscriber.next({ type: "TEXT_MESSAGE_END", messageId: "msg-gen-1" } as BaseEvent);
         finished();
         subscriber.complete();
         return;
@@ -531,6 +592,64 @@ describe("ExoAssistant（CopilotKit 内盒 + 自研外壳）", () => {
       );
       expect(record.threadId).toBe(secondThread);
       expect(secondThread).not.toBe(firstThread);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("生成式 UI：```ui 栅栏经运行时中间件转为 standard-ui，渲染地图覆写/表格/标题", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "genui 概览");
+      await waitFor("generative ui rendered", () =>
+        wrapper.find('[data-testid="exo-map-card"]').exists(),
+      );
+      // provider 配置生效：运行时中间件把生成式 UI 指南注入了本轮 context
+      const record = await waitFor("genui run record", () =>
+        agent.runs.find((one) => one.lastUserText === "genui 概览"),
+      );
+      expect(record.context.some((entry) => (entry.value ?? "").includes("```ui"))).toBe(true);
+
+      const map = wrapper.find('[data-testid="exo-map-card"]');
+      expect(map.text()).toContain("上海");
+      expect(map.text()).toContain("31.2304");
+      expect(map.find('[data-testid="exo-map-center"]').exists()).toBe(true);
+      expect(wrapper.text()).toContain("外骨骼地图概览");
+      expect(wrapper.text()).toContain("zoom_in");
+      expect(wrapper.text()).toContain("能力");
+      // 提示词外的文本仍可见，栅栏本身不裸露在正文里
+      expect(wrapper.text()).toContain("这是地图概览：");
+      expect(wrapper.text()).not.toContain("text/vnd.a2ui-express");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("未知 activityType：降级卡片显示类型与原始内容，不中断对话", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "genui unknown activity");
+      const fallback = await waitFor("activity fallback", () => {
+        const node = wrapper.find('[data-testid="activity-fallback"]');
+        return node.exists() ? node : null;
+      });
+      expect(fallback.text()).toContain("mystery-activity");
+      expect(fallback.text()).toContain('"hello": "world"');
+      expect(wrapper.find('[data-testid="activity-card"]').attributes("data-activity-type")).toBe(
+        "mystery-activity",
+      );
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("未知组件：生成式 UI 栅栏解析失败时不崩，正文仍展示且可继续发送", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "genui unknown component");
+      await waitFor("bad genui text", () => wrapper.text().includes("渲染失败也不该中断对话"));
+      await sendText(wrapper, "hello");
+      await waitFor("chat alive after bad component", () => wrapper.text().includes("pong:hello"));
     } finally {
       wrapper.unmount();
     }

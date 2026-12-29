@@ -3,12 +3,13 @@
  * 不持有状态、不发请求；聊天/线程事实来源始终是 CopilotKit agent/thread。
  */
 import type { Interrupt } from "@ag-ui/client";
-import type { Message, ToolCall } from "@ag-ui/core";
+import type { ActivityMessage, Message, ToolCall } from "@ag-ui/core";
 import type { VoiceApproval, VoiceMessage } from "../voice/port.js";
 
 export interface TranscriptMessage {
   kind: "message";
   key: string;
+  id: string;
   role: "user" | "assistant";
   content: string;
   streaming: boolean;
@@ -25,7 +26,14 @@ export interface TranscriptTool {
   result?: string;
 }
 
-export type TranscriptEntry = TranscriptMessage | TranscriptTool;
+export interface TranscriptActivity {
+  kind: "activity";
+  key: string;
+  activityType: string;
+  message: ActivityMessage;
+}
+
+export type TranscriptEntry = TranscriptMessage | TranscriptTool | TranscriptActivity;
 
 export interface ApprovalCardView {
   id: string;
@@ -90,7 +98,8 @@ function toolEntry(
  * 文本气泡与工具卡片的展示序列：
  * - 空 assistant 占位（latest-wins supersede 残留）直接过滤；
  * - 工具结果按 toolCallId 回填到调用卡片，孤立结果也单独成卡；
- * - tool/reasoning/activity/system 等非对话消息不单独成气泡。
+ * - activity 消息交给渲染器的 activity 注册表（生成式 UI / 降级卡）；
+ * - tool/reasoning/system 等非对话消息不单独成气泡。
  */
 export function buildTranscript(
   messages: readonly Message[],
@@ -124,9 +133,20 @@ export function buildTranscript(
       entries.push({
         kind: "message",
         key: message.id,
+        id: message.id,
         role: "user",
         content,
         streaming: false,
+      });
+      return;
+    }
+    if (message.role === "activity") {
+      const activity = message as ActivityMessage;
+      entries.push({
+        kind: "activity",
+        key: activity.id,
+        activityType: activity.activityType,
+        message: activity,
       });
       return;
     }
@@ -136,6 +156,7 @@ export function buildTranscript(
         entries.push({
           kind: "message",
           key: message.id,
+          id: message.id,
           role: "assistant",
           content,
           streaming: isRunning && index === lastAssistantTextIndex,

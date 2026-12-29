@@ -4,9 +4,11 @@
  */
 import type { AssistantMessage, Message } from "@ag-ui/core";
 import { CopilotChatToolCallsView, useDefaultRenderTool, useRenderTool } from "@copilotkit/vue";
+import { MarkdownSurfaces } from "@copilotkit/vue/generative-ui";
 import { computed, h, nextTick, ref, watch } from "vue";
 import ExoVoiceBar from "../ExoVoiceBar.vue";
 import { buildTranscript, type TranscriptTool } from "./chat-messages.js";
+import ExoActivityCard from "./ExoActivityCard.vue";
 import ExoToolCard from "./ExoToolCard.vue";
 import { useCopilotChatBridge } from "./useCopilotChatBridge.js";
 
@@ -236,17 +238,27 @@ watch(
           :class="`exo-assistant__message--${entry.role}`"
           :data-testid="`message-${entry.role}`"
         >
-          <p class="exo-assistant__bubble">
-            {{ entry.content
-            }}<span v-if="entry.streaming" class="exo-assistant__caret">▍</span>
-          </p>
+          <div
+            class="exo-assistant__bubble"
+            :class="{ 'exo-assistant__bubble--rich': entry.role === 'assistant' }"
+          >
+            <MarkdownSurfaces
+              v-if="entry.role === 'assistant'"
+              :content="entry.content"
+              :message-id="entry.id"
+              :is-streaming="entry.streaming"
+            />
+            <template v-else>{{ entry.content }}</template>
+            <span v-if="entry.streaming" class="exo-assistant__caret">▍</span>
+          </div>
         </article>
         <CopilotChatToolCallsView
-          v-else
+          v-else-if="entry.kind === 'tool'"
           :message="toolCallMessage(entry)"
           :messages="rawMessages"
           display="separate"
         />
+        <ExoActivityCard v-else :message="entry.message" />
       </template>
 
       <div
@@ -511,6 +523,14 @@ watch(
   border: 1px solid var(--exo-color-border);
   border-radius: var(--exo-radius-bubble);
   border-bottom-left-radius: 4px;
+}
+
+.exo-assistant__bubble--rich {
+  white-space: normal;
+}
+
+.exo-assistant__bubble--rich :deep(p) {
+  margin: 0;
 }
 
 .exo-assistant__message--user .exo-assistant__bubble {
