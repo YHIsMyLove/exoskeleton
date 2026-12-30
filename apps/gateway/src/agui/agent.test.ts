@@ -652,3 +652,214 @@ describe("ExoAgent 最新优先单活跃运行（跨 clone 共享）", () => {
     expect(events.at(-1)?.type).not.toBe("RUN_FINISHED");
   });
 });
+
+describe("审批冲突泄漏与抢占时序（C-20261230-009 失败测试）", () => {
+  it("A 待审批时发 B：B 的 RUN_FINISHED 不携带旧 interrupt，旧 token 不可再批准", async () => {
+    const harness = createHarness();
+    let buffered: unknown[] = [];
+    let oldToolEvent: unknown = null;
+    const client: AguiClient = {
+      session: {
+        create: () => Promise.resolve({ data: { id: SESSION_ID } }),
+        promptAsync: async (input) => {
+          const req = input as { body?: { parts?: Array<{ text?: string }> } };
+          const text = req.body?.parts?.[0]?.text ?? "";
+          if (text.startsWith("[系统审批回执")) {
+            buffered = [
+              {
+                type: "message.part.delta",
+                properties: {
+                  sessionID: SESSION_ID,
+                  messageID: "msg-resume",
+                  partID: "p-resume",
+                  field: "text",
+                  delta: "审批已处理",
+                },
+              },
+              { type: "session.idle", properties: { sessionID: SESSION_ID } },
+            ];
+            return {};
+          }
+          if (text === "A") {
+            const reply = await harness.runtime.call({ id: "zoom_in", params: { delta: 2 } });
+            const output = reply.content
+              .map((part) => (part.type === "text" ? part.text : ""))
+              .join("");
+            oldToolEvent = {
+              type: "message.part.updated",
+              properties: {
+                sessionID: SESSION_ID,
+                part: {
+                  id: "part-a",
+                  type: "tool",
+                  sessionID: SESSION_ID,
+                  callID: "call-a",
+                  tool: "call_capability",
+                  state: {
+                    status: "completed",
+                    input: { id: "zoom_in", params: { delta: 2 } },
+                    output,
+                  },
+                },
+              },
+            };
+            buffered = [oldToolEvent, { type: "session.idle", properties: { sessionID: SESSION_ID } }];
+            return {};
+          }
+          // B：模拟 opencode 同会话新一轮回放了上一轮待审批 tool part
+          buffered = [
+            oldToolEvent,
+            {
+              type: "message.part.delta",
+              properties: {
+                sessionID: SESSION_ID,
+                messageID: "msg-b",
+                partID: "p-b",
+                field: "text",
+                delta: "已执行 B",
+              },
+            },
+            { type: "session.idle", properties: { sessionID: SESSION_ID } },
+          ];
+          return {};
+        },
+      },
+      event: {
+        subscribe: () =>
+          Promise.resolve({
+            stream: (async function* () {
+              for (const event of buffered) yield event;
+            })(),
+          }),
+      },
+    };
+    const listener = createAguiListener({ client, runtime: harness.runtime });
+    const server = await startServer(listener);
+    try {
+      const first = await runOnce(server, {
+        ...runBody("A"),
+        messages: [{ id: "m-A", role: "user", content: "A" }],
+      });
+      const oldToken = interruptIdOf(first);
+      expect(harness.bridgeCalls).toHaveLength(0);
+
+      const second = await runOnce(server, {
+        ...runBody("B"),
+        messages: [{ id: "m-B", role: "user", content: "B" }],
+      });
+      const finished = second.at(-1) as {
+        outcome?: { type?: string; interrupts?: unknown[] };
+      };
+      expect(finished.outcome?.type).toBe("success");
+      expect(finished.outcome?.interrupts ?? []).toHaveLength(0);
+
+      const resumed = await runOnce(server, {
+        ...runBody("old-token"),
+        messages: [{ id: "m-B2", role: "user", content: "B" }],
+        resume: [{ interruptId: oldToken, status: "resolved", payload: {} }],
+      });
+      expect(harness.bridgeCalls).toHaveLength(0);
+      expect(JSON.stringify(resumed)).toContain("INVALID_TOKEN");
+    } finally {
+      await server.close();
+      await harness.runtime.close();
+    }
+  });
+
+  it("新 run 抢占旧 run：旧 run 的 session.abort 完成前不启动新 prompt（不等首个工具结果）", async () => {
+    const order: string[] = [];
+    let abortGateResolve!: () => void;
+    const abortGate = new Promise<void>((resolve) => {
+      abortGateResolve = resolve;
+    });
+    const queue: unknown[] = [];
+    const client: AguiClient = {
+      session: {
+        create: () => Promise.resolve({ data: { id: "ses-preempt" } }),
+        promptAsync: (input) => {
+          const req = input as { body?: { parts?: Array<{ text?: string }> } };
+          const text = req.body?.parts?.[0]?.text ?? "";
+          order.push(`prompt:${text}`);
+          queue.push({
+            type: "message.part.delta",
+            properties: {
+              sessionID: "ses-preempt",
+              messageID: `msg-${text}`,
+              partID: `p-${text}`,
+              field: "text",
+              delta: `${text}回复`,
+            },
+          });
+          if (text === "B") queue.push({ type: "session.idle", properties: { sessionID: "ses-preempt" } });
+          return Promise.resolve({});
+        },
+        abort: () => {
+          order.push("abort:call");
+          return abortGate.then(() => {
+            order.push("abort:done");
+          });
+        },
+      },
+      event: {
+        subscribe: () =>
+          Promise.resolve({
+            stream: {
+              [Symbol.asyncIterator]: () => {
+                let index = 0;
+                return {
+                  next: () => {
+                    if (index < queue.length) {
+                      const value = queue[index];
+                      index += 1;
+                      return Promise.resolve({ done: false as const, value });
+                    }
+                    return new Promise<IteratorResult<unknown>>(() => {});
+                  },
+                  return: () => Promise.resolve({ done: true as const, value: undefined }),
+                };
+              },
+            },
+          }),
+      },
+    };
+    const agent = new ExoAgent({
+      client,
+      model: { providerID: "p", modelID: "m" },
+      buildSystemPrompt: () => "sys",
+      turnContextFile: "",
+    });
+    const runText = (text: string): Promise<BaseEvent[]> =>
+      new Promise((resolve, reject) => {
+        const events: BaseEvent[] = [];
+        agent
+          .clone()
+          .run({
+            threadId: "t-preempt",
+            runId: `run-${text}`,
+            state: {},
+            messages: [{ id: `m-${text}`, role: "user", content: text }],
+            tools: [],
+            context: [],
+            forwardedProps: {},
+          })
+          .subscribe({
+            next: (event) => events.push(event),
+            error: reject,
+            complete: () => resolve(events),
+          });
+      });
+
+    const first = runText("A");
+    await vi.waitFor(() => expect(order).toContain("prompt:A"));
+    const second = runText("B");
+    await vi.waitFor(() => expect(order).toContain("abort:call"));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    // 期望：abort 未完成前不得启动新 prompt（当前实现会立即启动）
+    expect(order).not.toContain("prompt:B");
+
+    abortGateResolve();
+    await Promise.all([first, second]);
+    expect(order.indexOf("abort:done")).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf("abort:done")).toBeLessThan(order.indexOf("prompt:B"));
+  });
+});
