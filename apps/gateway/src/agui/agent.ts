@@ -260,6 +260,12 @@ export class ExoAgent extends AbstractAgent {
   private readonly threadUserTexts = new Map<string, string>();
   private readonly threadTasks = new Map<string, TurnTask>();
   private readonly approvals = new Map<string, PendingApproval>();
+  /** threadId → 该线程当前待审批 token 集合；新指令抢占时据此作废旧审批。 */
+  private readonly threadApprovals = new Map<string, Set<string>>();
+  /** 已作废/已消费的旧 token：旧轮事件回放时据此过滤 interrupt。 */
+  private readonly invalidatedTokens = new Set<string>();
+  /** threadId → 最近一次 session.abort 的 Promise；新 run 需等旧 abort 完成再发 prompt。 */
+  private readonly threadAborts = new Map<string, Promise<unknown>>();
   /** 所有 clone 共享的活跃/待执行 run；新 run 会取消旧 run（最新优先，不排队）。 */
   private readonly activeRuns = new Map<symbol, { cancel: () => void; threadId: string }>();
   /** 共享互斥闸门：clone 后仍指向同一个实例。 */
@@ -282,6 +288,9 @@ export class ExoAgent extends AbstractAgent {
       threadUserTexts: this.threadUserTexts,
       threadTasks: this.threadTasks,
       approvals: this.approvals,
+      threadApprovals: this.threadApprovals,
+      invalidatedTokens: this.invalidatedTokens,
+      threadAborts: this.threadAborts,
       activeRuns: this.activeRuns,
       gate: this.gate,
     });
@@ -305,14 +314,15 @@ export class ExoAgent extends AbstractAgent {
       };
       const abortSession = (): void => {
         if (settled) return;
-        // 前端或 runner.stop 取消后立刻尽力叫停 opencode 会话，避免旧任务在后台继续调工具
-        const sessionID = this.threadSessions.get(input.threadId);
+        // 前端或 runner.stop 取消后立刻叫停 opencode 会话；记录 Promise 供后续新 run 等待完成再发 prompt
+        const threadId = input.threadId;
+        const sessionID = this.threadSessions.get(threadId);
         const abort = this.options.client.session.abort;
-        if (sessionID && abort) {
-          void Promise.resolve(
-            abort.call(this.options.client.session, { path: { id: sessionID } }),
-          ).catch(() => undefined);
-        }
+        if (!sessionID || !abort) return;
+        const promise = Promise.resolve(
+          abort.call(this.options.client.session, { path: { id: sessionID } }),
+        ).catch(() => undefined);
+        this.threadAborts.set(threadId, promise);
       };
       const cancel = (): void => {
         if (cancelled) return;
@@ -482,6 +492,7 @@ export class ExoAgent extends AbstractAgent {
   private emitTurnResult(
     result: TurnStreamResult,
     emit: (event: BaseEvent) => void,
+    threadId: string,
   ): { finished: boolean; interrupts: PendingApproval[] } {
     if (result.kind === "stopped") return { finished: false, interrupts: [] };
     if (result.kind === "error") {
@@ -493,10 +504,14 @@ export class ExoAgent extends AbstractAgent {
       return { finished: false, interrupts: [] };
     }
     for (const event of result.closing.events) emit(event);
-    for (const approval of result.closing.interrupts) {
-      this.rememberApproval(approval);
+    // 旧轮待审批 token 已作废：同会话事件流回放旧 tool part 时不再当作本轮 interrupt
+    const interrupts = result.closing.interrupts.filter(
+      (approval) => !this.invalidatedTokens.has(approval.token),
+    );
+    for (const approval of interrupts) {
+      this.rememberApproval(threadId, approval);
     }
-    return { finished: true, interrupts: result.closing.interrupts };
+    return { finished: true, interrupts };
   }
 
   private async chatRun(
@@ -519,6 +534,10 @@ export class ExoAgent extends AbstractAgent {
     if (!release) return;
     try {
       if (signal.aborted || isStopped()) return;
+      // 抢占新指令：旧 run 的 session.abort 先完成，再作废旧审批并启动新 prompt（不等首个工具结果）
+      await this.awaitThreadAbort(threadId);
+      if (signal.aborted || isStopped()) return;
+      this.invalidateThreadApprovals(threadId);
       const now = Date.now();
       const turnUserText = composeTurnUserText(this.threadTasks.get(threadId), message, now);
       if (!isShortFollowUp(message)) this.rememberTask(threadId, { text: message, at: now });
@@ -536,7 +555,7 @@ export class ExoAgent extends AbstractAgent {
         signal,
       });
       if (isStopped()) return;
-      const { finished, interrupts } = this.emitTurnResult(result, emit);
+      const { finished, interrupts } = this.emitTurnResult(result, emit, threadId);
       if (!finished) return;
       emit({
         type: "RUN_FINISHED",
@@ -552,12 +571,59 @@ export class ExoAgent extends AbstractAgent {
     }
   }
 
-  private rememberApproval(approval: PendingApproval): void {
+  private rememberApproval(threadId: string, approval: PendingApproval): void {
     this.approvals.set(approval.token, approval);
+    let tokens = this.threadApprovals.get(threadId);
+    if (!tokens) {
+      tokens = new Set<string>();
+      this.threadApprovals.set(threadId, tokens);
+    }
+    tokens.add(approval.token);
     if (this.approvals.size > MAX_PENDING_APPROVALS) {
       const oldest = this.approvals.keys().next().value;
       if (oldest !== undefined) this.approvals.delete(oldest);
     }
+  }
+
+  private markTokenInvalidated(token: string): void {
+    if (this.invalidatedTokens.size >= MAX_PENDING_APPROVALS * 5) this.invalidatedTokens.clear();
+    this.invalidatedTokens.add(token);
+  }
+
+  private forgetApproval(threadId: string, token: string): void {
+    this.approvals.delete(token);
+    const tokens = this.threadApprovals.get(threadId);
+    if (tokens) {
+      tokens.delete(token);
+      if (tokens.size === 0) this.threadApprovals.delete(threadId);
+    }
+    this.markTokenInvalidated(token);
+  }
+
+  /** 新指令抢占：作废该线程所有旧待审批 token（runtime 侧同步删除），防止旧 interrupt 串入新 run。 */
+  private invalidateThreadApprovals(threadId: string): void {
+    const tokens = this.threadApprovals.get(threadId);
+    if (!tokens) return;
+    this.threadApprovals.delete(threadId);
+    for (const token of [...tokens]) {
+      const pending = this.approvals.get(token);
+      this.approvals.delete(token);
+      if (pending) {
+        this.options.runtime?.rejectConfirmed(pending.token, {
+          actor: this.actorOf(threadId),
+          threadId,
+        });
+      }
+      this.markTokenInvalidated(token);
+    }
+  }
+
+  /** 等旧 run 的 session.abort 完成后再启动同线程新 prompt。 */
+  private async awaitThreadAbort(threadId: string): Promise<void> {
+    const pending = this.threadAborts.get(threadId);
+    if (!pending) return;
+    await pending;
+    if (this.threadAborts.get(threadId) === pending) this.threadAborts.delete(threadId);
   }
 
   /** resume 是新 run：先执行批准/拒绝，再把真实结果回写同一 opencode 会话让模型总结收尾。 */
@@ -574,6 +640,8 @@ export class ExoAgent extends AbstractAgent {
     const release = await this.gate.acquire(signal);
     if (!release) return;
     try {
+      if (signal.aborted || isStopped()) return;
+      await this.awaitThreadAbort(threadId);
       if (signal.aborted || isStopped()) return;
       const runtime = this.options.runtime;
       const sessionID = this.threadSessions.get(threadId);
@@ -593,7 +661,7 @@ export class ExoAgent extends AbstractAgent {
               actor: this.actorOf(threadId),
               threadId,
             });
-            this.approvals.delete(pending.token);
+            this.forgetApproval(threadId, pending.token);
           }
           const content = "REJECTED: 用户拒绝执行";
           feedbacks.push(`${label}：用户拒绝了该操作，未执行（${content}）。`);
@@ -635,7 +703,7 @@ export class ExoAgent extends AbstractAgent {
               ...(auto ? { auto: true } : {}),
             }),
         );
-        if (pending) this.approvals.delete(pending.token);
+        if (pending) this.forgetApproval(threadId, pending.token);
         const content = replyText(reply);
         feedbacks.push(
           `${label}：${auto ? "用户开启了跳过确认（自动批准）" : "用户已批准"}，实际执行返回：${content}`,
@@ -672,7 +740,7 @@ export class ExoAgent extends AbstractAgent {
           signal,
         });
         if (isStopped()) return;
-        const { finished, interrupts } = this.emitTurnResult(result, emit);
+        const { finished, interrupts } = this.emitTurnResult(result, emit, threadId);
         if (!finished) return;
         emit({
           type: "RUN_FINISHED",
