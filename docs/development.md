@@ -34,7 +34,7 @@ pnpm install
 - `packages/voice-core`：EXO Voice Protocol 消息类型、停止意图匹配、PCM/WAV 工具、任务线队列与 provider 注册表。
 - `packages/voice-runtime` / `packages/voice-qwen`：语音 provider 外部装配（默认 qwen，可由 `EXO_VOICE_PROVIDER` / `EXO_VOICE_ADAPTER_MODULE` 替换）与千问实现。
 - `packages/capability-*`：能力声明 → 校验 → 合并/索引/目录 → 运行时的公共链路。
-- `packages/ui-*` / `packages/cli`：前端组件与脚手架（`ExoChat`、`ExoVoiceBar`、`useVoiceLoop`）。
+- `packages/ui-vue` / `packages/cli`：CopilotKit 内盒 + 自研对话壳（`ExoAssistant` / `ExoAssistantShell` / `ExoVoiceBar` / `useVoiceLoop` / `VoiceChatPort`）与前端脚手架（`exo add ui`）；对话壳架构与语音抢占语义见 [架构说明](./architecture.md) §5。
 
 ## 4. 新增或修改一条地图能力
 

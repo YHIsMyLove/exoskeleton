@@ -82,3 +82,6 @@ pnpm start                          # 或双击 start.bat
 - 线程列表/清空按本地单用户放开（`threads: { access: "open" }`）；对外多用户部署前必须改为 `identifyUser` + owner 访问控制。
 - opencode 仅支持 1.19.x：v2 `/api/event` 适配已删除；`EXO_OPENCODE_MIN_VERSION` 校验会拒绝 `>= 2.0.0`。
 - Angular 未验证、不提供 `ui-angular` 包，仅支持 Vue 3。
+- 语音声学链路未真机取证：无音频注入通道，真机仅验证麦克风授权与启停 UI 状态；语音编排逻辑由 `ui-vue` / `voice-core` 单测覆盖（2026-12-29/30 真机验收结论）。
+- 停止/审批意图为词表匹配（须句首命中），口语化变体未穷举；模型偶发幻觉调用目录外能力（如 `tdt_poi_search`）→ denied 后自纠错，属提示词/目录范围问题，非阻断。
+- 网关进程首个 run 冷启动约 260s（opencode 首推理，观察于 2026-12-29），`ExoAgent` 单 run 超时默认 120s，冷启动期间发起的长任务可能被误判超时（观察项，非阻断）。

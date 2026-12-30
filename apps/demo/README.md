@@ -16,8 +16,8 @@ pnpm --filter @exoskeleton/demo test
 
 - 顶部：3D 能力桥连接状态。
 - 主区：Cesium 3D（静态资源走本地 `/cesium/`，不依赖外网 CDN）；底图为天地图影像 `img_w` + 注记 `cia_w`（`public/config.js` 的 `tiandituTk`，本地由网关从 `.env.local` 的 `EXO_TDT_TK` 注入，不写入仓库），无 Key 时回退网格底图。
-- 侧栏：快捷能力按钮、外骨骼助手（`@exoskeleton/ui-vue` 的 `ExoChat` 走 `/agui`，`ExoVoiceBar` 走 `/voice` 实时语音 loop，二者共享同一会话）、操作日志。
-- 语音 loop：常驻聆听 → 本地 VAD 断句 → 网关 `/voice`（EXO Voice Protocol）→ 外部配置的语音 provider ASR/TTS；Agent 执行中说话只保留最新一条待办（新话覆盖旧话，不累积队列），说“停下/打断/取消”或点“打断”会取消当前任务并清空待办；TTS 播报时用户开口即停播报。需在 `.env.local` 配置语音密钥（默认 provider 为 `EXO_VOICE_API_KEY` 或 `DASHSCOPE_API_KEY`，也可通过 `EXO_VOICE_PROVIDER` / `EXO_VOICE_ADAPTER_MODULE` 换厂商）。
+- 侧栏：快捷能力按钮、外骨骼助手（`@exoskeleton/ui-vue` 的 `ExoAssistant` 走 `/agui`，`ExoVoiceBar` 走 `/voice` 实时语音 loop，二者共享同一 CopilotKit 会话）、操作日志。
+- 语音 loop：常驻聆听 → 本地 VAD 断句 → 网关 `/voice`（EXO Voice Protocol）→ 外部配置的语音 provider ASR/TTS；Agent 执行中说话按最新优先（开口即中止旧 run、立即执行新话，不保留排队），说“停下/打断/取消”（须句首）或点“打断”会取消当前任务、清待办并停播；TTS 播报时用户开口即停播报。需在 `.env.local` 配置语音密钥（默认 provider 为 `EXO_VOICE_API_KEY` 或 `DASHSCOPE_API_KEY`，也可通过 `EXO_VOICE_PROVIDER` / `EXO_VOICE_ADAPTER_MODULE` 换厂商）。
 
 ## 能力真源
 
