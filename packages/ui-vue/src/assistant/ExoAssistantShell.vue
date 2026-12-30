@@ -65,6 +65,12 @@ const statusText = computed(() => {
 });
 
 const CAPABILITY_TOOL_NAME = "call_capability";
+/**
+ * MCP 前缀/别名 → call_capability。CopilotKit 的 useRenderTool 只做精确名匹配，
+ * 因此为每个已知别名注册同一套能力卡 renderer；用精确别名表而非宽泛后缀，避免误伤无关工具。
+ */
+const CAPABILITY_TOOL_ALIASES = ["exo-cap_call_capability"] as const;
+const CAPABILITY_TOOL_NAMES = [CAPABILITY_TOOL_NAME, ...CAPABILITY_TOOL_ALIASES] as const;
 const CAPABILITY_ERROR_CODE =
   /^(?:NOT_ALLOWED|NEEDS_CONFIRM|INVALID_TOKEN|INVALID_RECEIPT|INVALID_PARAMS|RATE_LIMITED|APPROVAL_DENIED|AUDIT_UNAVAILABLE|INTERNAL|REJECTED|UNAVAILABLE):/;
 
@@ -124,11 +130,13 @@ const unknownToolCardProps = (input: ToolRenderInput) => ({
   fallback: true,
 });
 
-useRenderTool({
-  name: CAPABILITY_TOOL_NAME,
-  parameters: capabilityArgsSchema,
-  render: (renderProps: ToolRenderInput) => h(ExoToolCard, capabilityCardProps(renderProps)),
-});
+for (const toolName of CAPABILITY_TOOL_NAMES) {
+  useRenderTool({
+    name: toolName,
+    parameters: capabilityArgsSchema,
+    render: (renderProps: ToolRenderInput) => h(ExoToolCard, capabilityCardProps(renderProps)),
+  });
+}
 
 // 未知工具优雅降级：未注册具名 renderer 的调用统一落到默认工具卡。
 useDefaultRenderTool({

@@ -167,6 +167,52 @@ class TestAgent extends AbstractAgent {
         subscriber.complete();
         return;
       }
+      if (text.includes("mcp tool")) {
+        subscriber.next({
+          type: "TOOL_CALL_START",
+          toolCallId: "call-mcp-1",
+          toolCallName: "exo-cap_call_capability",
+        } as BaseEvent);
+        subscriber.next({
+          type: "TOOL_CALL_ARGS",
+          toolCallId: "call-mcp-1",
+          delta: JSON.stringify({ id: "zoom_in", params: { delta: 2 } }),
+        } as BaseEvent);
+        subscriber.next({ type: "TOOL_CALL_END", toolCallId: "call-mcp-1" } as BaseEvent);
+        subscriber.next({
+          type: "TOOL_CALL_RESULT",
+          messageId: "tool-result-call-mcp-1",
+          toolCallId: "call-mcp-1",
+          content: "ok: zoom_in",
+          role: "tool",
+        } as BaseEvent);
+        finished();
+        subscriber.complete();
+        return;
+      }
+      if (text.includes("near miss")) {
+        subscriber.next({
+          type: "TOOL_CALL_START",
+          toolCallId: "call-nm-1",
+          toolCallName: "exo-cap_call_capability_v2",
+        } as BaseEvent);
+        subscriber.next({
+          type: "TOOL_CALL_ARGS",
+          toolCallId: "call-nm-1",
+          delta: JSON.stringify({ foo: "bar" }),
+        } as BaseEvent);
+        subscriber.next({ type: "TOOL_CALL_END", toolCallId: "call-nm-1" } as BaseEvent);
+        subscriber.next({
+          type: "TOOL_CALL_RESULT",
+          messageId: "tool-result-call-nm-1",
+          toolCallId: "call-nm-1",
+          content: "near miss result",
+          role: "tool",
+        } as BaseEvent);
+        finished();
+        subscriber.complete();
+        return;
+      }
       if (text.includes("tool error")) {
         subscriber.next({
           type: "TOOL_CALL_START",
@@ -412,6 +458,38 @@ describe("ExoAssistant（CopilotKit 内盒 + 自研外壳）", () => {
       expect(card.text()).toContain("zoom_in");
       expect(card.text()).toContain("ok: zoom_in");
       expect(card.find('[data-testid="tool-status"]').text()).toBe("已完成");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("MCP 前缀工具：exo-cap_call_capability 命中能力卡渲染", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "mcp tool please");
+      const card = await waitForToolCard(wrapper, "mcp capability card");
+      expect(card.attributes("data-tool-kind")).toBe("capability");
+      expect(card.attributes("data-tool-name")).toBe("exo-cap_call_capability");
+      expect(card.find('[data-testid="tool-name"]').text()).toBe("zoom_in");
+      expect(card.find('[data-testid="tool-params"]').text()).toContain('"delta": 2');
+      expect(card.find('[data-testid="tool-fallback-hint"]').exists()).toBe(false);
+      expect(card.find('[data-testid="tool-result"]').text()).toContain("ok: zoom_in");
+      expect(card.find('[data-testid="tool-status"]').text()).toBe("已完成");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("相似工具名不误匹配：exo-cap_call_capability_v2 仍走未知工具降级", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      await sendText(wrapper, "near miss please");
+      const card = await waitForToolCard(wrapper, "near miss fallback card");
+      expect(card.attributes("data-tool-kind")).toBe("unknown");
+      expect(card.attributes("data-tool-name")).toBe("exo-cap_call_capability_v2");
+      expect(card.find('[data-testid="tool-name"]').text()).toBe("exo-cap_call_capability_v2");
+      expect(card.find('[data-testid="tool-fallback-hint"]').exists()).toBe(true);
+      expect(card.find('[data-testid="tool-result"]').text()).toContain("near miss result");
     } finally {
       wrapper.unmount();
     }
