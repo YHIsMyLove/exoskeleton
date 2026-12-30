@@ -13,7 +13,7 @@
 - **三维地图 Demo**：Cesium 三维地球（20 条能力）+ 天地图影像/注记底图，由 AI 助手经能力桥调用。
 - **安全默认**：三级审批（读 / 写 / 破坏性）、一次性确认 token 与回执、限流、JSONL 审计、对外 MCP 默认零工具。
 - **单进程单端口**：`apps/gateway` 在 `4097` 端口聚合静态页、`/api/*`、`/agui`（AG-UI + CopilotKit）、`/bridge` 能力桥、`/voice` 语音协议与 MCP host。
-- **实时语音 loop**：自有 EXO Voice Protocol + 外部可配置语音 provider（内置千问 ASR/TTS，可经 env 或外部模块替换，和大模型一样不硬编码厂商）；执行中说话只保留最新一条待办（不累积队列），明确“停下/打断”取消当前并清空待办、播报时开口即停播报。
+- **实时语音 loop**：自有 EXO Voice Protocol + 外部可配置语音 provider（内置千问 ASR/TTS，可经 env 或外部模块替换，和大模型一样不硬编码厂商）；执行中说话按最新优先（开口即中止旧 run、立即执行新话，不保留排队），明确“停下/打断”取消当前并清空待办、播报时开口即停播报。
 - **可选扩展**：天地图 MCP 工具聚合。
 
 ## 架构一览
@@ -45,8 +45,7 @@ packages/
   capability-core/  能力合并、索引、搜索、prompt 目录、wiki 与视图
   capability-mcp/   能力桥、三级审批、限流、审计、MCP 服务与聚合
   tianditu-mcp/     天地图 MCP 工具
-  ui-core/          无框架对话控制器与状态机（send / abort / 审批）
-  ui-vue/           Vue 3 组件（ExoChat、ExoVoiceBar、useVoiceLoop）
+  ui-vue/           CopilotKit 内盒 + 自研对话壳（ExoAssistant）与语音条（ExoVoiceBar、useVoiceLoop、VoiceChatPort）
   voice-core/       EXO Voice Protocol、停止意图、PCM 工具与任务线队列
   voice-qwen/       千问 ASR/TTS 客户端实现（provider 之一）
   voice-runtime/    语音 provider 组合根（外部 env / 模块装配，网关不硬编码厂商）
