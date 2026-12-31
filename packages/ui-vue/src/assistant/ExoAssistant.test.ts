@@ -693,6 +693,10 @@ describe("ExoAssistant（CopilotKit 内盒 + 自研外壳）", () => {
       );
       expect(wrapper.find('[data-testid="error-banner"]').exists()).toBe(false);
       await waitFor("second reply", () => wrapper.text().includes("pong:after auto"));
+      const abandonedCard = wrapper.find('[data-testid="tool-card"]');
+      expect(abandonedCard.exists()).toBe(true);
+      expect(abandonedCard.find('[data-testid="tool-status"]').text()).toBe("失败");
+      expect(abandonedCard.find('[data-testid="tool-result"]').text()).toContain("ABORTED");
     } finally {
       agent.control.holdResume = false;
       agent.control.resumeRelease?.();
