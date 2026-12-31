@@ -58,6 +58,10 @@ function lastUserText(messages: unknown): string {
 
 class TestAgent extends AbstractAgent {
   runs: RunRecord[] = [];
+  control: {
+    holdResume: boolean;
+    resumeRelease: (() => void) | null;
+  } = { holdResume: false, resumeRelease: null };
 
   constructor() {
     super({ agentId: "exo", description: "ui-vue shell test agent" });
@@ -66,6 +70,7 @@ class TestAgent extends AbstractAgent {
   clone(): this {
     const next = super.clone() as this;
     next.runs = this.runs;
+    next.control = this.control;
     return next;
   }
 
@@ -98,17 +103,35 @@ class TestAgent extends AbstractAgent {
       });
       started();
       if (input.resume !== undefined && input.resume.length > 0) {
-        for (const entry of input.resume) {
-          subscriber.next({
-            type: "TOOL_CALL_RESULT",
-            messageId: `resume-${entry.interruptId}`,
-            toolCallId: entry.interruptId === "tok-2" ? "call-2" : "call-1",
-            content: entry.status === "cancelled" ? "REJECTED: 用户拒绝执行" : "APPROVED: ok",
-            role: "tool",
-          } as BaseEvent);
+        const entries = input.resume;
+        const finishResume = (): void => {
+          for (const entry of entries) {
+            subscriber.next({
+              type: "TOOL_CALL_RESULT",
+              messageId: `resume-${entry.interruptId}`,
+              toolCallId: entry.interruptId === "tok-2" ? "call-2" : "call-1",
+              content: entry.status === "cancelled" ? "REJECTED: 用户拒绝执行" : "APPROVED: ok",
+              role: "tool",
+            } as BaseEvent);
+          }
+          finished();
+          subscriber.complete();
+        };
+        if (this.control.holdResume) {
+          let released = false;
+          const release = (): void => {
+            if (released) return;
+            released = true;
+            this.control.resumeRelease = null;
+            if (subscriber.closed) return;
+            finishResume();
+          };
+          this.control.resumeRelease = release;
+          return () => {
+            this.control.resumeRelease = null;
+          };
         }
-        finished();
-        subscriber.complete();
+        finishResume();
         return;
       }
       if (text.includes("genui unknown activity")) {
@@ -644,6 +667,35 @@ describe("ExoAssistant（CopilotKit 内盒 + 自研外壳）", () => {
         () => wrapper.find('[data-testid="approval-card"]').exists() === false,
       );
     } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("跳过确认自动 resume 进行中发新消息：旧 pending interrupt 不阻塞新 run", async () => {
+    const wrapper = await mountAssistant();
+    try {
+      agent.control.holdResume = true;
+      await wrapper.find('[data-testid="auto-approve"]').trigger("click");
+      await sendText(wrapper, "approve auto");
+      await waitFor("auto resume request", () => agent.control.resumeRelease);
+      await waitFor(
+        "approval card cleared while auto resume in flight",
+        () => wrapper.find('[data-testid="approval-card"]').exists() === false,
+      );
+
+      await sendText(wrapper, "after auto");
+      await waitFor(
+        "second message settled",
+        () =>
+          wrapper.find('[data-testid="error-banner"]').exists() === true ||
+          wrapper.text().includes("pong:after auto"),
+        4000,
+      );
+      expect(wrapper.find('[data-testid="error-banner"]').exists()).toBe(false);
+      await waitFor("second reply", () => wrapper.text().includes("pong:after auto"));
+    } finally {
+      agent.control.holdResume = false;
+      agent.control.resumeRelease?.();
       wrapper.unmount();
     }
   });
