@@ -264,9 +264,8 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
   });
 
   const stopMotion = (): void | Promise<void> => {
-    const hook = (
-      globalThis as { __EXO_STOP_MOTION__?: () => void | Promise<void> }
-    ).__EXO_STOP_MOTION__;
+    const hook = (globalThis as { __EXO_STOP_MOTION__?: () => void | Promise<void> })
+      .__EXO_STOP_MOTION__;
     return hook?.();
   };
 

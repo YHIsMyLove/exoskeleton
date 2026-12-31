@@ -565,8 +565,7 @@ describe("useVoiceLoop", () => {
       };
       await flush();
 
-      const speaks = () =>
-        ctx.socket.messages().filter((message) => message.type === "tts.speak");
+      const speaks = () => ctx.socket.messages().filter((message) => message.type === "tts.speak");
       expect(String(speaks().at(-1)?.text)).toContain("还有 1 项待确认");
       expect(String(speaks().at(-1)?.text)).toContain("需要确认：定位");
 
