@@ -703,7 +703,10 @@ describe("审批冲突泄漏与抢占时序（C-20261230-009 失败测试）", (
                 },
               },
             };
-            buffered = [oldToolEvent, { type: "session.idle", properties: { sessionID: SESSION_ID } }];
+            buffered = [
+              oldToolEvent,
+              { type: "session.idle", properties: { sessionID: SESSION_ID } },
+            ];
             return {};
           }
           // B：模拟 opencode 同会话新一轮回放了上一轮待审批 tool part
@@ -790,7 +793,8 @@ describe("审批冲突泄漏与抢占时序（C-20261230-009 失败测试）", (
               delta: `${text}回复`,
             },
           });
-          if (text === "B") queue.push({ type: "session.idle", properties: { sessionID: "ses-preempt" } });
+          if (text === "B")
+            queue.push({ type: "session.idle", properties: { sessionID: "ses-preempt" } });
           return Promise.resolve({});
         },
         abort: () => {
