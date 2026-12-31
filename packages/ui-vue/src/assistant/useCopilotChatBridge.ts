@@ -99,7 +99,24 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
 
   /** latest-wins：放弃旧的待审批 interrupt（本地立即隐藏，旧 run 由 stopAgent/新 run 顶掉）。 */
   const abandonPendingInterrupts = (current: AbstractAgent): void => {
-    if (current.pendingInterrupts?.length) current.pendingInterrupts = [];
+    const pending = [...(current.pendingInterrupts ?? [])];
+    const answered = new Set(
+      current.messages
+        .filter((message) => message.role === "tool")
+        .map((message) => message.toolCallId),
+    );
+    for (const item of pending) {
+      if (!item.toolCallId || answered.has(item.toolCallId)) continue;
+      answered.add(item.toolCallId);
+      // 旧工具调用不会再有服务端结果：补一条中断结果，避免卡片一直停在「执行中」。
+      current.addMessage({
+        id: newId(),
+        role: "tool",
+        toolCallId: item.toolCallId,
+        content: "ABORTED: 已中断，未执行",
+      });
+    }
+    if (pending.length) current.pendingInterrupts = [];
     if (interrupts.value.length > 0 || rawInterrupts.value.length > 0) staleInterrupts.value = true;
   };
 
@@ -170,8 +187,9 @@ export function useCopilotChatBridge(options: UseCopilotChatBridgeOptions): Copi
       error.value = "助手尚未就绪，请稍后再试";
       return;
     }
-    // latest-wins：等待审批或执行中收到新指令 → 放弃旧审批/中止旧 run，立即提交新话
-    if (isAwaitingApproval.value) abandonPendingInterrupts(current);
+    // latest-wins：等待审批/自动 resume 竞态/执行中收到新指令 → 先中止旧 run 并清掉 agent 上
+    // 残留的 pendingInterrupts 与审批快照，再立即提交新话；无条件对齐避免旧 interrupt 卡住 runAgent。
+    abandonPendingInterrupts(current);
     if (isRunning.value) copilotkit.value.stopAgent({ agent: current });
     error.value = null;
     current.addMessage({ id: newId(), role: "user", content });
